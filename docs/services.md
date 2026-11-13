@@ -220,3 +220,37 @@ sink failure. The actual game performs one stdout query and one 8-byte write.
 The native trace now stops at untranslated 0x089310D4, RA 0x088F0E88,
 SP 0x09FDFA00. Constructor count, heap extent and thread metadata remain checked.
 No rendering/title/gameplay/saves or interpreter/JIT are involved.
+
+## Recompiled allocator and interrupt-enable state
+
+The private corpus now includes 77 routines, adding the game's memory-manager
+setup, aligned-allocation wrapper, recompiled libc allocation/heap-growth paths,
+sbrk wrapper, allocator lock/unlock and manager block/link/lock-init helpers.
+No host malloc replaces these game routines. Unvisited libc free/reallocation
+branches still have untranslated dependencies and must not be called supported.
+
+Two Kernel_Library bindings model CPU interrupt-enable state: SuspendIntr
+(0x092968F4) returns the prior flag then disables; ResumeIntr (0x5F10D406) restores
+bit 0 of a0 and preserves v0 because the service is void. Behavior was checked
+against [PPSSPP sceKernelInterrupt.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelInterrupt.cpp),
+functions around lines 76–107. State belongs to this runtime's modeled CPU.
+There are no interrupt sources, delivery queue, timing charges, timer preemption
+or resume-triggered scheduler yet. No source implementation was copied.
+
+Focused tests verify prior-state returns, nested suspend/restore, low-bit handling,
+void-return preservation and runtime isolation. The --allocator probe keeps the
+older --stdout mode as a stop at the first interrupt service. Its native path
+completes one suspend/resume pair and builds a game-manager allocation at
+0x08B0A010 of size 0x013FFC00, entirely within UserSbrk.
+
+After that trace stops, synthetic calls to actual recompiled malloc allocate
+128 and 256 bytes. Tests check alignment, partition bounds, disjointness from
+the game manager and each other, preserved first-block data, balanced interrupt
+state and restored stack. The boot trace is not resumed after these tests.
+This does not establish general allocator correctness, freeing or all failure paths.
+
+The next missing import is ThreadManForUser 0x19CFF145, matching the little-endian
+first four SHA-1 bytes of sceKernelCreateLwMutex and the inspected workarea/name/
+attributes/initial-count call shape. Current stop: PC 0x08A2F848, RA 0x08931948,
+SP 0x09FDF9E0. Lightweight-mutex creation/locking remain unimplemented; there is
+no fake synchronization success or general scheduler. No title screen yet.

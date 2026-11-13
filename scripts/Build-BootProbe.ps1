@@ -46,6 +46,19 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'string_append,0x089FFE18,0x5C'
     'print_wrapper,0x089FF224,0x60'
     'write_adapter,0x089FEFC0,0xA4'
+    'game_memory_setup,0x089310D4,0x120'
+    'aligned_alloc_wrapper,0x089FF4B8,0x28'
+    'aligned_alloc,0x08A04790,0x1CC'
+    'libc_alloc,0x08A03D00,0x634'
+    'allocator_lock,0x08A04988,0x3C'
+    'allocator_unlock,0x08A049C4,0x34'
+    'heap_extend,0x08A03A18,0x2E8'
+    'sbrk_wrapper,0x08A05BE4,0x54'
+    'manager_enable,0x0893109C,0x38'
+    'manager_block_init,0x08930E54,0x18'
+    'manager_block_link,0x08930E80,0x178'
+    'manager_lock_init,0x08931920,0x3C'
+    'malloc_wrapper,0x089FF4E0,0x24'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -98,3 +111,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Stdout test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Stdout tests failed' }
 & "$out/boot-probe.exe" $elf --stdout
 if ($LASTEXITCODE -ne 10) { throw 'Stdout probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-interrupt-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-interrupt-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Interrupt test compilation failed' }
+& "$out/test-interrupt-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Interrupt tests failed' }
+& "$out/boot-probe.exe" $elf --allocator
+if ($LASTEXITCODE -ne 10) { throw 'Allocator execution probe failed' }

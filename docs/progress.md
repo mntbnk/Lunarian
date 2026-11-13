@@ -233,3 +233,24 @@ and run after that full probe pass.
 Next: inspect/translate the game-memory initialization routine and its allocator
 dependencies. No filesystem beyond the diagnostic output sink, title screen,
 gameplay, saves, fallback interpreter/JIT or publishing is claimed.
+
+## 2026-11-13 — recompiled game-memory setup reaches lightweight-mutex creation
+
+Translated the allocator helpers used by manager setup. Added actual modeled
+CPU interrupt-enable state for SuspendIntr/ResumeIntr, with nesting/restore/
+isolation tests. The native path completes a balanced pair and records a real
+manager block within the existing UserSbrk partition. No host allocator shortcut.
+
+Synthetic calls to the actual recompiled malloc pass alignment, bounds,
+disjointness from the manager/each other and data-preservation checks. They run
+after the trace checkpoint and do not affect a subsequently resumed boot.
+Corpus now emits 77 routines. The --stdout baseline stops at SuspendIntr;
+--allocator continues to missing NID 0x19CFF145, identified as CreateLwMutex by
+name hash and signature. PC 0x08A2F848, RA 0x08931948, SP 0x09FDF9E0.
+
+All existing probes and new tests pass. Intermediate stops at heap-growth and
+block-link helpers were resolved by translation. Interrupt delivery/timing,
+general scheduling and unvisited allocator branches remain unsupported.
+Evidence: local/reports/boot-probe-allocator.log. Next: real lightweight-mutex
+workarea/state and uncontended lock/unlock semantics, with explicit stopping on
+contention until a scheduler exists. No rendering/title screen/save/publication.

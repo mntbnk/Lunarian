@@ -69,3 +69,7 @@ output tests and reaches the missing stdout service. No callback is bypassed.
 A sixth mode binds a real diagnostic stdout sink, captures the game's first
 write, and continues to the next untranslated game initialization routine.
 Output bytes remain under ignored local/reports/game-stdout.log.
+
+A seventh mode translates the game's allocator initialization and models its
+interrupt lock state. It reaches lightweight-mutex creation and checks actual
+recompiled allocations; interrupt delivery and general scheduling are still absent.
