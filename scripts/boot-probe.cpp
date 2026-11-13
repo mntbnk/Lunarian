@@ -1,6 +1,7 @@
 // Diagnostic harness: baseline, version services, or dormant-thread creation.
 #include "version-services.hpp"
 #include "thread-services.hpp"
+#include "worker-checks.hpp"
 #include "format-checks.hpp"
 #include "stdio-services.hpp"
 #include "interrupt-services.hpp"
@@ -27,7 +28,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool system=argc==3 && std::string(argv[2])=="--system-callbacks";
+    const bool workers=argc==3 && std::string(argv[2])=="--workers";
+    const bool system=workers || (argc==3 && std::string(argv[2])=="--system-callbacks");
     const bool memstick=system || (argc==3 && std::string(argv[2])=="--memstick");
     const bool callbacks=memstick || (argc==3 && std::string(argv[2])=="--callbacks");
     const bool mutex=callbacks || (argc==3 && std::string(argv[2])=="--mutex");
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
     try {
         ff4::VersionServices versions;
         ff4::ThreadServices threads;
+        threads.allow_user_workers=workers;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
@@ -108,7 +111,7 @@ int main(int argc, char **argv) {
             auto &t=threads.threads.at(*threads.ready_id);
             // Native call stacks have fully unwound before changing PSP context.
             cpu=t.context;
-            t.ready=false; t.running=true;
+            if (!threads.activate_bootstrap(0x100)) return 11;
             psprecomp::set_runtime_thread_identity(0x100,t.name);
             runtime.register_function(cpu.gpr[31],
                 [](psprecomp::Runtime &rt, psprecomp::AllegrexContext &) {
@@ -142,6 +145,15 @@ int main(int argc, char **argv) {
                             std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
                                       << " unlocks=" << mutexes.unlocks << '\n';
                             if (memstick) {
+                                if (workers) {
+                                    std::cout << "Workers objects=" << std::dec << threads.threads.size()
+                                              << " ready=" << threads.ready_queue.size() << '\n';
+                                    for (const auto &[id,worker]:threads.threads)
+                                        std::cout << "T " << std::hex << id << " entry=" << worker.entry
+                                                  << " priority=" << worker.priority << " base=" << worker.stack_base
+                                                  << " size=" << worker.stack_size << " ready=" << worker.ready
+                                                  << " running=" << worker.running << '\n';
+                                }
                                 std::cout << "MS registrations=" << memory_stick.registrations.size()
                                           << " callbacks=" << callback_state.objects.size() << '\n';
                                 for (const auto &[id,cb]:callback_state.objects)
@@ -150,16 +162,19 @@ int main(int argc, char **argv) {
                                 if (system) {
                                     std::cout << "Exit ID=" << std::hex << system_callbacks.exit_id.value_or(0)
                                               << " power slot 0=" << system_callbacks.power_slots[0] << '\n';
-                                    std::cout << "Worker request name=" << runtime.memory().read_c_string(cpu.gpr[4],32)
-                                              << " entry=" << cpu.gpr[5] << " priority=" << cpu.gpr[6]
-                                              << " stack=" << cpu.gpr[7] << " attributes=" << cpu.gpr[8]
-                                              << " options=" << cpu.gpr[9] << '\n';
+                                    if (!workers) {
+                                        std::cout << "Worker request name=" << runtime.memory().read_c_string(cpu.gpr[4],32)
+                                                  << " entry=" << cpu.gpr[5] << " priority=" << cpu.gpr[6]
+                                                  << " stack=" << cpu.gpr[7] << " attributes=" << cpu.gpr[8]
+                                                  << " options=" << cpu.gpr[9] << '\n';
+                                    }
                                 }
-                                const auto expected_stop=system?"Unsupported thread creation attributes/options":
+                                const auto expected_stop=workers?"Worker start requires priority handoff":
+                                    system?"Unsupported thread creation attributes/options":
                                     "Missing HLE import LoadExecForUser::sceKernelRegisterExitCallback";
                                 if (runtime.stop_reason()!=expected_stop ||
-                                    cpu.pc!=(system?0x08a2f7d0u:0x08a2f8e8u) ||
-                                    cpu.gpr[31]!=(system?0x08932488u:0x088f0d4cu) ||
+                                    cpu.pc!=(workers?0x08a2f798u:(system?0x08a2f7d0u:0x08a2f8e8u)) ||
+                                    cpu.gpr[31]!=(workers?0x089324a0u:(system?0x08932488u:0x088f0d4cu)) ||
                                     cpu.gpr[29]!=(system?0x09fdf9d0u:0x09fdf9f0u) ||
                                     (!system && cpu.gpr[4]!=0x3001) ||
                                     mutexes.creates!=3 || mutexes.locks!=16 || mutexes.unlocks!=16 ||
@@ -180,10 +195,14 @@ int main(int argc, char **argv) {
                                 if (system) {
                                     if (system_callbacks.exit_id!=0x3001 || system_callbacks.exit_registrations!=1 ||
                                         system_callbacks.power_registrations!=1 || !callback_state.objects.contains(0x3002) ||
-                                        cpu.gpr[4]!=0x08a70518 || cpu.gpr[5]!=0x08932b1c || cpu.gpr[6]!=0x6f ||
-                                        cpu.gpr[7]!=0x2800 || cpu.gpr[8]!=0 || cpu.gpr[9]!=0 ||
-                                        threads.threads.size()!=1 || threads.next_id!=0x101 ||
-                                        threads.memory.blocks.size()!=4 || threads.stack_top!=0x09fd6000) return 11;
+                                        threads.threads.size()!=(workers?3u:1u) || threads.next_id!=(workers?0x103u:0x101u) ||
+                                        threads.memory.blocks.size()!=(workers?6u:4u) ||
+                                        threads.stack_top!=(workers?0x09fcb800u:0x09fd6000u)) return 11;
+                                    if (workers) {
+                                        if (cpu.gpr[4]!=0x102 || cpu.gpr[5]!=0 || cpu.gpr[6]!=0 || cpu.gpr[2]!=0x102) return 11;
+                                        ff4::check_worker_checkpoint(runtime,threads);
+                                    } else if (cpu.gpr[4]!=0x08a70518 || cpu.gpr[5]!=0x08932b1c || cpu.gpr[6]!=0x6f ||
+                                               cpu.gpr[7]!=0x2800 || cpu.gpr[8]!=0 || cpu.gpr[9]!=0) return 11;
                                     for (unsigned i=0;i<16;++i)
                                         if (system_callbacks.power_slots[i]!=(i==0?0x3002u:0u)) return 11;
                                     const auto &power_cb=callback_state.objects.at(0x3002);

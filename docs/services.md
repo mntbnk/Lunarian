@@ -465,3 +465,53 @@ post-checkpoint synthetic tests. Next requires reviewed support for attributes 0
 and worker start/scheduling beyond the original root-to-user_main handoff.
 No callback delivery, general scheduling, renderer, title screen, gameplay,
 filesystem/saves, interpreter, JIT or publishing is claimed.
+
+## Ordinary worker creation and nonpreempting ready state
+
+Added opt-in --workers support for the observed attributes 0 as well as the
+existing 0x80000000. All other attributes (including the later table's 0x4000)
+and nonzero options still stop before allocation. Worker mode fills reserved
+stacks at creation, and again when starting, using the modeled stack metadata.
+The shared arena keeps them disjoint from ELF/BSS, root/user_main stacks and
+UserSbrk. A diagnostic UID limit below 0x1000 avoids current partition handles;
+capacity refusal releases the tentative reservation without consuming an ID.
+
+StartThread still accepts only zero arguments. After locating the sole running
+thread, it compares PSP priorities: an equal/lower-priority child is initialized
+and made ready without running or preempting the current thread. A higher-priority
+start stops before context/stack/reset changes or a success return. Ambiguous
+scheduling state also stops. These are explicit limitations, not PSP error codes.
+A ready queue retains registration order; it is not a priority dispatcher.
+
+Bootstrap activation is now an explicit operation after native root frames unwind.
+It consumes the one ready root child, clears stale readiness and marks user_main
+running; the harness copies its context separately. The same path is tested in
+all older modes. Initialized contexts retain entry/GP/K0/SP/FP/RA and zero startup
+arguments. Registered host return traps stop on unimplemented exit lifecycle;
+they do not substitute for worker code. Thread exit/delete/waits remain absent.
+
+Behavioral reference: [PPSSPP sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+create attribute handling, stack reset and StartThread priority comparison.
+The reference immediately schedules a better-priority child; this implementation
+explicitly refuses that case. No source implementation was copied or linked.
+Kernel priorities, creation/start timing charges, dispatch suspend/resume, timers,
+interrupt preemption and callback-aware waits are not modeled.
+
+The native --workers trace creates UID 0x101, MyThread-BackGroundProcess,
+entry 0x08932B1C, priority 0x6F, stack [0x09FD3800,0x09FD6000). Its zero-argument
+start returns successfully to game code and commits ID 0x101 in table slot 17.
+It remains ready, with context PC at its untranslated entry. Then UID 0x102,
+MyThread-DevModule, entry 0x08932CD4, priority 0x18, reserves
+[0x09FCB800,0x09FD3800). Its StartThread request needs preemption of user_main
+(priority 0x20), so it remains dormant and table slot 1 remains -1.
+Current stop: Worker start requires priority handoff, PC 0x08A2F798,
+RA 0x089324A0, SP 0x09FDF9D0, arguments (0x102,0,0), unchanged v0=0x102.
+
+Checks validate queue/state, stack boundaries and metadata, saved contexts,
+return traps, game ID commits, unchanged caller registers/stack, runtime isolation,
+repeat starts, strict legacy mode and rejected preemption/arguments/attributes.
+Additional tests cover stale bootstrap readiness and UID-cap allocation rollback.
+All twelve probes and existing memory/object/mutex/callback checks pass. Corpus
+remains 96 routines. Pending MS and power notifications are retained; no worker
+or callback body has run. Next: safe priority context handoff after native frames
+unwind, then translate/execute the device worker and implement its real waits.

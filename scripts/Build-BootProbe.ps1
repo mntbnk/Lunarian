@@ -160,3 +160,9 @@ if ($LASTEXITCODE -ne 0) { throw 'System callback test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'System callback tests failed' }
 & "$out/boot-probe.exe" $elf --system-callbacks
 if ($LASTEXITCODE -ne 10) { throw 'System callback execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-worker-threads.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-worker-threads.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Worker test compilation failed' }
+& "$out/test-worker-threads.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Worker tests failed' }
+& "$out/boot-probe.exe" $elf --workers
+if ($LASTEXITCODE -ne 10) { throw 'Worker execution probe failed' }

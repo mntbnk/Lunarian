@@ -386,3 +386,33 @@ Next: support the observed thread attributes and extend worker start/scheduling
 beyond the bootstrap handoff. Pending notifications must still be delivered by
 real recompiled callbacks when requested. No title screen, renderer, gameplay,
 general scheduler, storage/saves, interpreter/JIT or publication claimed.
+
+## 2026-11-13 — worker stack/context readiness reaches priority handoff
+
+Added opt-in attributes-0 worker creation and zero-argument nonpreempting start.
+Worker stacks use the shared allocator and receive the modeled fill/metadata;
+started contexts have real entry/GP/K0/SP/FP/RA state and explicit return traps.
+Bootstrap activation now consumes its ready entry after native root frames unwind,
+instead of leaving a stale ready ID. The ready queue tracks registration order,
+not a complete scheduler. Higher-priority starts stop before mutation/success.
+
+Native --workers mode creates background UID 0x101 (priority 0x6F), completes its
+start and commits its game ID; it remains ready, not executed. Device worker
+UID 0x102 (MyThread-DevModule, priority 0x18) is created but its start must preempt
+user_main (0x20), so it remains dormant at Worker start requires priority handoff.
+PC 0x08A2F798, RA 0x089324A0, SP 0x09FDF9D0; arguments (0x102,0,0).
+Stacks: background [0x09FD3800,0x09FD6000), device [0x09FCB800,0x09FD3800).
+
+Tests verify readiness/activation, caller preservation, stack/context boundaries,
+metadata, return traps, game table commits, isolation, repeated starts and
+unchanged worker memory/context on refused preemption. Rejected attributes,
+arguments, ambiguous bootstrap state and ID-cap allocation rollback are covered.
+All twelve modes and previous heap/object/mutex/callback checks pass. Corpus
+remains 96 routines; no worker/callback has executed. MS/power signals stay pending.
+Evidence: local/reports/boot-probe-workers.log. Exploratory placeholder failure
+exposed the exact handoff request; no schedule or execution success was fabricated.
+
+Next: priority handoff only after current native frames unwind, then actual
+device-worker code and its blocking services. No general scheduler, callback
+delivery, renderer, title screen, gameplay, storage/saves, interpreter/JIT or
+publication claimed.

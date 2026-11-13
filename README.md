@@ -109,3 +109,9 @@ status. The recompiled startup path then reaches the game's thread-group
 launcher (96 routines total). It stops on a worker's attributes `0`, which the
 current bootstrap-only thread model rejects. Both device/power signals remain
 pending; no callback delivery, shutdown or suspend support is implied.
+
+A twelfth mode (`--workers`) accepts the observed attributes `0` and prepares
+zero-argument workers with separate stacks. The background worker becomes ready;
+the higher-priority device worker remains dormant at an explicit priority-handoff
+stop. Neither has executed. A ready queue and consumed bootstrap activation are
+tested; actual preemption, blocking and general scheduling remain unimplemented.
