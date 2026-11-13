@@ -88,3 +88,10 @@ total). It stops at untranslated `0x088F8A58`. Checks validate object links and
 the full used/free block partition; synthetic recompiled allocations exercise
 front/back splits while preserving existing startup objects. Freeing, general
 allocation failure paths and the next subsystem remain unverified.
+
+The buffer setup and part of the following device constructor now run as well
+(93 routines). The eighth mode stops at callback creation. A ninth mode
+(`--callbacks`) records the callback's owner, entry and argument, then stops at
+the missing `sceIoDevctl` service. Callback registration is tested; execution,
+notifications, storage devices and completion of that constructor are not yet
+implemented. No callback is silently skipped or reported as executed.

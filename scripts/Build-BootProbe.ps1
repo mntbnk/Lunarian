@@ -72,6 +72,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'pool_take,0x08930A6C,0xA0'
     'object_mutex_construct,0x08931E08,0x8C'
     'object_lwmutex_construct,0x089322EC,0x4C'
+    'startup_sample_buffer,0x088F8A58,0xAC'
+    'startup_device_objects,0x088FE328,0x164'
+    'device_callback_construct,0x088FE26C,0xBC'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -136,3 +139,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Lightweight mutex test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Lightweight mutex tests failed' }
 & "$out/boot-probe.exe" $elf --mutex
 if ($LASTEXITCODE -ne 10) { throw 'Mutex execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-callback-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-callback-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Callback test compilation failed' }
+& "$out/test-callback-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Callback tests failed' }
+& "$out/boot-probe.exe" $elf --callbacks
+if ($LASTEXITCODE -ne 10) { throw 'Callback execution probe failed' }

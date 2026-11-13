@@ -45,7 +45,8 @@ inline ManagerSnapshot inspect_manager(psprecomp::Runtime &rt,std::uint32_t base
     return result;
 }
 
-inline void check_startup_objects(psprecomp::Runtime &rt,std::uint32_t manager,std::uint32_t size) {
+inline void check_startup_objects(psprecomp::Runtime &rt,std::uint32_t manager,std::uint32_t size,
+                                  std::size_t expected_blocks=12,std::uint32_t expected_used=432) {
     const auto heap=inspect_manager(rt,manager,size);
     auto &mem=rt.memory();
     auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
@@ -70,9 +71,31 @@ inline void check_startup_objects(psprecomp::Runtime &rt,std::uint32_t manager,s
         mem.load32(mutex+8)==0 && mem.load32(mutex+12)==0 && mem.load32(mutex+20)==mutex+24);
     check(mem.load32(mutex+24)==0 && mem.load32(mutex+28)==0 &&
         mem.load32(mutex+32)==0x300 && mem.load32(mutex+40)==0x2001);
-    check(heap.blocks.size()==12 && heap.used==0x1b0);
+    check(heap.blocks.size()==expected_blocks && heap.used==expected_used);
     std::cout << "Startup objects/pools and complete manager list/accounting checks passed ("
               << heap.blocks.size() << " blocks, " << heap.used << " used bytes)\n";
+}
+
+inline void check_device_setup(psprecomp::Runtime &rt,std::uint32_t manager,std::uint32_t size,
+                               std::uint32_t device_object,std::uint32_t callback_id) {
+    const auto heap=inspect_manager(rt,manager,size);
+    auto &mem=rt.memory();
+    auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
+        return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
+            return b.used && pointer==b.header+16 && length<=b.size;
+        });
+    };
+    const auto sample_buffer=mem.load32(0x08ac968c),root=mem.load32(0x08ac9720);
+    if (mem.load32(0x08ac9688)!=8 || !allocated(sample_buffer,128) ||
+        !allocated(root,128) || !allocated(device_object,300) ||
+        root==sample_buffer || root==device_object || sample_buffer==device_object ||
+        mem.load32(0x08ac9730)!=0 || (callback_id && mem.load32(device_object)!=callback_id))
+        throw std::runtime_error("Buffer/device construction state mismatch");
+    // The root was explicitly zero-filled. It has no child links until the
+    // still-running constructor returns; checking this avoids claiming completion.
+    for (unsigned i=0;i<128;++i)
+        if (mem.load8(root+i)!=0) throw std::runtime_error("Partially constructed device root changed");
+    std::cout << "Eight-entry buffer and partial device object allocation checks passed\n";
 }
 
 // Synthetic calls after the boot checkpoint only. Never resume boot afterward.

@@ -326,3 +326,48 @@ buffer; its runtime behavior is not yet verified. Manager free/coalescing,
 exhaustion/error printing, teardown and further pool operations remain unsupported
 or untested. No new PSP service, general scheduler, rendering, title screen,
 gameplay, save support, interpreter or JIT is claimed.
+
+## Buffer setup, partial device constructor and callback creation
+
+Reviewed and translated 0x088F8A58 (eight-entry, 128-byte sample buffer setup),
+0x088FE328 (device object setup) and 0x088FE26C (its callback constructor).
+Corpus: 93 routines. The game records the buffer, allocates/zeroes a 128-byte
+device root and allocates its 300-byte child (304 bytes after rounding).
+The child constructor has not returned, so the root's links remain zero.
+New checks verify these allocations against the manager used list, distinct
+addresses, count/global state and the explicitly zero-filled root. The earlier
+startup object graph remains checked. Current manager: 15 blocks, 992 used bytes;
+two mutexes and 15 balanced lock/unlock pairs.
+
+Added only ThreadManForUser sceKernelCreateCallback (0xE81CAF8F). It creates a
+per-runtime object with a unique diagnostic UID in 0x3000–0x3FFF, bounded name,
+owner thread, entry address, common argument and zero notification count/argument.
+Per-thread UID lists retain ownership. Creation neither executes the callback
+nor installs a host replacement or requires an already translated entry.
+Null names and high-nibble entry addresses return checked PSP errors; extra
+zero/misaligned/unmapped entry, invalid name, absent owner and capacity cases
+stop explicitly. These extra checks/caps are diagnostic limitations.
+
+Behavioral reference: [PPSSPP sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+sceKernelCreateCallback around lines 2849–2871 at inspection. No implementation
+source was copied or linked. Unit checks cover metadata, names, distinct IDs,
+duplicate names, per-thread/runtime isolation, untouched argument/saved registers,
+invalid inputs/capacity, acceptance of an untranslated entry without executing
+it and an explicit missing-import stop for notification.
+
+The --mutex baseline now stops at missing CreateCallback, PC 0x08A2F778,
+RA 0x088FE29C, SP 0x09FDF9D0. New --callbacks mode creates MyCB-MS (UID 0x3000,
+owner 0x100, entry 0x088FE4C4, argument 0) and verifies that the game records its
+ID in the child and passes it to device control on the stack. That callback
+entry is still untranslated and has never executed. Current --callbacks stop:
+missing IoFileMgrForUser sceIoDevctl, PC 0x08A2F948, RA 0x088FE2D4,
+SP 0x09FDF9D0, device fatms0:, command 0x02415821, four-byte input UID and no output.
+
+The [PPSSPP sceIo.cpp reference](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceIo.cpp)
+identifies this request as Memory Stick insertion/ejection callback registration;
+an inserted device can notify immediately. It remains unbound here. Next work
+needs real device registration and notification state plus eventual recompiled
+callback delivery, not an unconditional success return. There is no storage
+mount, savedata, callback notification/dispatch/cancellation/deletion/wait support,
+general scheduler, interpreter or JIT. All nine probes and earlier synthetic
+checks pass at their explicit incomplete checkpoints.

@@ -301,3 +301,31 @@ existing service/allocator checks passing. No additional host service stubs.
 Next: translate 0x088F8A58's buffer setup and inspect the subsystem at 0x088FE328.
 Freeing/coalescing and manager failure diagnostics are still unverified. No title
 screen, graphics/audio, gameplay, saves, interpreter/JIT or publishing claimed.
+
+## 2026-11-13 — sample buffer and callback registry reach Memory Stick devctl
+
+Translated the eight-entry buffer setup and two device-construction routines.
+Corpus: 93 routines. The --mutex baseline now reaches actual CreateCallback;
+the new --callbacks mode creates a real registry entry with owner/entry/argument
+and reaches sceIoDevctl. No callback body has executed; its entry remains
+untranslated. Device construction is still in progress at both checkpoints.
+
+Added callback service tests covering IDs, duplicate names, ownership, isolation,
+metadata, registers, name bounds, unsupported pointers/capacity and explicit
+notification failure. Added buffer/partial-object checks and retained the full
+manager/object graph checks: 15 blocks, 992 used bytes, two mutex objects and
+15 balanced boot lock/unlock pairs. Recompiled manager/mutex/libc synthetic
+checks still pass after the checkpoint; the boot trace is never resumed afterward.
+
+Exploratory runs failed old/new placeholder checkpoint assertions as intended
+while exposing the next service. Final Build-BootProbe.ps1 run passed all nine
+modes and tests. Evidence: local/reports/boot-probe-callbacks.log. No generated
+game code, decrypted modules, disassembly or captures are tracked.
+
+Current stop: sceIoDevctl, PC 0x08A2F948, RA 0x088FE2D4, SP 0x09FDF9D0.
+Request: fatms0:, 0x02415821, input is callback UID 0x3000 in four bytes at SP.
+Reference inspection identifies Memory Stick insert/eject callback registration
+and possible immediate notification. Next: model device registration and pending
+notifications, then actual callback delivery when the game requests it. No
+notification is discarded or fabricated as completed. No title screen, storage,
+gameplay, saves, interpreter/JIT or publication claimed.

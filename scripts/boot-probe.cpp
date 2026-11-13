@@ -7,6 +7,7 @@
 #include "lwmutex-services.hpp"
 #include "mutex-checks.hpp"
 #include "manager-checks.hpp"
+#include "callback-services.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -24,7 +25,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool mutex=argc==3 && std::string(argv[2])=="--mutex";
+    const bool callbacks=argc==3 && std::string(argv[2])=="--callbacks";
+    const bool mutex=callbacks || (argc==3 && std::string(argv[2])=="--mutex");
     const bool allocator=mutex || (argc==3 && std::string(argv[2])=="--allocator");
     const bool console=allocator || (argc==3 && std::string(argv[2])=="--stdout");
     const bool heap=console || (argc==3 && std::string(argv[2])=="--heap");
@@ -45,6 +47,8 @@ int main(int argc, char **argv) {
             }
             return id;
         };
+        ff4::CallbackServices callback_state;
+        callback_state.current_thread=mutexes.current_thread;
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -69,6 +73,7 @@ int main(int argc, char **argv) {
             if (console) stdio.bind(runtime);
             if (allocator) interrupts.bind(runtime);
             if (mutex) mutexes.bind(runtime);
+            if (callbacks) callback_state.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -126,9 +131,12 @@ int main(int argc, char **argv) {
                         if (mutex) {
                             std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
                                       << " unlocks=" << mutexes.unlocks << '\n';
-                            if (runtime.stop_reason()!="No recompiled function registered at 0x088F8A58" ||
-                                cpu.pc!=0x088f8a58 || cpu.gpr[31]!=0x088f0ea0 || cpu.gpr[29]!=0x09fdfa00 ||
-                                mutexes.creates!=2 || mutexes.locks!=12 || mutexes.unlocks!=12 ||
+                            const auto expected_reason=callbacks?"Missing HLE import IoFileMgrForUser::sceIoDevctl":
+                                "Missing HLE import ThreadManForUser::sceKernelCreateCallback";
+                            if (runtime.stop_reason()!=expected_reason ||
+                                cpu.pc!=(callbacks?0x08a2f948u:0x08a2f778u) ||
+                                cpu.gpr[31]!=(callbacks?0x088fe2d4u:0x088fe29cu) || cpu.gpr[29]!=0x09fdf9d0 ||
+                                mutexes.creates!=2 || mutexes.locks!=15 || mutexes.unlocks!=15 ||
                                 mutexes.objects.size()!=2 || !mutexes.objects.contains(0x2000) ||
                                 mutexes.objects.at(0x2000).address!=0x08af3f08 ||
                                 mutexes.objects.at(0x2000).attributes!=0x300 ||
@@ -143,10 +151,34 @@ int main(int argc, char **argv) {
                                 const auto expected=i==2?0x300u:(i==4?0x2000u:0u);
                                 if (runtime.memory().load32(0x08af3f08+4*i)!=expected) return 11;
                             }
+                            if (callbacks) {
+                                std::cout << "Callbacks=" << callback_state.objects.size() << " device="
+                                          << runtime.memory().read_c_string(cpu.gpr[4],128)
+                                          << " command=" << std::hex << cpu.gpr[5] << " input=" << cpu.gpr[6]
+                                          << " input_size=" << cpu.gpr[7] << '\n';
+                                if (callback_state.objects.size()!=1 || !callback_state.objects.contains(0x3000) ||
+                                    callback_state.owned.size()!=1 || !callback_state.owned.contains(0x100) ||
+                                    callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000} ||
+                                    runtime.memory().read_c_string(cpu.gpr[4],128)!="fatms0:" ||
+                                    cpu.gpr[5]!=0x02415821 || cpu.gpr[6]!=cpu.gpr[29] || cpu.gpr[7]!=4 ||
+                                    cpu.gpr[8]!=0 || cpu.gpr[9]!=0 ||
+                                    runtime.memory().load32(cpu.gpr[6])!=0x3000) return 11;
+                                const auto &cb=callback_state.objects.at(0x3000);
+                                if (cb.owner!=0x100 || cb.entry!=0x088fe4c4 || cb.common_argument!=0 ||
+                                    cb.notify_count!=0 || cb.notify_argument!=0 ||
+                                    cb.name!=runtime.memory().read_c_string(0x08a6a93c,31) ||
+                                    runtime.has_function(cb.entry)) return 11;
+                                std::cout << "Callback name=" << cb.name << " owner=" << std::hex << cb.owner
+                                          << " entry=" << cb.entry << " (registered, not executed)\n";
+                            } else if (!callback_state.objects.empty() ||
+                                       cpu.gpr[5]!=0x088fe4c4 || cpu.gpr[6]!=0) {
+                                return 11;
+                            }
                             std::cout << "Mutex name=" << mutexes.objects.at(0x2000).name << '\n';
-                            ff4::check_startup_objects(runtime,manager,size);
+                            ff4::check_startup_objects(runtime,manager,size,15,992);
+                            ff4::check_device_setup(runtime,manager,size,cpu.gpr[16],callbacks?0x3000:0);
                             check_recompiled_mutex(runtime);
-                            if (mutexes.locks!=14 || mutexes.unlocks!=14) return 11;
+                            if (mutexes.locks!=17 || mutexes.unlocks!=17) return 11;
                             ff4::check_recompiled_manager(runtime,manager,size);
                             check_recompiled_allocator(runtime,manager,size);
                             if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes) return 11;
