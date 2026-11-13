@@ -71,12 +71,15 @@ int main(int argc, char **argv) {
             if (heap) {
                 for (const auto &[base,block]:threads.memory.blocks)
                     std::cout << "MEM " << base << "-" << base+block.size << " " << block.owner << '\n';
-                if (runtime.stop_reason()!="No recompiled function registered at 0x089FF368" ||
-                    cpu.pc!=0x089ff368 || cpu.gpr[31]!=0x089febb0 || cpu.gpr[29]!=0x09fdfac0 ||
+                if (runtime.stop_reason()!="No recompiled function registered at 0x0881F204" ||
+                    cpu.pc!=0x0881f204 || cpu.gpr[31]!=0x08a06a80 || cpu.gpr[29]!=0x09fdf9e0 ||
                     partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
                     runtime.memory().load32(0x08af3f60)!=0x08b0a000 ||
                     runtime.memory().load32(0x08af3f64)!=0x09f0a000 ||
-                    runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100) return 11;
+                    runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100 ||
+                    runtime.memory().load16(0x08ab647e)!=0xa8 ||
+                    runtime.memory().load32(0x08ab70ec)!=0x3f800000 ||
+                    runtime.memory().load32(0x08ab7168)!=0x483f8000) return 11;
                 std::cout << "Heap values, preserved thread metadata and next-stop checks passed\n";
                 return 10;
             }

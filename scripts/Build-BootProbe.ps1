@@ -8,7 +8,33 @@ $out = Join-Path $root 'local/boot-probe'
 New-Item -ItemType Directory -Force $out | Out-Null
 # Reviewed entry routine, user thread through its tail blocks, and first heap
 # helper. This remains a narrow diagnostic translation, not a full corpus.
-'name,address,size', 'module_start,0x089FE9B0,0x120', 'user_main,0x089FEAD0,0x2E8', 'startup_heap,0x089FEED0,0xF0', 'byte_fill,0x089FFD2C,0x34' | Set-Content "$out/functions.csv"
+@(
+    'name,address,size'
+    'module_start,0x089FE9B0,0x120'
+    'user_main,0x089FEAD0,0x2E8'
+    'startup_heap,0x089FEED0,0xF0'
+    'byte_fill,0x089FFD2C,0x34'
+    'callback_register,0x089FF368,0xA4'
+    'startup_leaf,0x08A0C804,0x8'
+    'game_entry,0x088F0DB8,0x20C'
+    'startup_wrapper,0x08A06AA0,0x1C'
+    'startup_callbacks,0x08A06974,0x12C'
+    'initializer_08809350,0x08809350,0x8C'
+    'initializer_088158A4,0x088158A4,0x8C'
+) | Set-Content "$out/functions.csv"
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
+& "$out/discover-leaf-initializers.exe" --self-test
+if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery tests failed' }
+& "$out/discover-leaf-initializers.exe" $elf "$out/leaf-initializers.csv"
+if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery failed' }
+$existing = @{}
+Import-Csv "$out/functions.csv" | ForEach-Object { $existing[[Convert]::ToUInt32($_.address,16)] = $true }
+Import-Csv "$out/leaf-initializers.csv" | ForEach-Object {
+    if (-not $existing.ContainsKey([Convert]::ToUInt32($_.address,16))) {
+        "$($_.name),$($_.address),$($_.size)" | Add-Content "$out/functions.csv"
+    }
+}
 & "$root/build/framework/psp_recomp.exe" $elf "$out/functions.csv" "$out/generated.cpp"
 if ($LASTEXITCODE -ne 0) { throw 'Probe generation failed' }
 & "$bin/g++.exe" -std=c++20 -O0 "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/boot-probe.exe"

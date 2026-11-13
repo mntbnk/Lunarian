@@ -121,3 +121,30 @@ The next stop is untranslated code 0x089FF368, RA 0x089FEBB0.
 
 Tests cover overlap rejection, overflow, bad alignment, exhaustion, gaps, reuse
 and service-handle queries. No interpreter/JIT, graphics, gameplay or save claim.
+
+## Startup callbacks (supersedes the 0x089FF368 stop)
+
+Reviewed ranges now also cover callback registration (0x089FF368, 0xA4 bytes),
+the game's original return leaf (0x08A0C804, 8 bytes), game entry (0x088F0DB8,
+0x20C bytes), startup wrapper (0x08A06AA0, 0x1C bytes), and callback ordering/
+invocation (0x08A06974, 0x12C bytes). These run as generated game code, with no
+new firmware binding or host replacement.
+
+Startup reads address/priority pairs at 0x08AF31D8, containing 39 entries. A narrow
+recognizer emits 30 straight-line leaf ranges from those explicit pointers. It
+accepts a small instruction whitelist ending in jr-ra and a supported delay slot,
+checks file-backed executable bounds, and limits scan lengths. Calls, branches,
+unknown instructions and missing returns are rejected. This is not general
+function discovery or independent validation of CPU semantics.
+
+Synthetic tests check acceptance, rejected control flow, unsafe/truncated delay
+slots and scan limits. Metadata and game-derived source stay ignored. Nine
+callbacks are reported for further review, and still halt if reached untranslated.
+The complete current manifest emits 39 routines; this is not an executed-routine
+count or a whole-game coverage claim.
+
+Native execution now stops at untranslated callback 0x0881F204, RA 0x08A06A80,
+SP 0x09FDF9E0. Checks verify earlier initializer writes: halfword 0xA8 at
+0x08AB647E, float bits 0x3F800000 at 0x08AB70EC, word 0x483F8000 at 0x08AB7168.
+Heap and thread metadata checks still pass. No hardware/emulator callback-sequence
+comparison has been performed; the next nonleaf makes additional game calls.

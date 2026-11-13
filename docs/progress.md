@@ -160,3 +160,19 @@ untranslated 0x089FF368 (RA 0x089FEBB0). Allocator tests cover collisions,
 overflow, alignment, exhaustion, reuse and handle queries. Guest free and other
 partition types are still unimplemented. Evidence: local/reports/boot-probe-heap.log.
 Next: inspect and translate the next startup routine. No title screen reached.
+
+## 2026-11-13 — startup callbacks and conservative leaf translation
+
+Translated reviewed callback registration/game-entry/startup routines, reaching
+the constructor table. Added bounded straight-line recognition from its 39
+explicit function pointers: 30 leaves emitted, nine entries require control-flow
+review. Synthetic rejection/bounds tests pass. All existing service/memory probes
+pass, and new checks confirm writes by initializers already executed.
+
+Intermediate exact-stop assertions failed as intended when translation advanced
+past the old checkpoints. Logs identified each new stop; final assertions now
+check 0x0881F204 (RA 0x08A06A80, SP 0x09FDF9E0), plus initializer side effects.
+Evidence: local/reports/boot-probe-startup.log and private leaf-initializers.csv.
+No constructor is silently skipped. Translated 39 routines does not mean all
+ran. Next: the first nonleaf initializer and its object-setup helpers, already
+disassembled for review. No new PSP services, title screen or publishing.
