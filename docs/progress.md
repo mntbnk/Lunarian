@@ -254,3 +254,25 @@ general scheduling and unvisited allocator branches remain unsupported.
 Evidence: local/reports/boot-probe-allocator.log. Next: real lightweight-mutex
 workarea/state and uncontended lock/unlock semantics, with explicit stopping on
 contention until a scheduler exists. No rendering/title screen/save/publication.
+
+## 2026-11-13 — recompiled memory check completes lightweight mutex operations
+
+Implemented creation and uncontended recursive lock/unlock with real workarea
+state, current-thread ownership and checked count/ownership errors. Unsupported
+contention, waiters, timeout pointers, options, metadata and lifecycle cases stop
+explicitly; no scheduler success is fabricated. Reviewed and translated the
+game's memory-check routine plus lock/unlock wrappers (80 routines total).
+
+All eight execution modes and service tests pass through Build-BootProbe.ps1.
+The new --mutex mode creates one mutex and observes one native lock/unlock pair;
+workarea and game counter finish unlocked. It stops at untranslated 0x088F68C4,
+RA 0x088F0E98, SP 0x09FDFA00. Additional post-checkpoint calls execute the actual
+wrappers recursively and check both counts, owner and register preservation.
+Allocator checks remain passing. Evidence: local/reports/boot-probe-mutex.log.
+
+The first exploratory run intentionally failed the new probe assertion after
+reporting the next stop; it did not count as a passing boot. The final run checks
+that exact reviewed stop and its state. No generated/game files are tracked.
+Next: translate the routine at 0x088F68C4, which allocates startup objects through
+the game's manager (0x089312EC), and inspect the dependencies reached there.
+No title screen, graphics/audio, gameplay, saves, fallback or publishing claimed.

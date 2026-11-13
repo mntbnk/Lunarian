@@ -59,6 +59,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'manager_block_link,0x08930E80,0x178'
     'manager_lock_init,0x08931920,0x3C'
     'malloc_wrapper,0x089FF4E0,0x24'
+    'game_memory_check,0x089311F4,0x70'
+    'manager_lock,0x089319DC,0x38'
+    'manager_unlock,0x0893195C,0x34'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -117,3 +120,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Interrupt test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Interrupt tests failed' }
 & "$out/boot-probe.exe" $elf --allocator
 if ($LASTEXITCODE -ne 10) { throw 'Allocator execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-lwmutex-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-lwmutex-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Lightweight mutex test compilation failed' }
+& "$out/test-lwmutex-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Lightweight mutex tests failed' }
+& "$out/boot-probe.exe" $elf --mutex
+if ($LASTEXITCODE -ne 10) { throw 'Mutex execution probe failed' }

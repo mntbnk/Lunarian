@@ -254,3 +254,39 @@ first four SHA-1 bytes of sceKernelCreateLwMutex and the inspected workarea/name
 attributes/initial-count call shape. Current stop: PC 0x08A2F848, RA 0x08931948,
 SP 0x09FDF9E0. Lightweight-mutex creation/locking remain unimplemented; there is
 no fake synchronization success or general scheduler. No title screen yet.
+
+## Lightweight mutex state (supersedes the CreateLwMutex stop)
+
+Added ThreadManForUser 0x19CFF145 (create), Kernel_Library 0x1FC64E09 (lock) and
+0x15B6446B (unlock). These maintain the 32-byte guest workarea's count, owner,
+attributes and object UID. Host metadata records object identity and name;
+ownership uses the sole running thread in this runtime, not the framework's
+process-global diagnostic thread identity. IDs use a reserved diagnostic range
+0x2000–0x2FFF, distinct from current thread and partition handles.
+
+Behavioral reference: [PPSSPP sceKernelMutex.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelMutex.cpp),
+workarea layout and create/lock/unlock paths; error numbers checked in
+[ErrorCodes.h](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/ErrorCodes.h).
+This is an independent narrow implementation, not linked/copied PPSSPP code.
+Counts and ownership are authoritative in guest RAM. Attributes 0/0x100/0x200/0x300
+and null options are supported, but priority has no scheduling effect without
+waiters. Nonrecursive relocking, bad counts, overflow, unlock underflow and wrong
+owner return the corresponding checked errors. Invalid addresses, options,
+unknown attribute bits, reused/overlapping workareas, modified metadata, nonzero
+timeout pointers and contention stop explicitly before changing lock state.
+These stops are diagnostic limitations, not firmware error-code emulation.
+No waiting/rescheduling, timer charges, callbacks, deletion or teardown exists.
+
+The --mutex native trace creates one object at 0x08AF3F08, then the translated
+memory-check routine and wrappers complete a lock/unlock pair. The game recursion
+counter and workarea both return to zero. Execution stops at untranslated
+0x088F68C4, RA 0x088F0E98, SP 0x09FDFA00. Corpus: 80 routines, 217 import wrappers.
+All 39 startup constructor entries, heap bounds, stdout and interrupt checks pass.
+
+Focused tests cover RAM layout/guards, ownership changes, recursion, errors,
+runtime isolation, aliases, guest-side count updates and explicit unsupported
+paths without state mutation. After the boot checkpoint, synthetic calls to
+the actual recompiled game wrappers lock twice/unlock twice and check both
+the PSP workarea and game's own counter, owner, stack and saved register.
+Existing recompiled malloc tests also pass afterward; the boot trace is never
+resumed after these tests. No interpreter/JIT, renderer, title screen or saves.

@@ -4,6 +4,8 @@
 #include "format-checks.hpp"
 #include "stdio-services.hpp"
 #include "interrupt-services.hpp"
+#include "lwmutex-services.hpp"
+#include "mutex-checks.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -21,7 +23,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool allocator=argc==3 && std::string(argv[2])=="--allocator";
+    const bool mutex=argc==3 && std::string(argv[2])=="--mutex";
+    const bool allocator=mutex || (argc==3 && std::string(argv[2])=="--allocator");
     const bool console=allocator || (argc==3 && std::string(argv[2])=="--stdout");
     const bool heap=console || (argc==3 && std::string(argv[2])=="--heap");
     const bool run_thread=heap || (argc==3 && std::string(argv[2])=="--run-thread");
@@ -32,6 +35,15 @@ int main(int argc, char **argv) {
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
+        ff4::LwMutexServices mutexes;
+        mutexes.current_thread=[&threads] {
+            std::uint32_t id=0;
+            for (const auto &[uid,t]:threads.threads) if (t.running) {
+                if (id) return 0u; // no ambiguous ownership
+                id=uid;
+            }
+            return id;
+        };
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -55,6 +67,7 @@ int main(int argc, char **argv) {
             partitions.bind(runtime);
             if (console) stdio.bind(runtime);
             if (allocator) interrupts.bind(runtime);
+            if (mutex) mutexes.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -109,6 +122,33 @@ int main(int argc, char **argv) {
                         if (!runtime.memory().contains(manager,0x40)) return 11;
                         const auto size=runtime.memory().load32(manager+4);
                         std::cout << "Game manager=" << std::hex << manager << " size=" << size << '\n';
+                        if (mutex) {
+                            std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
+                                      << " unlocks=" << mutexes.unlocks << '\n';
+                            if (runtime.stop_reason()!="No recompiled function registered at 0x088F68C4" ||
+                                cpu.pc!=0x088f68c4 || cpu.gpr[31]!=0x088f0e98 || cpu.gpr[29]!=0x09fdfa00 ||
+                                mutexes.creates!=1 || mutexes.locks!=1 || mutexes.unlocks!=1 ||
+                                mutexes.objects.size()!=1 || !mutexes.objects.contains(0x2000) ||
+                                mutexes.objects.at(0x2000).address!=0x08af3f08 ||
+                                mutexes.objects.at(0x2000).attributes!=0x300 ||
+                                runtime.memory().load32(0x08aca1e0)!=0 ||
+                                constructors_entered.size()!=39 || stdio.output.size()!=8 ||
+                                stdio.writes!=1 || stdio.descriptor_queries!=1 ||
+                                !interrupts.enabled || interrupts.suspends!=1 || interrupts.resumes!=1 ||
+                                manager!=0x08b0a010 || size!=0x013ffc00 ||
+                                partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
+                                runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100) return 11;
+                            for (unsigned i=0;i<8;++i) {
+                                const auto expected=i==2?0x300u:(i==4?0x2000u:0u);
+                                if (runtime.memory().load32(0x08af3f08+4*i)!=expected) return 11;
+                            }
+                            std::cout << "Mutex name=" << mutexes.objects.at(0x2000).name << '\n';
+                            check_recompiled_mutex(runtime);
+                            if (mutexes.locks!=3 || mutexes.unlocks!=3) return 11;
+                            check_recompiled_allocator(runtime,manager,size);
+                            if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes) return 11;
+                            return 10;
+                        }
                         if (runtime.stop_reason()!="Missing HLE import ThreadManForUser::0x19CFF145" ||
                             cpu.pc!=0x08a2f848 || cpu.gpr[31]!=0x08931948 || cpu.gpr[29]!=0x09fdf9e0 ||
                             !interrupts.enabled || interrupts.suspends!=1 || interrupts.resumes!=1 ||

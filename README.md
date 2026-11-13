@@ -1,8 +1,9 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-13: **feasibility investigation; no runnable game port or title screen**.
-The native tooling builds, and a narrow FFIV entry-code probe reaches its first
-missing PSP service. There is no complete FFIV executable, renderer or title screen.
+The native tooling builds. A narrow FFIV probe executes startup initializers,
+memory-manager setup and a mutex-protected memory check, then stops at the next
+untranslated routine. There is no complete FFIV executable or renderer.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
@@ -73,3 +74,10 @@ Output bytes remain under ignored local/reports/game-stdout.log.
 A seventh mode translates the game's allocator initialization and models its
 interrupt lock state. It reaches lightweight-mutex creation and checks actual
 recompiled allocations; interrupt delivery and general scheduling are still absent.
+
+An eighth mode (`--mutex`) implements lightweight-mutex creation and uncontended
+recursive lock/unlock with shared guest-memory state. The recompiled memory check
+completes one lock/unlock pair and reaches untranslated routine `0x088F68C4`.
+Post-checkpoint tests execute the game's wrappers through nested lock/unlock and
+verify its own recursion counter, owner and preserved registers. Contention,
+waiters, timeouts, callbacks and deletion remain unsupported; no title screen yet.
