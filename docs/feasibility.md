@@ -91,8 +91,8 @@ The counts sum to 217. A lexical comparison found matching literal VCS host
 registrations for 118/217 imports. This is only a reuse lead: it excludes dynamic
 registration, includes possibly incomplete handlers, and does not prove support
 or compatibility. The FFIV diagnostic host now supplies two version-state
-setters and narrow dormant-thread creation. Start/scheduling and the remaining
-imports are unimplemented. See [the service ledger](services.md).
+setters, thread creation and bootstrap-only start/handoff. General scheduling
+and the remaining imports are unimplemented. See [the service ledger](services.md).
 
 ## Static recompilation still needs a PSP runtime
 

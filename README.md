@@ -52,4 +52,5 @@ executable intentionally returns 10 for the expected missing service; the script
 accepts that diagnostic result. It also tests a second probe with two stateful
 version services, which reaches thread creation. Neither result is a successful
 game boot. A third probe creates the dormant thread and stops at StartThread;
-the requested game thread has not run. See [the service ledger](docs/services.md).
+A fourth probe starts user_main after the root returns and stops at its first
+heap request. See [the service ledger](docs/services.md).

@@ -63,4 +63,30 @@ The native run creates `user_main` as ID 0x100 with stack
 [0x09EF6000, 0x09F00000), then reaches sceKernelStartThread at PC 0x08A2F798,
 return address 0x089FEAA0, arguments (0x100, 0, null). The host checks these
 values plus the dormant object's name, entry and stack size. StartThread remains
-unbound; no success is returned for starting or scheduling an unexecuted thread.
+unbound in that earlier probe mode; the later mode below adds bootstrap start.
+
+## Bootstrap start and execution
+
+Optional StartThread supports one zero-argument child with priority at least
+0x20, assuming root priority 0x20. Other argument/preemption cases halt explicitly.
+It prepares a ready context without executing it inline. The root returns to
+an explicit host trampoline, Runtime::run returns, and native frames fully
+unwind before the harness installs the child's context and identity and runs it.
+This is not a general scheduler or independently validated PSP boot layout.
+
+Stack preparation follows behavioral observations in PSPThread::FillStack and
+__KernelStartThread in the PPSSPP source linked above: fill, K0 metadata, GP,
+zero arguments and a 64-byte return area. The latter contains a registered host
+trap that halts on return with an unimplemented-exit message. It cannot interpret
+arbitrary code. Unspecified registers are zero; precise firmware debug patterns,
+FPU/VFPU defaults, event notifications and timing remain unimplemented.
+
+Tests check prepared stack/registers, unchanged parent context and repeat-start
+rejection. All three older modes still pass. Recompiled user_main and its heap
+helper now execute to sceKernelAllocPartitionMemory, PC 0x08A2F878, RA 0x089FEF38,
+SP 0x09EFFAB0. Request: partition 2, `UserSbrk`, type 3, size 0x01400000 (20 MiB),
+alignment 0x1000. Allocation is unimplemented and stops explicitly.
+
+Next: replace the temporary stack reservation with a shared allocator. A heap
+of that size placed after the ELF can overlap the current diagnostic stack;
+do not grant the allocation or bypass the collision. No title/gameplay claim.

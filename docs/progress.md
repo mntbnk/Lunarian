@@ -132,3 +132,18 @@ entry and 40 KiB stack. Evidence: local/reports/boot-probe-threads.log (ignored)
 No game thread execution or scheduler success is claimed. Next: translate the
 thread's reachable startup code, initialize its PSP context/arguments, and add
 an explicit scheduling boundary that cannot overwrite a restored thread context.
+
+## 2026-11-13 — user_main executes to heap allocation
+
+Added tested bootstrap-only zero-argument StartThread and a root-return boundary
+before installing the child context. Translated reviewed user_main range
+0x089FEAD0–0x089FEDB8 (exclusive), and first heap helper
+0x089FEED0–0x089FEFC0 (exclusive). Earlier probe modes still pass.
+
+Root completes and recompiled user_main reaches sceKernelAllocPartitionMemory
+for a 20 MiB UserSbrk heap. Start-context tests pass. No interpreter/JIT or fake
+allocator is used. Evidence: local/reports/boot-probe-start.log. Provisional
+scheduling and register layout details are recorded in services.md.
+
+Next: shared user-memory allocation with collision tests and relocated stacks,
+then partition block allocation/address queries. No title screen reached.

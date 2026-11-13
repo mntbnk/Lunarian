@@ -9,13 +9,15 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    if (argc==3 && !baseline && !with_threads) return 2;
+    const bool run_thread=argc==3 && std::string(argv[2])=="--run-thread";
+    if (argc==3 && !baseline && !with_threads && !run_thread) return 2;
     try {
         ff4::VersionServices versions;
         ff4::ThreadServices threads;
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
-        if (with_threads) threads.bind(runtime);
+        if (with_threads || run_thread) threads.bind(runtime);
+        if (run_thread) threads.bind_start(runtime);
         auto elf=psprecomp::Elf32Image::from_file(argv[1]);
         auto reloc=elf.load_and_relocate(runtime.memory());
         auto module=elf.find_module_info(runtime.memory());
@@ -25,6 +27,41 @@ int main(int argc, char **argv) {
         cpu.gpr[28]=module->gp;
         cpu.gpr[4]=0; cpu.gpr[5]=0; // diagnostic module_start(0, nullptr)
         psprecomp::register_generated_functions(runtime);
+        if (run_thread) {
+            constexpr auto root_return=0x09ff1000u;
+            cpu.gpr[31]=root_return;
+            runtime.register_function(root_return,
+                [](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+                    if (ctx.gpr[2]!=0 || ctx.gpr[29]!=0x09ff0000)
+                        rt.stop("Unexpected root return state");
+                    else rt.stop("Bootstrap root completed");
+                },"root_return");
+            runtime.run(elf.runtime_entry(),100);
+            if (runtime.stop_reason()!="Bootstrap root completed" || threads.ready_id!=0x100) return 11;
+            auto &t=threads.threads.at(*threads.ready_id);
+            // Native call stacks have fully unwound before changing PSP context.
+            cpu=t.context;
+            t.ready=false; t.running=true;
+            psprecomp::set_runtime_thread_identity(0x100,t.name);
+            runtime.register_function(cpu.gpr[31],
+                [](psprecomp::Runtime &rt, psprecomp::AllegrexContext &) {
+                    rt.stop("Game thread returned: exit lifecycle unimplemented");
+                },"thread_return");
+            std::cout << "Root completed; starting " << t.name << " pc=" << std::hex << cpu.pc
+                      << " sp=" << cpu.gpr[29] << " k0=" << cpu.gpr[26] << '\n';
+            runtime.run(cpu.pc,100);
+            std::cout << "THREAD STOP: " << runtime.stop_reason() << " pc=" << std::hex << cpu.pc
+                      << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29] << '\n';
+            std::cout << "partition=" << cpu.gpr[4] << " allocation_name="
+                      << runtime.memory().read_c_string(cpu.gpr[5],128)
+                      << " type=" << cpu.gpr[6] << " size=" << cpu.gpr[7]
+                      << " address_or_alignment=" << cpu.gpr[8] << '\n';
+            if (runtime.stop_reason()!="Missing HLE import SysMemUserForUser::sceKernelAllocPartitionMemory" ||
+                cpu.pc!=0x08a2f878 || cpu.gpr[31]!=0x089fef38 || cpu.gpr[29]!=0x09effab0 ||
+                versions.sdk_calls!=1 || versions.compiler_calls!=1) return 11;
+            std::cout << "Thread execution state checks passed\n";
+            return 10;
+        }
         runtime.run(elf.runtime_entry(),100);
         std::cout << "STOP: " << runtime.stop_reason() << '\n' << std::hex
                   << "pc=" << cpu.pc << " ra=" << cpu.gpr[31]
