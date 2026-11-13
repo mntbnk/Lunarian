@@ -176,3 +176,25 @@ Evidence: local/reports/boot-probe-startup.log and private leaf-initializers.csv
 No constructor is silently skipped. Translated 39 routines does not mean all
 ran. Next: the first nonleaf initializer and its object-setup helpers, already
 disassembled for review. No new PSP services, title screen or publishing.
+
+## 2026-11-13 — all 39 startup callbacks observed
+
+Translated the nine manually reviewed initializers and their used object/link/
+array helpers, preserving indirect calls to actual recompiled targets. The long
+0x08905CCC initializer was checked through its return rather than increasing the
+leaf recognizer's bound. Corpus count is now 54 routines; executed callback
+entry observations are separately checked at 39/39.
+
+Critical review shortened one helper range from 0x254 to 0x20C bytes to exclude
+an adjacent wrapper. A run exhausted the original 100-dispatch budget while
+progressing through callbacks; raising the finite child budget to 10,000 then
+reached game entry's formatting call. No stuck loop or timing compatibility is
+claimed from that observation.
+
+Current stop: untranslated 0x089FF284, RA 0x088F0E04, SP 0x09FDFA00. All previous
+probes and allocator/start tests pass. New checks observe all constructor entries
+and an initialized object word, alongside prior heap/K0/initializer checks.
+Evidence: local/reports/boot-probe-objects.log. Reaching this call is not proof
+that constructors are fully correct on PSP; no oracle trace comparison yet.
+Next: formatted-text helper and its dependencies, then the game-entry setup
+calls. No rendering, title screen, gameplay, saves or publication yet.

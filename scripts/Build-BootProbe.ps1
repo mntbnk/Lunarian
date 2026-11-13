@@ -21,6 +21,21 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'startup_callbacks,0x08A06974,0x12C'
     'initializer_08809350,0x08809350,0x8C'
     'initializer_088158A4,0x088158A4,0x8C'
+    'initializer_0881F204,0x0881F204,0x84'
+    'object_setup_0892F794,0x0892F794,0x48'
+    'object_link_0892F750,0x0892F750,0x44'
+    'startup_link_08A067C8,0x08A067C8,0x54'
+    'initializer_0882BF50,0x0882BF50,0x64'
+    'initializer_0888FC38,0x0888FC38,0x30'
+    'array_wrapper_08A06DB0,0x08A06DB0,0x44'
+    'array_setup_08A06B5C,0x08A06B5C,0x20C'
+    'array_element_08A2842C,0x08A2842C,0x10'
+    'initializer_088EA740,0x088EA740,0x64'
+    'initializer_088ECDB8,0x088ECDB8,0x9C'
+    'initializer_088EDE68,0x088EDE68,0x13C'
+    'initializer_0890F65C,0x0890F65C,0x4C'
+    'initializer_08905CCC,0x08905CCC,0xD60'
+    'initializer_089FA4C0,0x089FA4C0,0x54'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }

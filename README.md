@@ -61,5 +61,6 @@ values the game recorded and runs allocator collision/failure tests.
 
 That mode now also reaches the startup callback table. A conservative recognizer
 translates straight-line initializers; those with control flow require review.
-The current stop is an untranslated nonleaf initializer, with earlier writes
-checked. No callback is bypassed to make execution appear successful.
+Explicitly reviewed ranges now cover the remaining initializers and their used
+helpers. All 39 callback entries are observed, and execution stops at a formatting
+helper after startup initialization. No callback is bypassed.

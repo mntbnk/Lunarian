@@ -4,7 +4,15 @@
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
 #include <iostream>
+#include <set>
 namespace psprecomp { void register_generated_functions(Runtime &); }
+static std::set<std::uint32_t> constructor_targets, constructors_entered;
+static void count_outer(psprecomp::Runtime &,psprecomp::AllegrexContext &,std::uint32_t pc,std::int32_t) {
+    if (constructor_targets.contains(pc)) constructors_entered.insert(pc);
+}
+static void count_chained(psprecomp::Runtime &,psprecomp::AllegrexContext &,std::uint32_t pc,std::uint32_t) {
+    if (constructor_targets.contains(pc)) constructors_entered.insert(pc);
+}
 int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
@@ -37,6 +45,10 @@ int main(int argc, char **argv) {
                 !threads.memory.reserve(0x08804000,static_cast<std::uint32_t>(loaded_end-0x08804000),"ELF/BSS") ||
                 !threads.memory.reserve(0x09fe0000,0x20000,"root stack/trampoline")) return 12;
             partitions.bind(runtime);
+            for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
+            if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
+            psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
+            psprecomp::set_runtime_pre_chained_call_hook(&count_chained);
         }
         auto &cpu=runtime.cpu();
         cpu.gpr[29]=0x09ff0000; // provisional stack inside modeled 32 MiB RAM
@@ -65,21 +77,28 @@ int main(int argc, char **argv) {
                 },"thread_return");
             std::cout << "Root completed; starting " << t.name << " pc=" << std::hex << cpu.pc
                       << " sp=" << cpu.gpr[29] << " k0=" << cpu.gpr[26] << '\n';
-            runtime.run(cpu.pc,100);
+            runtime.run(cpu.pc,10000);
+            if (heap) {
+                psprecomp::set_runtime_pre_dispatch_hook(nullptr);
+                psprecomp::set_runtime_pre_chained_call_hook(nullptr);
+            }
             std::cout << "THREAD STOP: " << runtime.stop_reason() << " pc=" << std::hex << cpu.pc
                       << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29] << '\n';
             if (heap) {
                 for (const auto &[base,block]:threads.memory.blocks)
                     std::cout << "MEM " << base << "-" << base+block.size << " " << block.owner << '\n';
-                if (runtime.stop_reason()!="No recompiled function registered at 0x0881F204" ||
-                    cpu.pc!=0x0881f204 || cpu.gpr[31]!=0x08a06a80 || cpu.gpr[29]!=0x09fdf9e0 ||
+                std::cout << "Constructor entries observed=" << std::dec << constructors_entered.size() << "/39\n";
+                if (runtime.stop_reason()!="No recompiled function registered at 0x089FF284" ||
+                    cpu.pc!=0x089ff284 || cpu.gpr[31]!=0x088f0e04 || cpu.gpr[29]!=0x09fdfa00 ||
+                    constructors_entered.size()!=39 ||
                     partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
                     runtime.memory().load32(0x08af3f60)!=0x08b0a000 ||
                     runtime.memory().load32(0x08af3f64)!=0x09f0a000 ||
                     runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100 ||
                     runtime.memory().load16(0x08ab647e)!=0xa8 ||
                     runtime.memory().load32(0x08ab70ec)!=0x3f800000 ||
-                    runtime.memory().load32(0x08ab7168)!=0x483f8000) return 11;
+                    runtime.memory().load32(0x08ab7168)!=0x483f8000 ||
+                    runtime.memory().load32(0x08ab7604)!=0x08af2214) return 11;
                 std::cout << "Heap values, preserved thread metadata and next-stop checks passed\n";
                 return 10;
             }

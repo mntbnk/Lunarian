@@ -69,7 +69,7 @@ int main(int argc,char **argv) {
         const auto size=recognize(entry,[&](auto pc){ return mem.load32(pc); },code);
         if (size && seen.insert(entry).second)
             out << "leaf_" << std::hex << entry << ",0x" << entry << ",0x" << *size << '\n';
-        if (!size) std::cout << "Needs control-flow review: 0x" << std::hex << entry << std::dec << '\n';
+        if (!size) std::cout << "Not eligible for leaf recognition (manual range required): 0x" << std::hex << entry << std::dec << '\n';
     }
     std::cerr << "Constructor table terminator not found within bound\n"; return 5;
 }

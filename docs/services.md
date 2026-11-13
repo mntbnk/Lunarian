@@ -148,3 +148,26 @@ SP 0x09FDF9E0. Checks verify earlier initializer writes: halfword 0xA8 at
 0x08AB647E, float bits 0x3F800000 at 0x08AB70EC, word 0x483F8000 at 0x08AB7168.
 Heap and thread metadata checks still pass. No hardware/emulator callback-sequence
 comparison has been performed; the next nonleaf makes additional game calls.
+
+## Complete observed startup callback pass
+
+Manually reviewed ranges now cover all nine callbacks excluded by the narrow
+recognizer, plus required object/link/array helpers and the observed indirect
+array-element constructor. No recognizer whitelist or bound was relaxed. One
+long initializer is 0xD60 bytes of straight-line constant loads/stores; its
+return boundary was inspected explicitly, beyond the automatic 512-instruction
+scan bound. The complete corpus now emits 54 routines, all kept private.
+
+Entry observers on outer dispatches and chained calls record 39/39 unique table
+callback targets. Execution then returns to game entry and stops at untranslated
+0x089FF284, RA 0x088F0E04, SP 0x09FDFA00. Its inspected instructions suggest a
+formatted-text helper; its deeper dependencies have not yet run. Entry counting
+alone does not validate constructor correctness; progress beyond the callback
+loop and checked object/data writes provide additional evidence. In particular,
+the initialized object's word at 0x08AB7604 is checked against 0x08AF2214.
+
+The diagnostic child budget increased from 100 to 10,000 outer dispatches after
+the 100-dispatch run stopped while still progressing through callback entries.
+The finite cap remains active; hitting it is a failure, not success. This is not
+a cycle-accurate scheduler. No extra PSP service, host shortcut, interpreter/JIT,
+display, gameplay or save support was introduced by this translation work.
