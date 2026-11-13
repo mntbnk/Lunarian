@@ -787,3 +787,28 @@ source aliasing, actual synthetic native entry consumption, deferred handoff
 after parent-frame unwind and refusal rollback. These do not claim native game
 worker execution. Existing heap/object, paused-stack/context and callback checks
 continue to pass. Next: inspect the newly reached sound-main initialization.
+
+The next increment translates initialization 0x0892666C, its vector-state
+constructor and three node-container helpers (130 routines total). The existing
+--thread-args mode executes them without new host services. It allocates a
+40-byte state object (48 aligned), with pointers to its two inline three-float
+vectors, zero vectors/scalar and a cleared flag. Global 0x08AC9D88 is committed.
+
+Globals 0x08AC9D8C/0x08AC9D94 hold node containers backed by 64/128-entry pools
+of 16-byte nodes. Each container takes two nodes and constructs their sentinel
+fields; the first bitmap word is 3 and the remaining bitmap words are zero.
+Global 0x08AC9D90 holds a separate empty 64-entry pool of 72-byte records, with
+a clear bitmap. Checks validate all pool descriptors, exact backing allocations,
+node locations/fields and twelve distinct allocated blocks. This adds 8000 used
+bytes: the complete heap is now 72 blocks/49088 used bytes.
+
+The next strict stop is untranslated 0x08928930, RA 0x08932DF4,
+SP 0x09FC3EB0, current UID 0x106. Nine threads and the same three context
+switches remain; Bgm0/Bgm1 are ready and unexecuted, retaining separate index
+copies. Regular mutexes remain at two balanced acquire/releases; lightweight
+mutexes have 73 balanced boot pairs. No audio import or output was added or
+exercised by this new path. Prior object graphs, paused stacks/contexts, pending
+callbacks and argument copies remain checked. Next: review 0x08928930 and its
+first helper 0x0892811C, which static inspection shows setting up another pool.
+That helper has not run. No renderer/title screen, gameplay, saves, interpreter
+or JIT fallback is claimed.

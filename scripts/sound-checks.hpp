@@ -58,7 +58,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     }
     for (unsigned i=0;i<5;++i)
         check(mem.load32(object+0x1a8+8*i)==0x3f800000 && mem.load32(object+0x1ac+8*i)==0x3f800000);
-    check(owned.size()==37 && heap.blocks.size()==(thread_args?60u:58u) && heap.used==(thread_args?41088u:40800u));
+    check(owned.size()==37 && heap.blocks.size()==(thread_args?72u:58u) && heap.used==(thread_args?49088u:40800u));
     std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes and volume values remain intact\n";
 }
 
@@ -119,8 +119,10 @@ inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const Threa
     }
     check(mem.load32(0x08aca070)==0);
     if (started) {
+        // The parent argument slot belonged to a returned frame and is reused
+        // by later initialization. Only the children's owned copies stay live.
         check(threads.argument_starts==2 && threads.argument_bytes==8 &&
-              mem.load32(0x09fc3e80)==1 && mem.load32(sp+8)==0x09fc3ec0);
+              mem.load32(sp+8)==0x09fc3ec0);
         for (unsigned i=0;i<2;++i) {
             const auto id=0x107+i; const auto &child=threads.threads.at(id); const auto &ctx=child.context;
             const auto k0=child.stack_base+child.stack_size-256;

@@ -641,3 +641,39 @@ local/reports/boot-probe-thread-args-discovery.log and
 local/reports/boot-probe-thread-args.log. All sixteen probe modes and existing
 service tests pass. Next: inspect/translate 0x0892666C and its reachable helpers.
 No audio output, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+## 2026-11-13 — sound vector state and three pools initialize
+
+Reviewed and translated initialization 0x0892666C, vector-state constructor
+0x0892661C and node-container helpers 0x08A2B210/0x08A2B144/0x08A2B1F4
+(130 routines). Native execution uses the existing manager/pool helpers and
+commits globals 0x08AC9D88–0x08AC9D94. No new HLE or probe mode was needed.
+
+The new graph is a 40-byte state object (48 aligned), two node containers with
+64/128-entry pools of 16-byte nodes, and an empty 64-entry pool of 72-byte
+records. Both containers construct two distinct sentinel nodes, setting bitmap
+bits 0/1; all other allocation bits remain clear. Checks validate exact allocated
+sizes, inline vector pointers and cleared fields, descriptor capacity/stride,
+bitmaps, sentinel fields and twelve distinct allocation blocks. Used bytes grow
+by 8000 to 49088, across 72 blocks in a complete checked heap partition.
+
+Next strict stop: untranslated 0x08928930, RA 0x08932DF4, SP 0x09FC3EB0,
+still UID 0x106. Nine threads exist; Bgm0/Bgm1 remain ready and unexecuted.
+Their copied index arguments and committed game IDs remain intact. Two regular
+mutexes remain unlocked after two acquire/releases; five lightweight mutexes
+have 73 balanced boot pairs. Prior objects, paused stacks/contexts and pending
+callbacks remain checked. No audio service is exercised by these allocations.
+
+The exploratory run failed the old exact-stop assertion as execution advanced:
+local/reports/boot-probe-sound-pools-discovery.log. Validation evidence:
+local/reports/boot-probe-sound-pools.log. Next: translate 0x08928930 and its
+reachable helpers; initial static inspection shows a call to another pool setup
+at 0x0892811C, which has not executed. Audio, renderer/title screen, gameplay,
+saves, interpreter/JIT and publishing remain absent.
+
+The first graph-validation run also exposed a stale assertion on the parent's
+old 0x09FC3E80 argument slot. That slot belonged to a returned frame and later
+initialization legitimately reuses it. Removed that expired-data expectation;
+both children's owned argument copies and startup-register checks remain
+required. Failure evidence: local/reports/boot-probe-sound-pools-stale-frame.log.
+All sixteen probe modes and existing service tests pass after that correction.
