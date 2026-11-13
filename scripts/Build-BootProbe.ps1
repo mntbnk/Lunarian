@@ -78,6 +78,10 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'startup_system_callbacks,0x088F0D0C,0xAC'
     'startup_thread_group,0x089324E0,0x6C'
     'startup_thread_create,0x0893241C,0xC4'
+    'device_worker_entry,0x08932CD4,0x30'
+    'device_worker_initialize,0x0891D470,0x84'
+    'device_worker_construct,0x0891D358,0x118'
+    'object_semaphore_construct,0x0893213C,0x3C'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -166,3 +170,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Worker test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Worker tests failed' }
 & "$out/boot-probe.exe" $elf --workers
 if ($LASTEXITCODE -ne 10) { throw 'Worker execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-priority-handoff.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-priority-handoff.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Priority handoff test compilation failed' }
+& "$out/test-priority-handoff.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Priority handoff tests failed' }
+& "$out/boot-probe.exe" $elf --handoff
+if ($LASTEXITCODE -ne 10) { throw 'Priority handoff execution probe failed' }

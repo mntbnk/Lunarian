@@ -4,7 +4,7 @@
 #include <stdexcept>
 // These mutate the diagnostic runtime only after its boot checkpoint. Never
 // resume that boot trace afterward. Both wrappers execute generated game code.
-inline void check_recompiled_mutex(psprecomp::Runtime &rt) {
+inline void check_recompiled_mutex(psprecomp::Runtime &rt,std::uint32_t expected_owner=0x100) {
     const auto saved=rt.cpu();
     rt.register_function(0x09ff1000,
         [](psprecomp::Runtime &runtime,psprecomp::AllegrexContext &) { runtime.stop("mutex test returned"); },
@@ -21,7 +21,7 @@ inline void check_recompiled_mutex(psprecomp::Runtime &rt) {
     };
     auto state=[&](std::uint32_t count) {
         auto &mem=rt.memory();
-        if (mem.load32(0x08af3f08)!=count || mem.load32(0x08af3f0c)!=(count?0x100u:0u) ||
+        if (mem.load32(0x08af3f08)!=count || mem.load32(0x08af3f0c)!=(count?expected_owner:0u) ||
             mem.load32(0x08aca1e0)!=count)
             throw std::runtime_error("Recompiled mutex recursion/ownership state mismatch");
     };

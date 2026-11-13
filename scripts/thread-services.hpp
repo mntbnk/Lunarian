@@ -15,8 +15,8 @@ struct DormantThread {
     psprecomp::AllegrexContext context{};
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
-// Bootstrap activation plus optional nonpreempting worker readiness. No general
-// scheduler, waits, lifecycle or delete handler is implemented.
+// Bootstrap activation, worker readiness and optional deferred StartThread
+// priority handoff. No general scheduler, waits or exit lifecycle is implemented.
 struct ThreadServices {
     std::map<std::uint32_t,DormantThread> threads;
     std::uint32_t next_id=0x100, stack_top=0x09f00000;
@@ -25,6 +25,45 @@ struct ThreadServices {
     std::optional<std::uint32_t> ready_id;
     std::deque<std::uint32_t> ready_queue;
     bool allow_user_workers=false;
+    bool allow_priority_handoff=false;
+    std::function<bool()> can_handoff;
+    struct Handoff { std::uint32_t from,to; };
+    std::optional<Handoff> pending_handoff;
+    unsigned completed_handoffs=0;
+    static bool same_context(const psprecomp::AllegrexContext &a,const psprecomp::AllegrexContext &b) {
+        if (a.gpr!=b.gpr || a.pc!=b.pc || a.hi!=b.hi || a.lo!=b.lo ||
+            a.fcr31!=b.fcr31 || a.vfpu_ctrl!=b.vfpu_ctrl) return false;
+        for (unsigned i=0;i<32;++i) if (a.fpr_bits(i)!=b.fpr_bits(i)) return false;
+        for (unsigned i=0;i<128;++i)
+            if (std::bit_cast<std::uint32_t>(a.vfpu[i])!=std::bit_cast<std::uint32_t>(b.vfpu[i])) return false;
+        return true;
+    }
+    // Only call AFTER Runtime::run returns and all native guest frames unwind.
+    // This implements StartThread's immediate priority handoff, not wait/yield.
+    bool complete_handoff(psprecomp::Runtime &rt) {
+        if (!pending_handoff || !rt.stopped() || rt.stop_reason()!="Priority handoff pending" ||
+            !can_handoff || !can_handoff()) return false;
+        const auto [from,to]=*pending_handoff;
+        const auto parent=threads.find(from),child=threads.find(to);
+        if (parent==threads.end() || child==threads.end() || !parent->second.running || parent->second.ready ||
+            child->second.running || !child->second.ready || child->second.priority>=parent->second.priority ||
+            !same_context(rt.cpu(),parent->second.context) ||
+            std::count(ready_queue.begin(),ready_queue.end(),to)!=1 ||
+            std::find(ready_queue.begin(),ready_queue.end(),from)!=ready_queue.end()) return false;
+        for (const auto &[id,t]:threads) {
+            if (t.running && id!=from) return false;
+            if (t.ready && t.priority<child->second.priority) return false;
+        }
+        ready_queue.erase(std::find(ready_queue.begin(),ready_queue.end(),to));
+        ready_queue.push_back(from);
+        parent->second.running=false; parent->second.ready=true;
+        child->second.ready=false; child->second.running=true;
+        ready_id=ready_queue.front();
+        rt.cpu()=child->second.context;
+        psprecomp::set_runtime_thread_identity(static_cast<std::int32_t>(to),child->second.name);
+        pending_handoff.reset(); ++completed_handoffs;
+        return true;
+    }
     // Call only once native frames from the bootstrap root have unwound.
     bool activate_bootstrap(std::uint32_t id) {
         const auto found=threads.find(id);
@@ -50,6 +89,7 @@ struct ThreadServices {
     void bind_start(psprecomp::Runtime &runtime) {
         runtime.register_hle("ThreadManForUser",0xf475845d,
             [this](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+                if (pending_handoff) { rt.stop("Unconsumed priority handoff"); return; }
                 const auto id=ctx.gpr[4];
                 auto found=threads.find(id);
                 if (found==threads.end()) { rt.stop("Unsupported start of unknown thread"); return; }
@@ -58,16 +98,23 @@ struct ThreadServices {
                 if (!allow_user_workers && (ctx.gpr[5] || ctx.gpr[6] || ready_id || t.priority<0x20)) {
                     rt.stop("Unsupported bootstrap thread start/preemption"); return;
                 }
+                std::optional<std::uint32_t> preempted;
                 if (allow_user_workers) {
                     if (ctx.gpr[5] || ctx.gpr[6]) { rt.stop("Unsupported worker start arguments"); return; }
                     unsigned running=0;
                     std::uint32_t priority=0x20; // explicit root bootstrap priority
-                    for (const auto &[uid,other]:threads) if (other.running) { ++running; priority=other.priority; }
+                    std::optional<std::uint32_t> caller;
+                    for (const auto &[uid,other]:threads) if (other.running) { ++running; priority=other.priority; caller=uid; }
                     if (running>1 || (!running && !ready_queue.empty())) {
                         rt.stop("Ambiguous worker start scheduling state"); return;
                     }
                     if (t.priority<priority) {
-                        rt.stop("Worker start requires priority handoff"); return;
+                        if (!allow_priority_handoff) { rt.stop("Worker start requires priority handoff"); return; }
+                        if (!caller || !can_handoff || !can_handoff() || !ctx.gpr[31] ||
+                            (ctx.gpr[31]&3) || !rt.memory().contains(ctx.gpr[31],4)) {
+                            rt.stop("Unsupported priority handoff context/interrupt state"); return;
+                        }
+                        preempted=caller;
                     }
                 }
                 const auto k0=prepare_stack(rt,t,id);
@@ -83,6 +130,14 @@ struct ThreadServices {
                         runtime.stop("Thread returned: exit lifecycle unimplemented");
                     },"thread_return");
                 t.ready=true; ready_queue.push_back(id); ready_id=ready_queue.front(); ctx.set_gpr(2,0);
+                if (preempted) {
+                    // Finish the syscall in the PARENT context. No live native
+                    // caller is allowed to resume after loading the child.
+                    ctx.pc=ctx.gpr[31];
+                    threads.at(*preempted).context=ctx;
+                    pending_handoff=Handoff{*preempted,id};
+                    rt.stop("Priority handoff pending");
+                }
             });
     }
     void bind(psprecomp::Runtime &runtime) {

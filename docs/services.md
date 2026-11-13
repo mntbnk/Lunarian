@@ -515,3 +515,58 @@ All twelve probes and existing memory/object/mutex/callback checks pass. Corpus
 remains 96 routines. Pending MS and power notifications are retained; no worker
 or callback body has run. Next: safe priority context handoff after native frames
 unwind, then translate/execute the device worker and implement its real waits.
+
+## Deferred StartThread priority handoff and actual device-worker execution
+
+Added opt-in --handoff support for an immediate StartThread priority switch.
+The service validates a sole running caller, enabled modeled CPU interrupts,
+zero arguments and a mapped/aligned return continuation. It prepares the child,
+sets the parent's syscall result to zero and PC to its return address, saves the
+full AllegrexContext, records a pending handoff and stops Runtime::run. It does
+not overwrite live registers with the child while native caller frames exist.
+
+Only after run returns does the harness complete the handoff: validate the
+unchanged saved parent, ready target and priority, move parent/child readiness,
+copy the child's register context and update the framework's diagnostic thread
+identity/generation. Execution restarts with a new Runtime::run call. The queue
+remains registration order, not a general priority dispatcher. A bounded harness
+loop handles StartThread handoffs only; no wait/yield/timer scheduler is implied.
+Disabled interrupts, malformed continuations and inconsistent state are explicit
+stops/refusals. Other modes retain the earlier priority-handoff refusal baseline.
+
+Context validation compares GPRs, PC, HI/LO, FCR31, FPR/VFPU bits and VFPU controls;
+floating NaN payloads compare by bits. Focused synthetic registered-function tests
+prove that the child runs only after the parent's native frame exits, that the
+parent's continuation does not execute early, and that register/control payloads
+survive child activity. Tests include single consumption, queue states, generation
+changes, interrupt guards, invalid continuation and mutated-checkpoint refusal.
+
+The framework's actual generated import wrappers were inspected: they avoid
+advancing a stopped import or reusing a changed execution context. The behavioral
+priority reference remains [PPSSPP sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+__KernelStartThread's priority comparison. Source was not copied/linked.
+Thread services are PSP kernel emulation on one host execution thread; game
+instructions run as generated native code, with no interpreter or JIT fallback.
+
+Translated device entry 0x08932CD4, initialization 0x0891D470, constructor
+0x0891D358 and indirect semaphore constructor 0x0893213C (100 routines total).
+Native execution switches from UID 0x100 to 0x102, starts at SP 0x09FD36C0,
+performs three manager allocations/lock pairs and initializes eight slots to
+(-1,0). Its new synchronization object's type is 3; its PSP semaphore does not
+exist yet. The new object's constructor remains in progress, so the device root
+global 0x08AC9CD0 remains zero. Existing Memory Stick objects stay complete.
+
+Current stop: missing ThreadManForUser sceKernelCreateSema (0xD6DA4BA1),
+PC 0x08A2F768, RA 0x08932164, SP 0x09FD3660. Arguments: name 0x08A6EB78,
+attributes 0, initial/max count 1/1, options 0. Saved parent: PC 0x089324A0,
+SP 0x09FDF9D0, v0=0. Its table ID for the worker is still -1 because that
+continuation has not resumed. The background worker remains ready and unexecuted.
+
+Native checks verify TLS UID, worker/parent states, registered parent continuation,
+19 manager blocks/1200 used bytes, device slots and missing-service call shape.
+All three mutexes finish unlocked after 19 balanced boot lock/unlock pairs.
+Synthetic recompiled mutex calls additionally verify owner UID 0x102. The paused
+parent's entire 40 KiB stack and full context compare unchanged after worker and
+synthetic allocation activity. MS/power notifications remain pending. All thirteen
+probes and previous tests pass. No callback body, semaphore wait/wakeup, parent
+resumption in-game, renderer/title screen, saves or general scheduler is claimed.

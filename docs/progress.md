@@ -416,3 +416,36 @@ Next: priority handoff only after current native frames unwind, then actual
 device-worker code and its blocking services. No general scheduler, callback
 delivery, renderer, title screen, gameplay, storage/saves, interpreter/JIT or
 publication claimed.
+
+## 2026-11-13 — native device worker executes after deferred priority switch
+
+Implemented opt-in StartThread priority handoff as a stopped-runtime boundary.
+The HLE service saves the completed syscall continuation in the parent context;
+the harness loads the child only after Runtime::run returns and native frames
+unwind. Ready states and diagnostic identity/generation change at that boundary.
+No context is overwritten underneath a live native guest caller.
+
+Added synthetic registered-function tests for unwind ordering, saved continuation,
+full integer/control/FP/VFPU state (including NaN payload bits), child isolation,
+queue states, interrupt guards, single consumption and malformed/mutated state.
+Translated four device-worker routines (100 total). Native UID 0x102 now executes
+its initialization, allocates its state and initializes the eight-slot device
+table. This is executed recompiled game code, not just a successful compile.
+
+New --handoff mode stops at missing sceKernelCreateSema, PC 0x08A2F768,
+RA 0x08932164, SP 0x09FD3660; attributes 0, initial/max count 1/1, options 0.
+The saved parent is ready at PC 0x089324A0, SP 0x09FDF9D0, v0=0, and has not
+resumed its game-side thread-ID commit. Background UID 0x101 has not executed.
+
+All thirteen probes and prior tests pass. Checks verify active TLS/owner UID,
+19 manager blocks/1200 used bytes, 19 balanced boot lock/unlock pairs, unchanged
+existing object graphs and semaphore constructor state. The paused parent's
+entire 40 KiB stack and full context remain unchanged after worker execution and
+post-checkpoint synthetic allocator/mutex calls; callbacks remain pending.
+Exploratory placeholder failure exposed the semaphore request before exact-stop
+checks were accepted. Evidence: local/reports/boot-probe-handoff.log.
+
+Next: real semaphore creation/count operations, blocking/wakeup scheduling and
+parent resumption. StartThread-specific handoff is not a general scheduler;
+callbacks, timing/IRQs, rendering/title screen, gameplay, storage/saves and
+interpreter/JIT fallback remain absent. Nothing published.

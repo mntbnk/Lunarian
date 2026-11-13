@@ -2,6 +2,7 @@
 #include "version-services.hpp"
 #include "thread-services.hpp"
 #include "worker-checks.hpp"
+#include "handoff-checks.hpp"
 #include "format-checks.hpp"
 #include "stdio-services.hpp"
 #include "interrupt-services.hpp"
@@ -28,7 +29,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool workers=argc==3 && std::string(argv[2])=="--workers";
+    const bool handoff=argc==3 && std::string(argv[2])=="--handoff";
+    const bool workers=handoff || (argc==3 && std::string(argv[2])=="--workers");
     const bool system=workers || (argc==3 && std::string(argv[2])=="--system-callbacks");
     const bool memstick=system || (argc==3 && std::string(argv[2])=="--memstick");
     const bool callbacks=memstick || (argc==3 && std::string(argv[2])=="--callbacks");
@@ -42,9 +44,11 @@ int main(int argc, char **argv) {
         ff4::VersionServices versions;
         ff4::ThreadServices threads;
         threads.allow_user_workers=workers;
+        threads.allow_priority_handoff=handoff;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
+        threads.can_handoff=[&interrupts] {return interrupts.enabled;};
         ff4::LwMutexServices mutexes;
         mutexes.current_thread=[&threads] {
             std::uint32_t id=0;
@@ -120,6 +124,23 @@ int main(int argc, char **argv) {
             std::cout << "Root completed; starting " << t.name << " pc=" << std::hex << cpu.pc
                       << " sp=" << cpu.gpr[29] << " k0=" << cpu.gpr[26] << '\n';
             runtime.run(cpu.pc,10000);
+            std::map<std::uint32_t,psprecomp::AllegrexContext> paused_contexts;
+            std::map<std::uint32_t,std::vector<std::uint8_t>> paused_stacks;
+            if (handoff) {
+                unsigned switches=0;
+                while (threads.pending_handoff && runtime.stop_reason()=="Priority handoff pending") {
+                    if (++switches>8) return 11;
+                    const auto from=threads.pending_handoff->from;
+                    const auto &parent=threads.threads.at(from);
+                    paused_contexts[from]=cpu;
+                    auto &bytes=paused_stacks[from]; bytes.resize(parent.stack_size);
+                    runtime.memory().copy_out(parent.stack_base,bytes);
+                    if (!threads.complete_handoff(runtime)) return 11;
+                    std::cout << "Priority switch to uid=" << std::hex << psprecomp::runtime_thread_uid()
+                              << " pc=" << cpu.pc << " sp=" << cpu.gpr[29] << '\n';
+                    runtime.run(cpu.pc,10000);
+                }
+            }
             if (heap) {
                 psprecomp::set_runtime_pre_dispatch_hook(nullptr);
                 psprecomp::set_runtime_pre_chained_call_hook(nullptr);
@@ -145,6 +166,53 @@ int main(int argc, char **argv) {
                             std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
                                       << " unlocks=" << mutexes.unlocks << '\n';
                             if (memstick) {
+                                if (handoff) {
+                                    std::cout << "Handoffs completed=" << threads.completed_handoffs << " uid="
+                                              << std::hex << psprecomp::runtime_thread_uid() << '\n';
+                                    const auto &parent=threads.threads.at(0x100).context;
+                                    std::cout << "Saved parent pc=" << parent.pc << " sp=" << parent.gpr[29]
+                                              << " v0=" << parent.gpr[2] << '\n';
+                                    ff4::check_handoff_checkpoint(runtime,threads,manager,size);
+                                    if (mutexes.creates!=3 || mutexes.locks!=19 || mutexes.unlocks!=19 ||
+                                        constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
+                                        stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||
+                                        interrupts.resumes!=1 || manager!=0x08b0a010 || size!=0x013ffc00 ||
+                                        callback_state.objects.size()!=3 || callback_state.owned.size()!=1 ||
+                                        !callback_state.owned.contains(0x100) ||
+                                        callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000,0x3001,0x3002} ||
+                                        memory_stick.registrations!=std::vector<std::uint32_t>{0x3000} ||
+                                        system_callbacks.exit_id!=0x3001 || system_callbacks.power_slots[0]!=0x3002 ||
+                                        paused_contexts.size()!=1 || !paused_contexts.contains(0x100)) return 11;
+                                    auto check_pending=[&] {
+                                        for (unsigned i=0;i<3;++i) {
+                                            const auto &cb=callback_state.objects.at(0x3000+i);
+                                            if (cb.owner!=0x100 || cb.notify_count!=(i==1?0u:1u) ||
+                                                cb.notify_argument!=(i==0?1u:(i==1?0u:0x10e4u)) ||
+                                                runtime.has_function(cb.entry)) return false;
+                                        }
+                                        return true;
+                                    };
+                                    if (!check_pending()) return 11;
+                                    for (const auto &[id,obj]:mutexes.objects)
+                                        if (runtime.memory().load32(obj.address)!=0 ||
+                                            runtime.memory().load32(obj.address+4)!=0) return 11;
+                                    ff4::check_startup_objects(runtime,manager,size,19,1200);
+                                    const auto root=runtime.memory().load32(0x08ac9720);
+                                    if (!runtime.memory().contains(root,128)) return 11;
+                                    ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
+                                    check_recompiled_mutex(runtime,0x102);
+                                    if (mutexes.locks!=21 || mutexes.unlocks!=21) return 11;
+                                    ff4::check_recompiled_manager(runtime,manager,size);
+                                    check_recompiled_allocator(runtime,manager,size);
+                                    if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes || !check_pending()) return 11;
+                                    const auto &expected=paused_stacks.at(0x100);
+                                    std::vector<std::uint8_t> actual(expected.size());
+                                    runtime.memory().copy_out(threads.threads.at(0x100).stack_base,actual);
+                                    if (actual!=expected || !ff4::ThreadServices::same_context(paused_contexts.at(0x100),
+                                                                                          threads.threads.at(0x100).context)) return 11;
+                                    std::cout << "Paused parent stack/context and pending notifications preserved\n";
+                                    return 10;
+                                }
                                 if (workers) {
                                     std::cout << "Workers objects=" << std::dec << threads.threads.size()
                                               << " ready=" << threads.ready_queue.size() << '\n';

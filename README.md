@@ -115,3 +115,9 @@ zero-argument workers with separate stacks. The background worker becomes ready;
 the higher-priority device worker remains dormant at an explicit priority-handoff
 stop. Neither has executed. A ready queue and consumed bootstrap activation are
 tested; actual preemption, blocking and general scheduling remain unimplemented.
+
+A thirteenth mode (`--handoff`) now performs the StartThread priority switch
+after native frames unwind and executes the recompiled device worker. It stops
+at missing `sceKernelCreateSema`. The paused parent's full stack/context and
+pending notifications are verified intact. Corpus: 100 routines. General waits,
+wakeups, callback delivery and returning execution to the parent remain unfinished.
