@@ -954,3 +954,41 @@ Thread exit/termination, native VFPU execution, audio, rendered output, title
 screen, gameplay, saves, interpreter/JIT and publishing remain absent.
 All twenty-one probe modes, existing service tests and the generated-code VFPU
 fixture pass. Final review and whitespace checks passed.
+
+## 2026-11-14 — execute the two actual pending callback bodies separately
+
+Inspected both callback entry bodies and the power-flags helper from the user's
+decrypted executable, including tail blocks. Reviewed the entry convention and
+notification transfer/return lifecycle against primary PPSSPP code, without
+copying or linking implementation source. A separate 149-routine corpus adds
+three AOT functions to the existing 146-routine boot corpus.
+
+Added a bounded diagnostic dispatcher and --callback-bodies mode. It runs only
+after startup has stopped/unwound and its state checks pass, before synthetic
+allocator/mutex experiments. It calls owner 0x100's actual memory-stick callback
+with (1, 1, 0), then its actual power callback with (1, 0x10E4, 0).
+Both return zero through a diagnostic return sentinel. The memory-stick counter
+becomes 1, inserted flags become 1 and power flags become 0x10E4. Full CPU state,
+owner stack at/above interrupted SP, other thread stacks/contexts and scheduling
+state remain preserved. Neither additional timer expiry nor a wait/switch occurs.
+
+The first complete Build-CallbackProbe run passed: all 21 existing modes and
+their service tests, the generated-code VFPU fixture, callback dispatcher tests
+and both actual callback returns/effects. Evidence:
+local/reports/callback-body-probe.log. Dispatcher tests include notification
+transfer/renotification, complete register restoration including NaN payloads,
+boundary/owner/stack refusal, nested dispatch refusal, unknown-body failure and
+nonzero/inconsistent returns. Review tightened ownership-list validation and
+preservation of original body-failure reasons before the final probe compilation.
+Final review added a test that reaches a genuinely unbound import inside a
+callback; the original failure and captured notifications remain visible with
+no completion/restoration. The strengthened dispatcher tests also pass.
+
+This is an independent callback execution experiment, not completed native
+CB-wait integration. The ordinary boot mode retains its pending-callback stop;
+this new probe finishes before vblank continuation. Main/Bgm workers remain
+unexecuted; native virtual time remains zero. Deletion, nested/general callback
+scheduling and cross-module GP are unsupported. No title screen, rendered output,
+audio, gameplay, saves, interpreter/JIT or publishing. Next: integrate proven
+owner-specific delivery with vblank wait continuation and inspect its next real
+frontier. Details and unexecuted callback paths: callback-review.md.

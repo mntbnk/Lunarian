@@ -180,3 +180,9 @@ known modeled states. Startup queries all seven launched workers, then stops
 at a callback-enabled vblank wait because user_main has pending notifications.
 Callback delivery remains unimplemented; notifications are preserved. The main
 game thread is still ready and unexecuted, with no audio or rendered output.
+
+`scripts/Build-CallbackProbe.ps1` adds a separate 149-routine experiment after
+rechecking all 21 earlier modes. Both actual pending memory-stick/power callback
+bodies return and change the expected game state; the interrupted CPU and
+protected stacks are preserved. This probe stops before vblank continuation or
+Main execution. See [callback review](docs/callback-review.md) for limits.

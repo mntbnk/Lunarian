@@ -1096,3 +1096,21 @@ its real game/service requirements, without acknowledging callbacks through
 fake bodies. Thread exit/termination remain unimplemented. No game-side VFPU
 execution, audio, rendered output, title screen or publishing has occurred;
 no interpreter/JIT is enabled.
+
+### Separate callback body execution probe
+
+The new callback probe executes the real pending memory-stick and power bodies
+in owner 0x100's context, at the unwound startup stop. Both return zero, and
+their expected game-memory effects are checked. Captured notifications transfer
+to an in-flight record before execution; new notifications remain independent.
+Verified returns restore the entire interrupted CPU. Unsupported bodies preserve
+their actual stop and in-flight evidence; nonzero-return deletion stops.
+All protected owner-stack bytes and all other thread stacks/contexts remain
+intact, with unchanged ready queue, switches and virtual time.
+
+This separate experiment ends before enrolling/resuming the native vblank wait.
+The standard boot checkpoint still has pending callbacks. General callback wait
+integration, deletion, nesting and cross-module GP remain unsupported. See
+[callback review](callback-review.md) for the code review, arguments, effects,
+test coverage and unexecuted paths. This uses 149 AOT game routines, bounded PSP
+service models and no interpreter/JIT; no audio or rendered output is claimed.

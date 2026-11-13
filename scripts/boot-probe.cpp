@@ -12,6 +12,7 @@
 #include "sound-pool-checks.hpp"
 #include "manager-checks.hpp"
 #include "callback-services.hpp"
+#include "callback-body-checks.hpp"
 #include "memstick-services.hpp"
 #include "system-callback-services.hpp"
 #include "semaphore-services.hpp"
@@ -34,7 +35,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool exit_status=argc==3 && std::string(argv[2])=="--exit-status";
+    const bool callback_bodies=argc==3 && std::string(argv[2])=="--callback-bodies";
+    const bool exit_status=callback_bodies || (argc==3 && std::string(argv[2])=="--exit-status");
     const bool vfpu_threads=exit_status || (argc==3 && std::string(argv[2])=="--vfpu-threads");
     const bool vblank_waits=vfpu_threads || (argc==3 && std::string(argv[2])=="--vblank-waits");
     const bool timed_waits=vblank_waits || (argc==3 && std::string(argv[2])=="--timed-waits");
@@ -241,7 +243,7 @@ int main(int argc, char **argv) {
                                                 const auto &cb=callback_state.objects.at(0x3000+i);
                                                 if (cb.owner!=0x100 || cb.notify_count!=(i==1?0u:1u) ||
                                                     cb.notify_argument!=(i==0?1u:(i==1?0u:0x10e4u)) ||
-                                                    runtime.has_function(cb.entry)) return false;
+                                                    runtime.has_function(cb.entry)!=(callback_bodies && i!=1)) return false;
                                             }
                                             return runtime.memory().load32(0x08ac9730)==0;
                                         };
@@ -250,6 +252,10 @@ int main(int argc, char **argv) {
                                         const auto root=runtime.memory().load32(0x08ac9720);
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
+                                        if (callback_bodies) {
+                                            ff4::check_callback_bodies(runtime,callback_state,threads);
+                                            return 10;
+                                        }
                                         check_recompiled_mutex(runtime,vblank_waits?0x100:(timed_waits?0x102:0x106));
                                         ff4::check_recompiled_manager(runtime,manager,size);
                                         check_recompiled_allocator(runtime,manager,size);
