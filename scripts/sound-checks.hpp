@@ -7,7 +7,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
                                std::uint32_t manager,std::uint32_t size) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native sound-object checkpoint mismatch"); };
     const auto heap=inspect_manager(rt,manager,size);
-    auto &mem=rt.memory(); const auto &cpu=rt.cpu();
+    auto &mem=rt.memory();
     std::set<std::uint32_t> owned;
     auto allocation=[&](std::uint32_t pointer,std::uint32_t length) {
         check(owned.insert(pointer).second && std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
@@ -16,8 +16,6 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     };
     const auto state=mem.load32(0x08aca174),object=mem.load32(0x08aca178);
     allocation(state,544); allocation(object,0x8bf0);
-    check(cpu.gpr[4]==0 && cpu.gpr[16]==object &&
-          mem.load32(cpu.gpr[29]+12)==0x08932de4 && mem.load32(cpu.gpr[29]+24)==0x09fc3ec0);
     const auto buffer=mem.load32(state); allocation(buffer,256);
     check(mem.load32(state+4)==0x407f407f);
     for (unsigned i=8;i<540;++i) check(mem.load8(state+i)==0);
@@ -58,7 +56,31 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     }
     for (unsigned i=0;i<5;++i)
         check(mem.load32(object+0x1a8+8*i)==0x3f800000 && mem.load32(object+0x1ac+8*i)==0x3f800000);
-    check(owned.size()==37 && heap.blocks.size()==56 && heap.used==40512);
-    std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes, volume values and returned-frame checks passed\n";
+    check(owned.size()==37 && heap.blocks.size()==58 && heap.used==40800);
+    std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes and volume values remain intact\n";
+}
+
+inline void check_sound_subworker_request(psprecomp::Runtime &rt,std::uint32_t manager,std::uint32_t size) {
+    auto check=[](bool b) { if (!b) throw std::runtime_error("Native sound subworker request mismatch"); };
+    const auto heap=inspect_manager(rt,manager,size);
+    auto &mem=rt.memory(); const auto &cpu=rt.cpu(); const auto sp=cpu.gpr[29];
+    auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
+        return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
+            return b.used && pointer==b.header+16 && length==b.size;
+        });
+    };
+    const auto sync=cpu.gpr[16],subworker=mem.load32(sp+16);
+    check(allocated(sync,64) && allocated(subworker,224) && sync!=subworker &&
+          cpu.gpr[4]==0x08a6ffcc && cpu.gpr[5]==0x300 && cpu.gpr[6]==0 && cpu.gpr[7]==0);
+    // Construction stops inside the kernel call: neither the UID nor object pointer is committed.
+    check(mem.load32(sync)==1 && mem.load32(sync+4)==0xffffffff && mem.load32(sync+8)==0 &&
+          mem.load32(sync+12)==0 && mem.load32(sync+16)==0x08a6ffcc);
+    for (unsigned i=0;i<3;++i) check(mem.load32(0x08aca068+4*i)==0);
+    check(mem.load32(sp)==sync && mem.load32(sp+4)==0x08931e80 &&
+          mem.load32(sp+20)==0x08928dd8 && mem.load32(sp+48)==0x08928f2c &&
+          mem.load32(sp+64+8)==mem.load32(0x08aca178) &&
+          mem.load32(sp+64+24)==0x0892c3c8 && mem.load32(sp+96+12)==0x08932de4 &&
+          mem.load32(sp+112+8)==0x09fc3ec0);
+    std::cout << "Native partial subworker allocation, kernel-mutex request, uncommitted globals and live call-chain checks passed\n";
 }
 }

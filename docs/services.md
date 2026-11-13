@@ -676,3 +676,30 @@ The complete heap has 56 blocks/40512 used bytes, five lightweight mutexes and
 live sound frames, thread states, paused stacks/contexts and pending callbacks.
 No host service contract changed in this increment. Later worker argument
 copying, audio channel allocation/output, timing and playback remain unimplemented.
+
+Subworker setup/constructor, its mode helper and the regular kernel-mutex
+constructor wrapper are now translated (123 routines). Execution enters the
+first subworker constructor but stops at missing ThreadManForUser NID
+0xB7D098C6, sceKernelCreateMutex, PC 0x08A2F850, RA 0x08932050,
+SP 0x09FC3E40, UID 0x106. The mode helper has not executed yet. The four-byte
+StartThread argument path has not been reached; the existing zero-argument
+restriction remains in force.
+
+This request uses name pointer 0x08A6FFCC, attributes 0x300, initial count 0
+and options 0. The NID also matches the first little-endian SHA-1 word of
+sceKernelCreateMutex. The regular kernel-mutex API creates a UID-managed object;
+it is separate from the lightweight mutex workarea API already modeled here.
+Attributes 0x300 request priority ordering and recursion. These semantics were
+reviewed in [PPSSPP sceKernelMutex.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelMutex.cpp),
+not copied into the project. Kernel mutex services remain unbound; no success,
+UID or lock state is fabricated.
+
+The game allocated a 224-byte subworker and 64-byte sync object (56 requested),
+bringing the complete heap to 58 blocks/40800 used bytes. The sync object's
+type/name fields are initialized, but its UID remains -1 and all three subworker
+globals remain zero. No new thread exists. Five lightweight mutexes still exist,
+with 59 balanced boot lock/unlock pairs. Checks retain the complete main sound
+graph, live nested call frames, device/semaphore state and paused contexts.
+Next requirements are an independent kernel-mutex model and its tests, then
+actual thread argument copying when reached. There is still no audio output,
+interpreter or JIT fallback.

@@ -127,7 +127,8 @@ A fourteenth mode (`--semaphores`) implements the observed FIFO binary semaphore
 and bounded wait/wakeup scheduling. The device worker acquires/releases it, then
 sleeps through SleepThreadCB; the parent resumes and starts more workers. The
 sound thread now constructs its state, two mutexes, buffer and 32 slot objects.
-Execution stops at untranslated subworker setup, `0x08928E98` (119 routines).
+Execution now enters subworker construction and stops at missing
+`sceKernelCreateMutex`, before any sound subworker starts (123 routines).
 The object graph and volume values are checked; no audio service or output is supported.
 Contention/wakeup are tested separately; the native semaphore is uncontended.
 Callback delivery, WakeupThread, timeouts, idle/timing and general waits are absent.

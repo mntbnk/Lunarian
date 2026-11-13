@@ -101,6 +101,10 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'sound_stream_present,0x0892AFAC,0x68'
     'object_lwmutex_lock,0x089323DC,0x40'
     'object_lwmutex_unlock,0x08932338,0x40'
+    'sound_subworker_setup,0x08928E98,0xE0'
+    'sound_subworker_construct,0x08928D60,0x138'
+    'sound_subworker_mode,0x08928CA8,0xB8'
+    'object_kernel_mutex_construct,0x0893202C,0x40'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }

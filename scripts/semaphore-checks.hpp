@@ -7,9 +7,9 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     const std::vector<ThreadServices::Handoff> &history) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    check(rt.stop_reason()=="No recompiled function registered at 0x08928E98" && cpu.pc==0x08928e98 &&
-          cpu.gpr[29]==0x09fc3ea0 && cpu.gpr[31]==0x0892c3c8 && cpu.gpr[26]==0x09fc3f00 &&
-          psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
+    check(rt.stop_reason()=="Missing HLE import ThreadManForUser::0xB7D098C6" && cpu.pc==0x08a2f850 &&
+          cpu.gpr[29]==0x09fc3e40 && cpu.gpr[31]==0x08932050 && cpu.gpr[26]==0x09fc3f00 &&
+          psprecomp::runtime_thread_uid()==0x106 && rt.has_function(cpu.pc));
     check(threads.completed_handoffs==3 && threads.completed_wait_switches==1 && !threads.pending_handoff &&
           history.size()==3 && history[0].from==0x100 && history[0].to==0x102 &&
           history[0].wait==ThreadServices::WaitKind::none && history[1].from==0x102 && history[1].to==0x100 &&
@@ -43,7 +43,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         });
     };
     auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
-    check(heap.blocks.size()==56 && heap.used==40512 && allocated(device,8) && allocated(slots,64));
+    check(heap.blocks.size()==58 && heap.used==40800 && allocated(device,8) && allocated(slots,64));
     const auto sync=mem.load32(device+4); check(allocated(sync,56));
     check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
           mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));

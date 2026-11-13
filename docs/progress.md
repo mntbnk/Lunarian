@@ -539,3 +539,34 @@ Next: inspect/translate subworker setup and its constructor. It later asks the
 thread launcher to start index 9 with four argument bytes; real argument copying
 is still missing. Audio services, general timing/idle, callback delivery, title
 screen, gameplay and saves remain unimplemented. Nothing published.
+
+## 2026-11-13 — sound subworker reaches missing kernel mutex
+
+Reviewed and translated subworker setup 0x08928E98, constructor 0x08928D60,
+mode helper 0x08928CA8 and regular kernel-mutex constructor wrapper 0x0893202C
+(123 routines). Native execution enters the first subworker constructor and
+stops at missing sceKernelCreateMutex (ThreadManForUser NID 0xB7D098C6),
+PC 0x08A2F850, RA 0x08932050, SP 0x09FC3E40, UID 0x106. The mode helper
+has not executed. This is earlier than StartThread's four-byte argument path.
+
+The request has attributes 0x300, initial count 0, options 0 and name pointer
+0x08A6FFCC. The function name/NID was checked by SHA-1; the regular versus
+lightweight mutex contracts and priority/recursive flags were reviewed in
+PPSSPP's primary implementation (linked in docs/services.md). No implementation
+was copied or added: the service remains missing rather than returning fake success.
+
+Checks verify exact 224/64-byte partial allocations, initialized sync fields,
+the uncommitted UID (-1), all three uncommitted subworker globals, the complete
+live call chain and intact main sound graph. Heap partition/accounting is now
+58 blocks/40800 used bytes; five lightweight mutexes have 59 balanced boot
+lock/unlock pairs. There are still seven threads and no sound subworker.
+Existing paused stacks/contexts, pending callbacks and device state remain checked.
+
+The exploratory run failed the prior frontier assertion as expected:
+local/reports/boot-probe-sound-subworker-discovery.log. Validation evidence:
+local/reports/boot-probe-sound-subworker.log. Next: implement and test the
+observed kernel-mutex contract, including real ownership/count semantics and
+honest unsupported waits, then address argument copying when reached. Audio,
+general timing/idle, title screen, gameplay, saves and interpreter/JIT fallback
+remain absent. Nothing published.
+All fourteen probe modes and existing service tests pass at this checkpoint.
