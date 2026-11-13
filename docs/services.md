@@ -415,3 +415,53 @@ and notification-cap rollback. All ten probes pass. No filesystem, savedata,
 dynamic insertion/ejection fanout, callback dispatch, interpreter or JIT exists.
 Next untranslated routine is startup exit-callback setup; delivery remains a
 required task when callback checking/waits are reached, not a completed feature.
+
+## Exit/power callback registration and first additional thread request
+
+Translated the startup system-callback routine (0x088F0D0C), seven-entry thread
+group launcher (0x089324E0) and its create/start helper (0x0893241C). Corpus now
+contains 96 routines. The --memstick baseline creates the exit callback but stops
+at missing LoadExecForUser sceKernelRegisterExitCallback, PC 0x08A2F8E8,
+RA 0x088F0D4C, SP 0x09FDF9F0, ID 0x3001. It retains the pending MS callback.
+
+New --system-callbacks mode implements LoadExecForUser 0x4AC57943 and scePower
+0x04B7766E as stateful registration services. Exit registration stores/replaces
+a valid callback ID without notifying or executing it. For invalid IDs the
+inspected SDK boundary 0x03090500 selects error 0x800200D2 versus legacy ignored
+success; that ignored case never changes the registered ID. An unknown SDK with
+an invalid ID stops explicitly. Valid registration does not require SDK state.
+
+Power registration maintains sixteen user slots, selects the first empty slot
+for -1, returns its index for automatic selection or zero for an explicit slot,
+and queues an initial power-status notification. The probe explicitly models
+AC power, an existing battery and 100 percent charge: argument 0x10E4. This is a
+static virtual profile, not host battery detection or suspend/power emulation.
+Invalid/private/full/taken slots and null IDs return inspected errors. Nonzero
+unknown callback IDs stop because the reference marks that validation unresolved.
+Notification refusal or invalid profile leaves the slot unclaimed. Unregister,
+HOME/exit dispatch, suspend/resume and callback-enabled waits remain unbound.
+
+Behavioral references: [PPSSPP sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+sceKernelRegisterExitCallback, and [scePower.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/scePower.cpp),
+scePowerRegisterCallback and power constants. No implementation source was copied
+or linked. Focused tests cover SDK boundary/unknown state, replacement, isolation,
+explicit/automatic slots and return values, capacity/errors, pending status,
+register preservation, virtual profile and refusal without a taken slot.
+
+Native startup creates callbacks 0x3000 (MS), 0x3001 (exit, entry 0x088F0CB8) and
+0x3002 (power, entry 0x088F0CE4), all owned by 0x100 with common argument zero.
+Exit ID=0x3001, power slot 0=0x3002, all other slots empty. Pending counts/arguments
+are MS 1/1, exit 0/0, power 1/0x10E4. All callback bodies remain untranslated.
+The callback setup returns success; its thread launcher then stops at the narrow
+CreateThread handler's attributes/options guard. Current PC 0x08A2F7D0,
+RA 0x08932488, SP 0x09FDF9D0. Request: name pointer 0x08A70518, entry 0x08932B1C,
+priority 0x6F, stack 0x2800, attributes 0, options 0. No worker object/stack is
+created. The existing child ID/stack and shared allocation map remain unchanged.
+
+All eleven modes and existing state/object/manager/mutex/libc checks pass at
+explicit incomplete checkpoints. The manager still has 16 blocks and 1056 used
+bytes; boot performs 16 balanced lock/unlock pairs. Both pending signals survive
+post-checkpoint synthetic tests. Next requires reviewed support for attributes 0
+and worker start/scheduling beyond the original root-to-user_main handoff.
+No callback delivery, general scheduling, renderer, title screen, gameplay,
+filesystem/saves, interpreter, JIT or publishing is claimed.

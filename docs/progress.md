@@ -355,3 +355,34 @@ so hexadecimal CPU output cannot make block/byte counts ambiguous.
 Next: startup exit-callback setup at 0x088F0D0C, then actual callback delivery when
 requested. No filesystem/saves, dynamic card events, general scheduler, renderer,
 title screen, gameplay, interpreter/JIT or publishing claimed.
+
+## 2026-11-13 — exit/power callback state reaches additional thread creation
+
+Reviewed and translated system-callback setup plus the thread-group launcher
+and its create/start helper (96 routines total). Added real exit callback-ID
+registration and a sixteen-slot power-callback registry. The explicit virtual
+AC/battery/100-percent profile queues initial status 0x10E4; it does not read the
+PC battery or implement power events. Both MS and power notifications remain
+pending and all callback bodies remain untranslated.
+
+Service tests cover SDK-dependent invalid exit IDs/replacement, slot selection
+and return values, errors/capacity, isolation, initial status, register preservation
+and failed notification/profile handling without claiming a slot. The native path
+stores exit ID 0x3001 and power slot 0 -> 0x3002, then returns success from callback
+setup. Its next thread-create request is explicitly rejected by the original
+bootstrap-only attributes guard; no worker is fabricated or stack reserved.
+
+Current stop: Unsupported thread creation attributes/options, PC 0x08A2F7D0,
+RA 0x08932488, SP 0x09FDF9D0. Worker: MyThread-BackGroundProcess.
+Observed request: entry 0x08932B1C, priority 0x6F,
+stack 0x2800, attributes/options both 0. The former --memstick baseline now stops
+at missing exit registration; --system-callbacks is the new eleventh mode.
+All eleven modes/tests and existing heap/object/mutex/libc checks pass.
+Evidence: local/reports/boot-probe-system-callbacks.log. Exploratory builds failed
+old/placeholder assertions at the newly exposed exit registration, untranslated
+thread-group entry, then unsupported attributes; these were not boot successes.
+
+Next: support the observed thread attributes and extend worker start/scheduling
+beyond the bootstrap handoff. Pending notifications must still be delivered by
+real recompiled callbacks when requested. No title screen, renderer, gameplay,
+general scheduler, storage/saves, interpreter/JIT or publication claimed.

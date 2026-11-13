@@ -75,6 +75,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'startup_sample_buffer,0x088F8A58,0xAC'
     'startup_device_objects,0x088FE328,0x164'
     'device_callback_construct,0x088FE26C,0xBC'
+    'startup_system_callbacks,0x088F0D0C,0xAC'
+    'startup_thread_group,0x089324E0,0x6C'
+    'startup_thread_create,0x0893241C,0xC4'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -151,3 +154,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Memory Stick test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Memory Stick tests failed' }
 & "$out/boot-probe.exe" $elf --memstick
 if ($LASTEXITCODE -ne 10) { throw 'Memory Stick execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-system-callback-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-system-callback-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'System callback test compilation failed' }
+& "$out/test-system-callback-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'System callback tests failed' }
+& "$out/boot-probe.exe" $elf --system-callbacks
+if ($LASTEXITCODE -ne 10) { throw 'System callback execution probe failed' }

@@ -9,6 +9,7 @@
 #include "manager-checks.hpp"
 #include "callback-services.hpp"
 #include "memstick-services.hpp"
+#include "system-callback-services.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -26,7 +27,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool memstick=argc==3 && std::string(argv[2])=="--memstick";
+    const bool system=argc==3 && std::string(argv[2])=="--system-callbacks";
+    const bool memstick=system || (argc==3 && std::string(argv[2])=="--memstick");
     const bool callbacks=memstick || (argc==3 && std::string(argv[2])=="--callbacks");
     const bool mutex=callbacks || (argc==3 && std::string(argv[2])=="--mutex");
     const bool allocator=mutex || (argc==3 && std::string(argv[2])=="--allocator");
@@ -53,6 +55,8 @@ int main(int argc, char **argv) {
         callback_state.current_thread=mutexes.current_thread;
         // A virtual inserted/FAT-ready device profile; no filesystem is mounted.
         ff4::MemoryStickServices memory_stick{callback_state,true,true};
+        // Static virtual power profile, independent of this PC's battery state.
+        ff4::SystemCallbackServices system_callbacks{callback_state,versions,true,true,100};
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -79,6 +83,7 @@ int main(int argc, char **argv) {
             if (mutex) mutexes.bind(runtime);
             if (callbacks) callback_state.bind(runtime);
             if (memstick) memory_stick.bind(runtime);
+            if (system) system_callbacks.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -142,8 +147,21 @@ int main(int argc, char **argv) {
                                 for (const auto &[id,cb]:callback_state.objects)
                                     std::cout << "CB " << std::hex << id << " pending=" << cb.notify_count
                                               << " arg=" << cb.notify_argument << '\n';
-                                if (runtime.stop_reason()!="No recompiled function registered at 0x088F0D0C" ||
-                                    cpu.pc!=0x088f0d0c || cpu.gpr[31]!=0x088f0eb0 || cpu.gpr[29]!=0x09fdfa00 ||
+                                if (system) {
+                                    std::cout << "Exit ID=" << std::hex << system_callbacks.exit_id.value_or(0)
+                                              << " power slot 0=" << system_callbacks.power_slots[0] << '\n';
+                                    std::cout << "Worker request name=" << runtime.memory().read_c_string(cpu.gpr[4],32)
+                                              << " entry=" << cpu.gpr[5] << " priority=" << cpu.gpr[6]
+                                              << " stack=" << cpu.gpr[7] << " attributes=" << cpu.gpr[8]
+                                              << " options=" << cpu.gpr[9] << '\n';
+                                }
+                                const auto expected_stop=system?"Unsupported thread creation attributes/options":
+                                    "Missing HLE import LoadExecForUser::sceKernelRegisterExitCallback";
+                                if (runtime.stop_reason()!=expected_stop ||
+                                    cpu.pc!=(system?0x08a2f7d0u:0x08a2f8e8u) ||
+                                    cpu.gpr[31]!=(system?0x08932488u:0x088f0d4cu) ||
+                                    cpu.gpr[29]!=(system?0x09fdf9d0u:0x09fdf9f0u) ||
+                                    (!system && cpu.gpr[4]!=0x3001) ||
                                     mutexes.creates!=3 || mutexes.locks!=16 || mutexes.unlocks!=16 ||
                                     mutexes.objects.size()!=3 || !mutexes.objects.contains(0x2000) ||
                                     mutexes.objects.at(0x2000).address!=0x08af3f08 ||
@@ -154,9 +172,29 @@ int main(int argc, char **argv) {
                                     partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
                                     runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100 ||
                                     memory_stick.registrations!=std::vector<std::uint32_t>{0x3000} ||
-                                    callback_state.objects.size()!=1 || !callback_state.objects.contains(0x3000) ||
+                                    callback_state.objects.size()!=(system?3u:2u) || !callback_state.objects.contains(0x3000) ||
+                                    !callback_state.objects.contains(0x3001) ||
                                     callback_state.owned.size()!=1 || !callback_state.owned.contains(0x100) ||
-                                    callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000}) return 11;
+                                    callback_state.owned.at(0x100)!=(system?std::vector<std::uint32_t>{0x3000,0x3001,0x3002}:
+                                                                                        std::vector<std::uint32_t>{0x3000,0x3001})) return 11;
+                                if (system) {
+                                    if (system_callbacks.exit_id!=0x3001 || system_callbacks.exit_registrations!=1 ||
+                                        system_callbacks.power_registrations!=1 || !callback_state.objects.contains(0x3002) ||
+                                        cpu.gpr[4]!=0x08a70518 || cpu.gpr[5]!=0x08932b1c || cpu.gpr[6]!=0x6f ||
+                                        cpu.gpr[7]!=0x2800 || cpu.gpr[8]!=0 || cpu.gpr[9]!=0 ||
+                                        threads.threads.size()!=1 || threads.next_id!=0x101 ||
+                                        threads.memory.blocks.size()!=4 || threads.stack_top!=0x09fd6000) return 11;
+                                    for (unsigned i=0;i<16;++i)
+                                        if (system_callbacks.power_slots[i]!=(i==0?0x3002u:0u)) return 11;
+                                    const auto &power_cb=callback_state.objects.at(0x3002);
+                                    if (power_cb.owner!=0x100 || power_cb.entry!=0x088f0ce4 || power_cb.common_argument!=0 ||
+                                        power_cb.notify_count!=1 || power_cb.notify_argument!=0x10e4 ||
+                                        runtime.has_function(power_cb.entry)) return 11;
+                                } else if (system_callbacks.exit_id || system_callbacks.exit_registrations ||
+                                           system_callbacks.power_registrations) return 11;
+                                const auto &exit_cb=callback_state.objects.at(0x3001);
+                                if (exit_cb.owner!=0x100 || exit_cb.entry!=0x088f0cb8 || exit_cb.common_argument!=0 ||
+                                    exit_cb.notify_count!=0 || exit_cb.notify_argument!=0 || runtime.has_function(exit_cb.entry)) return 11;
                                 const auto &cb=callback_state.objects.at(0x3000);
                                 if (cb.owner!=0x100 || cb.entry!=0x088fe4c4 || cb.common_argument!=0 ||
                                     cb.notify_count!=1 || cb.notify_argument!=1 || runtime.has_function(cb.entry) ||
@@ -180,7 +218,9 @@ int main(int argc, char **argv) {
                                 if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes ||
                                     cb.notify_count!=1 || cb.notify_argument!=1 ||
                                     runtime.memory().load32(0x08ac9730)!=0) return 11;
-                                std::cout << "Memory Stick notification remains pending; no callback delivery claimed\n";
+                                if (system && (callback_state.objects.at(0x3002).notify_count!=1 ||
+                                               callback_state.objects.at(0x3002).notify_argument!=0x10e4)) return 11;
+                                std::cout << "Notifications remain pending; no callback delivery claimed\n";
                                 return 10;
                             }
                             const auto expected_reason=callbacks?"Missing HLE import IoFileMgrForUser::sceIoDevctl":

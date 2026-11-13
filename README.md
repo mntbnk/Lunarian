@@ -102,3 +102,10 @@ notification and completes the device constructor, then stops at untranslated
 `0x088F0D0C`. Checks verify the completed links, third mutex and retained pending
 notification. This profile has no filesystem or save support. Callback delivery,
 card transitions and other device requests remain unimplemented.
+
+An eleventh mode (`--system-callbacks`) records the exit callback and a power
+callback slot with an explicit virtual AC/battery profile, queuing initial power
+status. The recompiled startup path then reaches the game's thread-group
+launcher (96 routines total). It stops on a worker's attributes `0`, which the
+current bootstrap-only thread model rejects. Both device/power signals remain
+pending; no callback delivery, shutdown or suspend support is implied.
