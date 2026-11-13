@@ -46,7 +46,7 @@ After the tooling build and main-executable analysis:
 .\scripts\Build-BootProbe.ps1
 ```
 
-This generates only the reviewed entry routine and import wrappers under ignored
+This generates only the reviewed startup routines and import wrappers under ignored
 `local/boot-probe/`, compiles them, and checks the first stopped state. The probe
 executable intentionally returns 10 for the expected missing service; the script
 accepts that diagnostic result. It also tests a second probe with two stateful
@@ -54,3 +54,7 @@ version services, which reaches thread creation. Neither result is a successful
 game boot. A third probe creates the dormant thread and stops at StartThread;
 A fourth probe starts user_main after the root returns and stops at its first
 heap request. See [the service ledger](docs/services.md).
+
+A fifth mode establishes the requested heap using memory shared with stack and
+ELF reservations, then stops at untranslated startup code. It verifies the heap
+values the game recorded and runs allocator collision/failure tests.

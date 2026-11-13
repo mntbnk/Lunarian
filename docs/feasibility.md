@@ -72,7 +72,8 @@ CPU instructions. Correct ranges and compare a real boot trace first.
 
 The reusable core supplies decoding/emission, guest registers and memory,
 ELF/Type-A relocation handling, dispatch and HLE registration. It does **not**
-register the following game services. None is implemented in an FFIV host yet.
+register the following game services. The initial gaps below are being addressed
+incrementally; the current narrow bindings are listed in the service ledger.
 
 | Required area (observed main imports) | Imports | Current assessment |
 | --- | ---: | --- |
@@ -92,7 +93,8 @@ registrations for 118/217 imports. This is only a reuse lead: it excludes dynami
 registration, includes possibly incomplete handlers, and does not prove support
 or compatibility. The FFIV diagnostic host now supplies two version-state
 setters, thread creation and bootstrap-only start/handoff. General scheduling
-and the remaining imports are unimplemented. See [the service ledger](services.md).
+is still missing; aligned user-partition allocation and valid block-head queries
+now also work in the diagnostic probe. See [the service ledger](services.md).
 
 ## Static recompilation still needs a PSP runtime
 

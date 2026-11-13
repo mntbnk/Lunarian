@@ -90,3 +90,34 @@ alignment 0x1000. Allocation is unimplemented and stops explicitly.
 Next: replace the temporary stack reservation with a shared allocator. A heap
 of that size placed after the ELF can overlap the current diagnostic stack;
 do not grant the allocation or bypass the collision. No title/gameplay claim.
+
+## Shared memory mode (supersedes the heap-request stop)
+
+The `--heap` probe shares one allocation map between ELF/BSS reservations,
+stacks and partition blocks. It reserves through the loaded ELF's actual memory
+extent rounded to 256 bytes and retains a provisional root-stack reservation.
+Child stacks allocate high, the requested low-aligned heap low. Older probe modes
+keep their old addresses for regression comparisons.
+
+| Region | Start | End (exclusive) |
+| --- | --- | --- |
+| ELF/BSS | 0x08804000 | 0x08B09800 |
+| UserSbrk, 20 MiB | 0x08B0A000 | 0x09F0A000 |
+| user_main stack | 0x09FD6000 | 0x09FE0000 |
+| Root stack/trampoline reservation | 0x09FE0000 | 0x0A000000 |
+
+Bindings now support partition 2/type 3 allocation with power-of-two alignment
+and 256-byte size rounding, plus valid block-head queries, using the memory
+contract in the PPSSPP source linked above as behavioral reference. Exhaustion
+returns a memory error; other contracts and invalid queries stop explicitly.
+Guest free/delete remain unimplemented. Internal release/reuse is tested but
+not exposed to guest code. Exact firmware fragmentation and error edge cases
+have not been independently verified.
+
+FFIV receives block ID 0x1000 and records matching heap base/end globals. The
+probe checks both plus surviving K0 thread metadata. A reviewed 52-byte byte-fill
+routine at 0x089FFD2C is now translated, rather than replaced by a host shortcut.
+The next stop is untranslated code 0x089FF368, RA 0x089FEBB0.
+
+Tests cover overlap rejection, overflow, bad alignment, exhaustion, gaps, reuse
+and service-handle queries. No interpreter/JIT, graphics, gameplay or save claim.

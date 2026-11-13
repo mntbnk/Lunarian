@@ -147,3 +147,16 @@ scheduling and register layout details are recorded in services.md.
 
 Next: shared user-memory allocation with collision tests and relocated stacks,
 then partition block allocation/address queries. No title screen reached.
+
+## 2026-11-13 — shared allocator establishes the game heap
+
+Added bounded user-memory allocation shared by stacks, ELF/BSS reservations and
+the requested 20 MiB UserSbrk heap, plus valid block-head queries. The new --heap
+probe moves the child stack and checks game-recorded heap base/end and intact
+thread metadata. Earlier probes keep their old layouts and remain passing.
+
+Translated the next missing 52-byte fill routine. Execution now stops at
+untranslated 0x089FF368 (RA 0x089FEBB0). Allocator tests cover collisions,
+overflow, alignment, exhaustion, reuse and handle queries. Guest free and other
+partition types are still unimplemented. Evidence: local/reports/boot-probe-heap.log.
+Next: inspect and translate the next startup routine. No title screen reached.

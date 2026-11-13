@@ -1,5 +1,6 @@
 #pragma once
 #include "psprecomp/runtime.hpp"
+#include "user-memory.hpp"
 #include <map>
 #include <optional>
 #include <vector>
@@ -18,6 +19,7 @@ struct ThreadServices {
     std::map<std::uint32_t,DormantThread> threads;
     std::uint32_t next_id=0x100, stack_top=0x09f00000;
     static constexpr std::uint32_t stack_floor=0x09e00000;
+    UserMemory memory{stack_floor,0x09f00000};
     std::optional<std::uint32_t> ready_id;
     void bind_start(psprecomp::Runtime &runtime) {
         runtime.register_hle("ThreadManForUser",0xf475845d,
@@ -69,9 +71,12 @@ struct ThreadServices {
                 }
                 const auto thread_name=rt.memory().read_c_string(name,32);
                 const std::uint64_t aligned=(static_cast<std::uint64_t>(size)+0xff)&~0xffull;
-                if (aligned>stack_top-stack_floor) { ctx.set_gpr(2,0x80020190); return; }
-                const auto base=stack_top-static_cast<std::uint32_t>(aligned);
+                if (aligned>0xffffffff) { ctx.set_gpr(2,0x80020190); return; }
+                const auto allocation=memory.allocate(size,256,true,"thread/"+thread_name);
+                if (!allocation) { ctx.set_gpr(2,0x80020190); return; }
+                const auto base=*allocation;
                 if (!rt.memory().contains(base,static_cast<std::size_t>(aligned))) {
+                    memory.release(base);
                     rt.stop("Thread stack reservation outside modeled RAM"); return;
                 }
                 const auto id=next_id;

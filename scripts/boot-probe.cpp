@@ -9,11 +9,13 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool run_thread=argc==3 && std::string(argv[2])=="--run-thread";
+    const bool heap=argc==3 && std::string(argv[2])=="--heap";
+    const bool run_thread=heap || (argc==3 && std::string(argv[2])=="--run-thread");
     if (argc==3 && !baseline && !with_threads && !run_thread) return 2;
     try {
         ff4::VersionServices versions;
         ff4::ThreadServices threads;
+        ff4::PartitionServices partitions{threads.memory};
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -22,6 +24,20 @@ int main(int argc, char **argv) {
         auto reloc=elf.load_and_relocate(runtime.memory());
         auto module=elf.find_module_info(runtime.memory());
         if (!module || reloc.invalid || reloc.unsupported) return 3;
+        if (heap) {
+            threads.memory=ff4::UserMemory{0x08804000,0x0a000000};
+            std::uint64_t loaded_end=0x08804000;
+            for (std::size_t i=0;i<elf.segments().size();++i) {
+                const auto &s=elf.segments()[i];
+                if (s.type==1) loaded_end=std::max(loaded_end,
+                    static_cast<std::uint64_t>(elf.segment_runtime_address(i))+s.memory_size);
+            }
+            loaded_end=(loaded_end+255)&~255ull;
+            if (loaded_end>0x0a000000 ||
+                !threads.memory.reserve(0x08804000,static_cast<std::uint32_t>(loaded_end-0x08804000),"ELF/BSS") ||
+                !threads.memory.reserve(0x09fe0000,0x20000,"root stack/trampoline")) return 12;
+            partitions.bind(runtime);
+        }
         auto &cpu=runtime.cpu();
         cpu.gpr[29]=0x09ff0000; // provisional stack inside modeled 32 MiB RAM
         cpu.gpr[28]=module->gp;
@@ -52,6 +68,18 @@ int main(int argc, char **argv) {
             runtime.run(cpu.pc,100);
             std::cout << "THREAD STOP: " << runtime.stop_reason() << " pc=" << std::hex << cpu.pc
                       << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29] << '\n';
+            if (heap) {
+                for (const auto &[base,block]:threads.memory.blocks)
+                    std::cout << "MEM " << base << "-" << base+block.size << " " << block.owner << '\n';
+                if (runtime.stop_reason()!="No recompiled function registered at 0x089FF368" ||
+                    cpu.pc!=0x089ff368 || cpu.gpr[31]!=0x089febb0 || cpu.gpr[29]!=0x09fdfac0 ||
+                    partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
+                    runtime.memory().load32(0x08af3f60)!=0x08b0a000 ||
+                    runtime.memory().load32(0x08af3f64)!=0x09f0a000 ||
+                    runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100) return 11;
+                std::cout << "Heap values, preserved thread metadata and next-stop checks passed\n";
+                return 10;
+            }
             std::cout << "partition=" << cpu.gpr[4] << " allocation_name="
                       << runtime.memory().read_c_string(cpu.gpr[5],128)
                       << " type=" << cpu.gpr[6] << " size=" << cpu.gpr[7]
