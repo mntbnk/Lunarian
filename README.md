@@ -199,3 +199,9 @@ real readiness check returns false. Main blocks for vblank; the scheduler select
 Disc and stops at its untranslated entry. See
 [thread attribute review](docs/thread-attribute-review.md). No readiness flag is
 forced, timer expired or game output produced.
+
+`scripts/Build-DiscProbe.ps1` adds a 153-routine corpus. Disc's actual initializer
+creates its own callback, and a separate mode registers it with a checked UMD
+callback registry. The next stop is unsupported `sceUmdCheckMedium`; no disc
+presence/readability or filesystem access is claimed. See
+[Disc startup review](docs/disc-start-review.md).

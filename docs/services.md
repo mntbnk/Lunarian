@@ -1152,3 +1152,23 @@ Main register/FCR31 effects remain checked. The corpus has 151 game routines;
 no native timer expiry, vector instruction execution, audio or rendered output
 has occurred. See [thread attribute review](thread-attribute-review.md) for
 primary references, accepted cases, tests and limits.
+
+### Disc startup and UMD callback registration
+
+The 153-routine --disc-start probe executes actual Disc entry/initialization and
+creates callback 0x3003 (entry 0x08902140, common zero) under owner 0x103. The
+game saves its ID at 0x08AC97B0, then reaches missing sceUmdRegisterUMDCallBack.
+This callback's body remains untranslated/unexecuted, with no pending signal.
+
+The --umd-registration mode validates the prior exact checkpoint, binds only
+that registration service and records the real callback in a single drive slot.
+Known callback IDs can replace the slot; invalid IDs return 0x80010016. Ownership,
+pending notifications and guest memory remain unchanged. No notification is
+invented. Trace exhaustion stops before mutation. The next real game call stops
+at unbound sceUmdCheckMedium, PC 0x08A2F500 / RA 0x08902238.
+
+This registration model does not report media presence, activate/mount a disc,
+read the ISO or satisfy a drive wait. Four paused stacks/contexts, all pending
+waits, ready queue and zero virtual time remain checked. Readiness is still zero,
+and there is no rendered output/audio or interpreter/JIT fallback. Primary
+review, test coverage and next requirements: [Disc review](disc-start-review.md).

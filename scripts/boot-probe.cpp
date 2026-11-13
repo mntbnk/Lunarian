@@ -39,7 +39,9 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool main_attributes=argc==3 && std::string(argv[2])=="--main-attributes";
+    const bool umd_registration=argc==3 && std::string(argv[2])=="--umd-registration";
+    const bool disc_start=umd_registration || (argc==3 && std::string(argv[2])=="--disc-start");
+    const bool main_attributes=disc_start || (argc==3 && std::string(argv[2])=="--main-attributes");
     const bool callback_wait=main_attributes || (argc==3 && std::string(argv[2])=="--callback-wait");
     const bool callback_bodies=callback_wait || (argc==3 && std::string(argv[2])=="--callback-bodies");
     const bool exit_status=callback_bodies || (argc==3 && std::string(argv[2])=="--exit-status");
@@ -289,7 +291,7 @@ int main(int argc, char **argv) {
                                                               << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29]
                                                               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
                                                     ff4::advance_main_attribute_checkpoint(runtime,threads,attributes,callback_state,switch_history,
-                                                        paused_contexts,paused_stacks,main_initial,manager,size);
+                                                        paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration);
                                                 }
                                             }
                                             return 10;

@@ -1078,3 +1078,44 @@ Final Build-MainAttributeProbe.ps1 run passes: all 21 original modes/service
 tests, generated-code VFPU fixture, callback body and wait probes/tests, new
 attribute tests and the complete new execution checkpoint. Final evidence:
 local/reports/main-attribute-probe.log. Review and whitespace checks passed.
+
+## 2026-11-14 — actual Disc startup reaches the medium query
+
+Inspected Disc's entire entry through its return and its first initializer.
+A separate 153-routine corpus adds Disc entry 0x08932BF4/0x70 and UMD initializer
+0x08902200/0x7C. --disc-start preserves the older 151-routine untranslated-entry
+checkpoint while executing those two actual game bodies. Disc creates callback
+0x3003 under UID 0x103, entry 0x08902140/common zero, and the game stores its ID
+at 0x08AC97B0. It stops at missing sceUmdRegisterUMDCallBack, PC 0x08A2F518,
+RA 0x08902230, SP 0x09FCB6A0. The callback body is untranslated and unexecuted.
+
+Reviewed registration in primary PPSSPP UMD code and verified the import record.
+Added only a single-slot UMD callback registry: valid known callbacks register
+or replace the slot, invalid IDs return 0x80010016, trace exhaustion stops before
+mutation. Registration neither transfers ownership nor signals a callback.
+No implementation source was copied/linked. --umd-registration validates the
+missing-registration checkpoint before binding it, then the actual game request
+registers 0x3003 and proceeds to unbound sceUmdCheckMedium at PC 0x08A2F500,
+RA 0x08902238, same SP/UID. No disc-presence result is supplied.
+
+The first full startup run passed the new Disc checkpoint. Its build script had
+already been loaded before the added registration test/mode was appended, so
+the extended entry point was run separately and then the final full script was
+rerun. Targeted UMD registration execution and service tests pass. Evidence:
+local/reports/disc-start-probe.log and local/reports/disc-umd-registration-check.log.
+Tests cover unknown IDs, untranslated entries, one-slot replacement/repetition,
+owner/pending-notification/context/memory isolation and capacity refusal. Native
+checks derive the exact full Disc CPU and saved returns, verify the game callback
+ID store and owner metadata, and preserve all four paused full stacks/contexts.
+
+Seven switches/five blocking switches, four pending waits, callback effects,
+101-block/57872-byte startup heap and zero virtual time/expiry remain checked.
+Main's readiness state remains zero. UMD media, activation, drive waits and game
+filesystem reads are not implemented. No rendered output, audio, title screen,
+gameplay, saves, interpreter/JIT or publishing. Next: investigate dump-backed
+media/filesystem requirements and the real medium/activation/wait contracts;
+do not force presence/readiness to bypass them. Details: disc-start-review.md.
+Final Build-DiscProbe.ps1 run passes the complete preceding chain, service tests,
+both new execution modes and UMD registration tests. Evidence:
+local/reports/disc-probe.log. Final review and whitespace checks pass; no game
+executables, dumps, modules or generated game code are tracked in Git.
