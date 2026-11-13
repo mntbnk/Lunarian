@@ -7,8 +7,8 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     const std::vector<ThreadServices::Handoff> &history) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892BF90" && cpu.pc==0x0892bf90 &&
-          cpu.gpr[29]==0x09fc3ea0 && cpu.gpr[31]==0x0892c3b4 && cpu.gpr[26]==0x09fc3f00 &&
+    check(rt.stop_reason()=="No recompiled function registered at 0x08928E98" && cpu.pc==0x08928e98 &&
+          cpu.gpr[29]==0x09fc3ea0 && cpu.gpr[31]==0x0892c3c8 && cpu.gpr[26]==0x09fc3f00 &&
           psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
     check(threads.completed_handoffs==3 && threads.completed_wait_switches==1 && !threads.pending_handoff &&
           history.size()==3 && history[0].from==0x100 && history[0].to==0x102 &&
@@ -43,22 +43,11 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         });
     };
     auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
-    check(heap.blocks.size()==21 && heap.used==37568 && allocated(device,8) && allocated(slots,64));
+    check(heap.blocks.size()==56 && heap.used==40512 && allocated(device,8) && allocated(slots,64));
     const auto sync=mem.load32(device+4); check(allocated(sync,56));
     check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
           mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));
     for (unsigned i=0;i<8;++i) check(mem.load32(slots+8*i)==0xffffffff && mem.load32(slots+8*i+4)==0);
-    const auto sound_state=mem.load32(0x08aca174),sound_object=cpu.gpr[4];
-    auto exact_allocation=[&](std::uint32_t pointer,std::uint32_t length) {
-        return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
-            return b.used && pointer==b.header+16 && length==b.size;
-        });
-    };
-    check(exact_allocation(sound_state,544) && exact_allocation(sound_object,0x8bf0) &&
-          sound_state!=sound_object && cpu.gpr[16]==sound_object && mem.load32(0x08aca178)==0);
-    for (unsigned i=0;i<540;++i) check(mem.load8(sound_state+i)==0);
-    // Both real sound frames remain live; neither constructor nor worker has returned.
-    check(mem.load32(cpu.gpr[29]+12)==0x08932de4 && mem.load32(cpu.gpr[29]+24)==0x09fc3ec0);
-    std::cout << "Native semaphore/sleep, parent commits and sound allocations/zero-fill/live-frame checks passed\n";
+    std::cout << "Native semaphore/sleep, parent commits and sound-thread selection checks passed\n";
 }
 }

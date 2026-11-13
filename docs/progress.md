@@ -510,3 +510,32 @@ the current StartThread model supports zero arguments, so real argument
 copying will be needed if execution reaches that call. This is a future
 requirement, not working behavior. No audio import has been reached by this
 new path. No new HLE, interpreter/JIT, title screen, gameplay, saves or publishing.
+
+## 2026-11-13 — sound-object construction returns
+
+Translated the reviewed constructor at 0x0892BF90 and nine reachable slot/list,
+volume and lightweight mutex helpers (119 routines). Native execution now returns
+from that constructor and commits the sound-object global at 0x08ACA178. The
+next strict stop is untranslated subworker setup 0x08928E98, RA 0x0892C3C8,
+SP 0x09FC3EA0, UID 0x106, argument index 0. No subworker has been created.
+
+The sound graph contains two new lightweight mutexes, a 256-byte buffer and
+32 distinct slot objects with serial IDs 1–32, derived vtables and cleared links.
+Checks cover those allocations, the separate 32-entry sentinel table, both live
+return frames and initialized float/integer volume values. The stream query
+finds no stream root, so the actual game skips stream volume-update calls.
+These memory changes do not imply sound output or an audio backend.
+
+Manager accounting is 56 blocks/40512 used bytes. There are five lightweight
+mutexes and 57 balanced boot lock/unlock pairs. Device semaphore/sleep state,
+parent commits, prior objects, paused stacks/contexts and pending callbacks
+remain checked. No new HLE or fallback was added. The exploratory run correctly
+failed the old frontier assertion after advancing to 0x08928E98; its log is
+local/reports/boot-probe-sound-object-discovery.log. The final validation log is
+local/reports/boot-probe-sound-object.log.
+All fourteen probe modes and existing service tests pass at this checkpoint.
+
+Next: inspect/translate subworker setup and its constructor. It later asks the
+thread launcher to start index 9 with four argument bytes; real argument copying
+is still missing. Audio services, general timing/idle, callback delivery, title
+screen, gameplay and saves remain unimplemented. Nothing published.

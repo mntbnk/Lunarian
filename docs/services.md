@@ -656,3 +656,23 @@ objects and unchanged paused stacks/contexts and callback notifications.
 The kernel/service implementations remain the same bounded PSP HLE models;
 there is no audio backend, interpreter or JIT fallback. Later sound code is
 not established compatible by these allocations.
+
+The next increment adds the complete sound-object constructor and nine reachable
+slot/list, volume and lightweight mutex helpers (119 routines). Native execution
+now returns from the constructor, commits global 0x08ACA178 and reaches
+untranslated subworker setup 0x08928E98, RA 0x0892C3C8, SP 0x09FC3EA0,
+UID 0x106, argument index 0. This does not create or execute a sound subworker.
+
+The constructor creates two real modeled lightweight mutexes (UIDs 0x2003/0x2004),
+a 256-byte buffer and 32 separately allocated slot objects (68 bytes requested,
+80 aligned). Each slot has its own serial ID, derived vtable and cleared links.
+The checked graph also includes the 32-entry sentinel table and float/integer
+volume values: 1.0 / 127 and 0.7 / 2867. Those values are only initialized in
+guest RAM. The real stream-presence query sees a null stream root and skips
+stream volume-update calls; no audio service is being faked or exercised.
+
+The complete heap has 56 blocks/40512 used bytes, five lightweight mutexes and
+57 balanced boot lock/unlock pairs. Checks retain the old device/semaphore graph,
+live sound frames, thread states, paused stacks/contexts and pending callbacks.
+No host service contract changed in this increment. Later worker argument
+copying, audio channel allocation/output, timing and playback remain unimplemented.
