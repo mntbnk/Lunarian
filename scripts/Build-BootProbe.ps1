@@ -62,6 +62,16 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'game_memory_check,0x089311F4,0x70'
     'manager_lock,0x089319DC,0x38'
     'manager_unlock,0x0893195C,0x34'
+    'startup_objects,0x088F68C4,0x15C'
+    'startup_object_construct,0x088F6774,0x150'
+    'manager_allocation_mode,0x089312C0,0x2C'
+    'manager_allocate,0x089312EC,0x244'
+    'manager_block_unlink,0x08930FF8,0x70'
+    'object_node_pool,0x08A285A4,0x148'
+    'pool_initialize,0x0893088C,0x11C'
+    'pool_take,0x08930A6C,0xA0'
+    'object_mutex_construct,0x08931E08,0x8C'
+    'object_lwmutex_construct,0x089322EC,0x4C'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }

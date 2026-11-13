@@ -276,3 +276,28 @@ that exact reviewed stop and its state. No generated/game files are tracked.
 Next: translate the routine at 0x088F68C4, which allocates startup objects through
 the game's manager (0x089312EC), and inspect the dependencies reached there.
 No title screen, graphics/audio, gameplay, saves, fallback or publishing claimed.
+
+## 2026-11-13 — native startup object graph and manager split checks
+
+Reviewed ten more routines and the relocated indirect mutex-constructor table.
+The recompiled startup path now constructs its root/child objects, two node
+pools and a second lightweight mutex using its own manager allocation code.
+Corpus: 90 routines. Boot reaches untranslated 0x088F8A58, RA 0x088F0EA0,
+SP 0x09FDFA00, with two mutex creations and 12 balanced lock/unlock pairs.
+
+Added full manager used/free list accounting and startup graph checks: 12 blocks,
+432 used payload bytes, valid links, complete coverage and no overlap/gaps/cycles.
+Synthetic front/back allocation tests check exact split positions, both returned
+blocks, accounting, register preservation and all existing startup payload bytes.
+They run after the boot checkpoint and never feed a resumed boot trace.
+
+The exploratory build first stopped at the newly reached routine, failing the
+old checkpoint as intended. A new synthetic test then failed because it assumed
+the mode setter returned the previous mode. Disassembly showed a void setter;
+the test was corrected to verify RAM flags and unchanged v0, not the game code.
+Final evidence: local/reports/boot-probe-startup-objects.log, all eight modes and
+existing service/allocator checks passing. No additional host service stubs.
+
+Next: translate 0x088F8A58's buffer setup and inspect the subsystem at 0x088FE328.
+Freeing/coalescing and manager failure diagnostics are still unverified. No title
+screen, graphics/audio, gameplay, saves, interpreter/JIT or publishing claimed.

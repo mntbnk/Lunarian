@@ -6,6 +6,7 @@
 #include "interrupt-services.hpp"
 #include "lwmutex-services.hpp"
 #include "mutex-checks.hpp"
+#include "manager-checks.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -125,10 +126,10 @@ int main(int argc, char **argv) {
                         if (mutex) {
                             std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
                                       << " unlocks=" << mutexes.unlocks << '\n';
-                            if (runtime.stop_reason()!="No recompiled function registered at 0x088F68C4" ||
-                                cpu.pc!=0x088f68c4 || cpu.gpr[31]!=0x088f0e98 || cpu.gpr[29]!=0x09fdfa00 ||
-                                mutexes.creates!=1 || mutexes.locks!=1 || mutexes.unlocks!=1 ||
-                                mutexes.objects.size()!=1 || !mutexes.objects.contains(0x2000) ||
+                            if (runtime.stop_reason()!="No recompiled function registered at 0x088F8A58" ||
+                                cpu.pc!=0x088f8a58 || cpu.gpr[31]!=0x088f0ea0 || cpu.gpr[29]!=0x09fdfa00 ||
+                                mutexes.creates!=2 || mutexes.locks!=12 || mutexes.unlocks!=12 ||
+                                mutexes.objects.size()!=2 || !mutexes.objects.contains(0x2000) ||
                                 mutexes.objects.at(0x2000).address!=0x08af3f08 ||
                                 mutexes.objects.at(0x2000).attributes!=0x300 ||
                                 runtime.memory().load32(0x08aca1e0)!=0 ||
@@ -143,8 +144,10 @@ int main(int argc, char **argv) {
                                 if (runtime.memory().load32(0x08af3f08+4*i)!=expected) return 11;
                             }
                             std::cout << "Mutex name=" << mutexes.objects.at(0x2000).name << '\n';
+                            ff4::check_startup_objects(runtime,manager,size);
                             check_recompiled_mutex(runtime);
-                            if (mutexes.locks!=3 || mutexes.unlocks!=3) return 11;
+                            if (mutexes.locks!=14 || mutexes.unlocks!=14) return 11;
+                            ff4::check_recompiled_manager(runtime,manager,size);
                             check_recompiled_allocator(runtime,manager,size);
                             if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes) return 11;
                             return 10;

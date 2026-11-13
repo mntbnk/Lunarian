@@ -81,3 +81,10 @@ completes one lock/unlock pair and reaches untranslated routine `0x088F68C4`.
 Post-checkpoint tests execute the game's wrappers through nested lock/unlock and
 verify its own recursion counter, owner and preserved registers. Contention,
 waiters, timeouts, callbacks and deletion remain unsupported; no title screen yet.
+
+That eighth mode now also executes the next startup object construction path,
+including the game's manager allocator, node pools and second mutex (90 routines
+total). It stops at untranslated `0x088F8A58`. Checks validate object links and
+the full used/free block partition; synthetic recompiled allocations exercise
+front/back splits while preserving existing startup objects. Freeing, general
+allocation failure paths and the next subsystem remain unverified.

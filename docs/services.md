@@ -290,3 +290,39 @@ the actual recompiled game wrappers lock twice/unlock twice and check both
 the PSP workarea and game's own counter, owner, stack and saved register.
 Existing recompiled malloc tests also pass afterward; the boot trace is never
 resumed after these tests. No interpreter/JIT, renderer, title screen or saves.
+
+## Recompiled startup objects and manager allocations
+
+The --mutex mode now translates startup routine 0x088F68C4 and nine dependencies:
+the object constructor, manager mode query/allocation, block unlink, node-pool
+construction/initialization/take and object-mutex construction/dispatch. The
+indirect mutex constructor target was read from the relocated game's table at
+0x08ACA200, not replaced with a host shortcut. Corpus: 90 routines.
+
+At the new boot checkpoint the game has created two real modeled lightweight
+mutexes and completed 12 lock/unlock pairs. Startup allocation uses its own
+manager inside the earlier libc allocation; the host does not allocate objects
+on its behalf. The object graph includes the root, child object, two node-pool
+objects/descriptors/data/bitmaps and the second mutex. Pointer/size and initialized
+field checks validate their links against the used-block list.
+
+A bounded walker validates the used/free lists together: valid aligned headers,
+predecessor/data pointers, no cycles, no overlap or gaps, complete coverage of the
+manager payload, and matching used/free byte and block counters. The observed
+checkpoint has 12 blocks and 432 used payload bytes. The 64-byte manager header
+and all 16-byte block headers are accounted for separately.
+
+Post-checkpoint synthetic calls execute the actual mode setter and allocator in
+both directions, validating exact split positions, returned blocks, alignment,
+byte/block accounting, callee-saved registers and stack restoration. Previously
+allocated startup payloads are snapshotted and compared byte-for-byte afterward.
+The mode setter is void; its RAM flag changes and v0 preservation are checked,
+then the original mode is restored. No boot resumes after synthetic tests.
+
+Current stop: untranslated 0x088F8A58, RA 0x088F0EA0, SP 0x09FDFA00. Existing
+constructor, stdout, interrupt, libc-allocation and mutex tests still pass.
+The next routine requests a count of eight and allocates a 16-byte-per-entry
+buffer; its runtime behavior is not yet verified. Manager free/coalescing,
+exhaustion/error printing, teardown and further pool operations remain unsupported
+or untested. No new PSP service, general scheduler, rendering, title screen,
+gameplay, save support, interpreter or JIT is claimed.
