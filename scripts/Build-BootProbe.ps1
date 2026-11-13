@@ -82,6 +82,13 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'device_worker_initialize,0x0891D470,0x84'
     'device_worker_construct,0x0891D358,0x118'
     'object_semaphore_construct,0x0893213C,0x3C'
+    'device_worker_get,0x0891D510,0xC'
+    'device_worker_process,0x0891D784,0x354'
+    'object_sync_lock,0x08931F54,0x68'
+    'object_sync_unlock,0x08931FBC,0x68'
+    'object_semaphore_lock,0x08932194,0x44'
+    'object_semaphore_unlock,0x089321D8,0x40'
+    'worker_sleep_wrapper,0x0893276C,0x80'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -176,3 +183,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Priority handoff test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Priority handoff tests failed' }
 & "$out/boot-probe.exe" $elf --handoff
 if ($LASTEXITCODE -ne 10) { throw 'Priority handoff execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-semaphore-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-semaphore-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Semaphore test compilation failed' }
+& "$out/test-semaphore-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Semaphore tests failed' }
+& "$out/boot-probe.exe" $elf --semaphores
+if ($LASTEXITCODE -ne 10) { throw 'Semaphore execution probe failed' }

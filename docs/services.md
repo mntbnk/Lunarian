@@ -570,3 +570,72 @@ parent's entire 40 KiB stack and full context compare unchanged after worker and
 synthetic allocation activity. MS/power notifications remain pending. All thirteen
 probes and previous tests pass. No callback body, semaphore wait/wakeup, parent
 resumption in-game, renderer/title screen, saves or general scheduler is claimed.
+
+## Binary semaphore state, blocking sleep and actual parent resumption
+
+The --semaphores mode binds CreateSema 0xD6DA4BA1, WaitSema 0x4E3A1105,
+WaitSemaCB 0x6D212BAC and SignalSema 0x3F53E640. Scope is the observed FIFO binary
+contract: attributes/options 0, maximum 1, initial 0/1, wait/signal count 1 and
+null timeout. Objects use diagnostic UIDs 0x4000–0x4FFF. Names and count/state
+are retained, not replaced by success stubs. Unreviewed creation/count/timeout
+contracts stop. Known null-name/invalid-attribute, wait-count, unknown-ID and
+overflow errors return inspected PSP codes. Delete/cancel/status remain unbound.
+
+An available permit is consumed. An unavailable permit records a FIFO waiter and
+saves the thread's continuation, then defers a blocking context switch until
+native frames unwind. A signal grants its token directly to the first waiter,
+makes it ready and preempts the signaler if required by priority. Failed wake
+preconditions leave the waiter and token intact. With no runnable target the
+model stops explicitly instead of inventing idle progress. WaitSemaCB checks
+only the current owner's pending callbacks and stops before consuming or blocking
+if delivery would be needed. Plain WaitSema leaves callbacks pending.
+
+Added GetThreadId (Kernel_Library 0x293B45B8) from the sole running thread and
+SleepThreadCB (0x82826F70) for the observed no-pending-callback/no-wakeup-credit
+case. Sleep saves its return continuation and removes the thread from readiness.
+WakeupThread is unbound, so no unimplemented credits/events can be accepted.
+SleepThreadCB stops if its owner has pending callbacks; it never discards them.
+Thread wait state distinguishes semaphore blocking from sleep and rejects start
+of either as non-dormant. Priority selection scans ready threads, preserving
+registration order for equal priorities. This remains bounded service-driven
+scheduling: no timer, idle, timeout, suspended-thread or interrupt-wakeup engine.
+
+Behavioral references: [PPSSPP sceKernelSemaphore.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelSemaphore.cpp)
+(create/wait/signal), [sceKernel.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernel.cpp)
+(WaitSemaCB NID), and [sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp)
+(SleepThreadCB). GetThreadId/SleepThreadCB names were also checked by NID hashes.
+The implementation is independent and deliberately narrower than those sources;
+priority-ordered semaphores, multi-count signals and timeout semantics are not
+claimed. No implementation source was copied/linked.
+
+Translated seven additional functions: device getter/process, indirect sync
+lock/unlock dispatch, semaphore wrappers and sleep wrapper (107 routines total).
+The actual game creates semaphore 0x4000, acquires it once and signals it once,
+then finds all eight device slots idle and calls SleepThreadCB. This is an
+uncontended semaphore path (zero semaphore blocks); the actual blocking event
+is sleep. Kernel thread-ID and sleep state are used, not host-only shortcuts.
+
+The deferred transitions are 0x100 -> 0x102 (start), 0x102 -> 0x100 (sleep),
+then 0x100 -> 0x106 (start). The parent really resumes: game table IDs for device,
+disc, decode and data workers become 0x102–0x105. The sound worker's ID commit
+remains -1 because its start preempted the parent. UID 0x102 sleeps at continuation
+0x089327C8. UID 0x106, MyThread-Sound-Main, is selected at its untranslated entry
+0x08932DCC, SP/RA 0x09FC3EC0. Its body has not executed; no audio is supported.
+Seven thread objects exist, with shared stack reservations and one sleeping device.
+
+Checks validate the completed device object/semaphore, count=1, no waiters,
+game ID commits, three transitions, ready/sleeping states and unchanged prior
+objects. Parent stack/context are checked immediately before real resumption;
+each subsequently paused stack/context is checked after further progress and
+synthetic allocator/mutex tests. Heap remains 19 blocks/1200 used bytes. Pending
+MS/power callbacks remain owned by 0x100 and unchanged.
+
+Focused synthetic syscall/continuation tests exercise actual contention: blocking
+to the best ready parent, executing its continuation, signaling/waking/preempting
+back to the waiter and executing its continuation. Tests also cover FIFO order,
+nonpreempting wakes, no lost token on refusal, counts/overflow, isolation,
+callback-owner guards, unsupported contracts, idle refusal and unknown IDs.
+All fourteen probes pass. Native semaphore contention/wakeup has not been observed;
+the unit checks do not claim it has. Next: inspect/translate the sound-worker entry.
+No callback delivery, WakeupThread, rendering/title screen, gameplay, saves,
+interpreter or JIT fallback is claimed.

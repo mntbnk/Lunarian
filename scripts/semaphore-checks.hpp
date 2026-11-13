@@ -1,0 +1,53 @@
+#pragma once
+#include "semaphore-services.hpp"
+#include "manager-checks.hpp"
+namespace ff4 {
+inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
+    const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
+    const std::vector<ThreadServices::Handoff> &history) {
+    auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
+    const auto &cpu=rt.cpu();
+    check(rt.stop_reason()=="No recompiled function registered at 0x08932DCC" && cpu.pc==0x08932dcc &&
+          cpu.gpr[29]==0x09fc3ec0 && cpu.gpr[31]==cpu.gpr[29] && cpu.gpr[26]==0x09fc3f00 &&
+          psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
+    check(threads.completed_handoffs==3 && threads.completed_wait_switches==1 && !threads.pending_handoff &&
+          history.size()==3 && history[0].from==0x100 && history[0].to==0x102 &&
+          history[0].wait==ThreadServices::WaitKind::none && history[1].from==0x102 && history[1].to==0x100 &&
+          history[1].wait==ThreadServices::WaitKind::sleep && history[2].from==0x100 && history[2].to==0x106 &&
+          history[2].wait==ThreadServices::WaitKind::none);
+    check(threads.threads.size()==7 && threads.next_id==0x107 && threads.memory.blocks.size()==10 &&
+          threads.stack_top==0x09fbc000 && threads.ready_queue==std::deque<std::uint32_t>{0x101,0x103,0x104,0x105,0x100});
+    for (const auto &[id,t]:threads.threads) {
+        check(t.running==(id==0x106) && t.sleeping==(id==0x102) &&
+              t.ready==(id!=0x102 && id!=0x106) && !t.waiting_semaphore);
+        const auto block=threads.memory.blocks.find(t.stack_base);
+        check(block!=threads.memory.blocks.end() && block->second.size==t.stack_size &&
+              block->second.owner=="thread/"+t.name &&
+              rt.memory().load32(t.context.gpr[26]+0xc0)==id &&
+              t.context.gpr[29]>=t.stack_base && t.context.gpr[29]<t.stack_base+t.stack_size);
+    }
+    check(threads.threads.at(0x102).context.pc==0x089327c8 &&
+          rt.has_function(threads.threads.at(0x102).context.pc) && threads.threads.at(0x106).priority==0x12);
+    // These ID commits require actual user_main resumption after the device sleeps.
+    for (unsigned index=1;index<=4;++index)
+        check(rt.memory().load32(0x08aca290+32*index)==0x101+index);
+    check(rt.memory().load32(0x08aca4b0)==0x101 && rt.memory().load32(0x08aca330)==0xffffffff);
+    check(semaphores.objects.size()==1 && semaphores.objects.contains(0x4000) && semaphores.creates==1 &&
+          semaphores.acquires==1 && semaphores.signals==1 && semaphores.blocks==0 && semaphores.wakes==0);
+    const auto &semaphore=semaphores.objects.at(0x4000);
+    check(semaphore.count==1 && semaphore.waiters.empty());
+    const auto heap=inspect_manager(rt,manager,size);
+    auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
+        return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
+            return b.used && pointer==b.header+16 && length<=b.size;
+        });
+    };
+    auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
+    check(heap.blocks.size()==19 && heap.used==1200 && allocated(device,8) && allocated(slots,64));
+    const auto sync=mem.load32(device+4); check(allocated(sync,56));
+    check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
+          mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));
+    for (unsigned i=0;i<8;++i) check(mem.load32(slots+8*i)==0xffffffff && mem.load32(slots+8*i+4)==0);
+    std::cout << "Native semaphore acquire/release, device sleep, parent ID commits and sound-context selection checks passed\n";
+}
+}

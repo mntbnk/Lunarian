@@ -12,6 +12,8 @@
 #include "callback-services.hpp"
 #include "memstick-services.hpp"
 #include "system-callback-services.hpp"
+#include "semaphore-services.hpp"
+#include "semaphore-checks.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -29,7 +31,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool handoff=argc==3 && std::string(argv[2])=="--handoff";
+    const bool semaphores=argc==3 && std::string(argv[2])=="--semaphores";
+    const bool handoff=semaphores || (argc==3 && std::string(argv[2])=="--handoff");
     const bool workers=handoff || (argc==3 && std::string(argv[2])=="--workers");
     const bool system=workers || (argc==3 && std::string(argv[2])=="--system-callbacks");
     const bool memstick=system || (argc==3 && std::string(argv[2])=="--memstick");
@@ -45,6 +48,7 @@ int main(int argc, char **argv) {
         ff4::ThreadServices threads;
         threads.allow_user_workers=workers;
         threads.allow_priority_handoff=handoff;
+        threads.allow_wait_switches=semaphores;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
@@ -60,6 +64,8 @@ int main(int argc, char **argv) {
         };
         ff4::CallbackServices callback_state;
         callback_state.current_thread=mutexes.current_thread;
+        threads.has_pending_callbacks=[&callback_state](std::uint32_t id){return callback_state.pending_for(id);};
+        ff4::SemaphoreServices semaphore_state{threads,callback_state};
         // A virtual inserted/FAT-ready device profile; no filesystem is mounted.
         ff4::MemoryStickServices memory_stick{callback_state,true,true};
         // Static virtual power profile, independent of this PC's battery state.
@@ -91,6 +97,7 @@ int main(int argc, char **argv) {
             if (callbacks) callback_state.bind(runtime);
             if (memstick) memory_stick.bind(runtime);
             if (system) system_callbacks.bind(runtime);
+            if (semaphores) {semaphore_state.bind(runtime); threads.bind_sleep(runtime);}
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -126,17 +133,32 @@ int main(int argc, char **argv) {
             runtime.run(cpu.pc,10000);
             std::map<std::uint32_t,psprecomp::AllegrexContext> paused_contexts;
             std::map<std::uint32_t,std::vector<std::uint8_t>> paused_stacks;
+            std::vector<ff4::ThreadServices::Handoff> switch_history;
             if (handoff) {
                 unsigned switches=0;
-                while (threads.pending_handoff && runtime.stop_reason()=="Priority handoff pending") {
+                while (threads.pending_handoff && (runtime.stop_reason()=="Priority handoff pending" ||
+                                                   runtime.stop_reason()=="Thread wait switch pending")) {
                     if (++switches>8) return 11;
                     const auto from=threads.pending_handoff->from;
+                    const auto to=threads.pending_handoff->to;
+                    const auto event=*threads.pending_handoff;
+                    if (paused_contexts.contains(to)) {
+                        const auto &target=threads.threads.at(to);
+                        const auto &expected=paused_stacks.at(to);
+                        std::vector<std::uint8_t> actual(expected.size());
+                        runtime.memory().copy_out(target.stack_base,actual);
+                        if (actual!=expected || !ff4::ThreadServices::same_context(target.context,paused_contexts.at(to))) return 11;
+                        std::cout << "Verified paused uid=" << std::hex << to << " before resumption\n";
+                        paused_contexts.erase(to); paused_stacks.erase(to);
+                    }
                     const auto &parent=threads.threads.at(from);
                     paused_contexts[from]=cpu;
                     auto &bytes=paused_stacks[from]; bytes.resize(parent.stack_size);
                     runtime.memory().copy_out(parent.stack_base,bytes);
                     if (!threads.complete_handoff(runtime)) return 11;
-                    std::cout << "Priority switch to uid=" << std::hex << psprecomp::runtime_thread_uid()
+                    switch_history.push_back(event);
+                    std::cout << (event.wait==ff4::ThreadServices::WaitKind::none?"Priority":"Wait")
+                              << " switch to uid=" << std::hex << psprecomp::runtime_thread_uid()
                               << " pc=" << cpu.pc << " sp=" << cpu.gpr[29] << '\n';
                     runtime.run(cpu.pc,10000);
                 }
@@ -167,6 +189,53 @@ int main(int argc, char **argv) {
                                       << " unlocks=" << mutexes.unlocks << '\n';
                             if (memstick) {
                                 if (handoff) {
+                                    if (semaphores) {
+                                        std::cout << "Semaphores=" << semaphore_state.objects.size() << " acquires=" << semaphore_state.acquires
+                                                  << " signals=" << semaphore_state.signals << " blocks=" << semaphore_state.blocks
+                                                  << " wait_switches=" << threads.completed_wait_switches << '\n';
+                                        for (const auto &[id,thread]:threads.threads)
+                                            std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
+                                                      << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history);
+                                        if (mutexes.creates!=3 || mutexes.locks!=19 || mutexes.unlocks!=19 ||
+                                            constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
+                                            stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||
+                                            interrupts.resumes!=1 || manager!=0x08b0a010 || size!=0x013ffc00 ||
+                                            callback_state.objects.size()!=3 || callback_state.owned.size()!=1 ||
+                                            !callback_state.owned.contains(0x100) ||
+                                            callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000,0x3001,0x3002} ||
+                                            memory_stick.registrations!=std::vector<std::uint32_t>{0x3000} ||
+                                            system_callbacks.exit_id!=0x3001 || system_callbacks.power_slots[0]!=0x3002 ||
+                                            paused_contexts.size()!=2 || !paused_contexts.contains(0x100) ||
+                                            !paused_contexts.contains(0x102)) return 11;
+                                        auto pending_intact=[&] {
+                                            for (unsigned i=0;i<3;++i) {
+                                                const auto &cb=callback_state.objects.at(0x3000+i);
+                                                if (cb.owner!=0x100 || cb.notify_count!=(i==1?0u:1u) ||
+                                                    cb.notify_argument!=(i==0?1u:(i==1?0u:0x10e4u)) ||
+                                                    runtime.has_function(cb.entry)) return false;
+                                            }
+                                            return runtime.memory().load32(0x08ac9730)==0;
+                                        };
+                                        if (!pending_intact()) return 11;
+                                        ff4::check_startup_objects(runtime,manager,size,19,1200);
+                                        const auto root=runtime.memory().load32(0x08ac9720);
+                                        if (!runtime.memory().contains(root,128)) return 11;
+                                        ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
+                                        check_recompiled_mutex(runtime,0x106);
+                                        ff4::check_recompiled_manager(runtime,manager,size);
+                                        check_recompiled_allocator(runtime,manager,size);
+                                        if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes || !pending_intact()) return 11;
+                                        for (const auto &[id,expected_context]:paused_contexts) {
+                                            const auto &expected=paused_stacks.at(id);
+                                            std::vector<std::uint8_t> actual(expected.size());
+                                            runtime.memory().copy_out(threads.threads.at(id).stack_base,actual);
+                                            if (actual!=expected || !ff4::ThreadServices::same_context(expected_context,
+                                                                                                  threads.threads.at(id).context)) return 11;
+                                        }
+                                        std::cout << "Paused stacks/contexts and pending callbacks preserved after semaphore/sleep progress\n";
+                                        return 10;
+                                    }
                                     std::cout << "Handoffs completed=" << threads.completed_handoffs << " uid="
                                               << std::hex << psprecomp::runtime_thread_uid() << '\n';
                                     const auto &parent=threads.threads.at(0x100).context;

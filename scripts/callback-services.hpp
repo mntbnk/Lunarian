@@ -16,6 +16,10 @@ struct CallbackServices {
     std::map<std::uint32_t,std::vector<std::uint32_t>> owned;
     std::function<std::uint32_t()> current_thread;
     std::uint32_t next_id=0x3000;
+    bool pending_for(std::uint32_t owner) const {
+        for (const auto &[id,cb]:objects) if (cb.owner==owner && cb.notify_count) return true;
+        return false;
+    }
     bool queue_notification(psprecomp::Runtime &rt,std::uint32_t id,std::uint32_t argument) {
         auto found=objects.find(id);
         if (found==objects.end()) { rt.stop("Cannot notify unknown callback"); return false; }

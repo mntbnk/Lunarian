@@ -449,3 +449,39 @@ Next: real semaphore creation/count operations, blocking/wakeup scheduling and
 parent resumption. StartThread-specific handoff is not a general scheduler;
 callbacks, timing/IRQs, rendering/title screen, gameplay, storage/saves and
 interpreter/JIT fallback remain absent. Nothing published.
+
+## 2026-11-13 — semaphore counts, real device sleep and parent continuation
+
+Implemented the observed FIFO binary semaphore contract and service-driven
+blocking/wakeup scheduling. Added current-thread ID lookup and SleepThreadCB
+for the no-pending-callback/zero-credit path. Callback delivery, WakeupThread,
+timeouts/idle and wider semaphore contracts remain explicit unsupported cases.
+Deferred switches still happen only after native frames unwind. Ready selection
+uses priority, not simply the head of the registration queue.
+
+Translated seven more device-process/sync/sleep helpers (107 routines). Native
+execution creates semaphore 0x4000, acquires/releases it once, sees all eight
+device slots idle and actually sleeps. Its semaphore never blocks on this path;
+SleepThreadCB is the blocking event. The parent then resumes at its saved
+continuation and commits thread IDs 0x102–0x105 while creating more workers.
+
+Current stop: untranslated MyThread-Sound-Main entry 0x08932DCC, UID 0x106,
+SP/RA 0x09FC3EC0. Its body has not run. Three transitions occurred:
+0x100 -> 0x102 (start), 0x102 -> 0x100 (sleep), 0x100 -> 0x106 (start).
+Device UID 0x102 sleeps with saved PC 0x089327C8. Seven thread objects exist.
+Semaphore count is 1, with one acquire/signal and zero native semaphore waiters.
+
+New synthetic syscall/continuation tests verify semaphore contention and FIFO
+wakeup, actual parent and waiter continuation execution, wake preemption,
+nonpreempting wakes, rollback/no lost tokens, counts/errors/isolation, owner-specific
+callback guards, unsupported contracts and idle refusal. All fourteen probes and
+prior checks pass. The native game has not yet exercised semaphore contention.
+Heap stays at 19 blocks/1200 used bytes; existing object graphs and pending
+MS/power notifications remain intact. Paused stacks/contexts are checked before
+resumption and after further activity. Exploratory placeholder failure exposed
+the new sound entry before its exact checkpoint was accepted.
+Evidence: local/reports/boot-probe-semaphores.log.
+
+Next: inspect/translate sound-thread startup and its real audio/service needs.
+No sound, callbacks, general timing/idle, renderer/title screen, gameplay,
+storage/saves, interpreter/JIT or publishing claimed.

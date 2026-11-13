@@ -1,9 +1,10 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-13: **feasibility investigation; no runnable game port or title screen**.
-The native tooling builds. A narrow FFIV probe executes startup initializers,
-memory-manager setup and a mutex-protected memory check, then stops at the next
-untranslated routine. There is no complete FFIV executable or renderer.
+The native tooling builds. A narrow FFIV probe executes startup, memory management
+and a device worker, including priority switches, a blocking sleep and parent
+resumption. It stops at the untranslated sound-worker entry. There is no complete
+FFIV executable or renderer.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
@@ -121,3 +122,10 @@ after native frames unwind and executes the recompiled device worker. It stops
 at missing `sceKernelCreateSema`. The paused parent's full stack/context and
 pending notifications are verified intact. Corpus: 100 routines. General waits,
 wakeups, callback delivery and returning execution to the parent remain unfinished.
+
+A fourteenth mode (`--semaphores`) implements the observed FIFO binary semaphore
+and bounded wait/wakeup scheduling. The device worker acquires/releases it, then
+sleeps through SleepThreadCB; the parent resumes and starts more workers. Execution
+stops before the sound thread's untranslated body at `0x08932DCC` (107 routines).
+Contention/wakeup are tested separately; the native semaphore is uncontended.
+Callback delivery, WakeupThread, timeouts, idle/timing and general waits are absent.
