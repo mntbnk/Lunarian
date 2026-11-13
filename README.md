@@ -192,3 +192,10 @@ Main execution. See [callback review](docs/callback-review.md) for limits.
 actual Main prologue executes. It stops at unsupported
 `sceKernelChangeCurrentThreadAttr`; no timer has expired and there is no rendered
 output. See [callback wait review](docs/callback-wait-review.md) for exact scope.
+
+`scripts/Build-MainAttributeProbe.ps1` adds a 151-routine probe. Main's request
+to retain its existing VFPU flag succeeds, its FPU-control setup runs, and the
+real readiness check returns false. Main blocks for vblank; the scheduler selects
+Disc and stops at its untranslated entry. See
+[thread attribute review](docs/thread-attribute-review.md). No readiness flag is
+forced, timer expired or game output produced.

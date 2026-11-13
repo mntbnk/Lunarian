@@ -1034,3 +1034,47 @@ No audio, rendered output, title screen, gameplay, saves, interpreter/JIT or
 publishing. Next: review and implement the requested thread-attribute transition
 with real state validation, then inspect the next native frontier. Detailed
 scope and reference: callback-wait-review.md.
+
+## 2026-11-14 — real Main readiness wait selects Disc
+
+Reviewed sceKernelChangeCurrentThreadAttr and its illegal-mask result in primary
+PPSSPP code, plus the game's actual import record. Added a bounded service for
+unchanged current-thread attributes with strict masks, owner/identity/start-state
+validation and a recorded before/after request. Main's actual request is
+(clear=0, set=0x4000) on an already 0x4000 thread. It succeeds without resetting
+its CPU/vector state. Actual VFPU permission toggles remain explicit stops;
+permission traps and lazy ownership are still unimplemented. No source copied.
+
+Inspected/translated the complete 0x1C-byte readiness helper at 0x088FACD4.
+A new separate 151-routine probe first verifies the previous exact missing-
+attribute checkpoint, then binds the new service and re-enters its actual import
+wrapper. Main executes cfc1/ins/ctc1 and changes FCR31 from 0xE00 to zero. The
+real helper returns false from the zero-valued game global at 0x08AC96C8; Main
+takes its real vblank-wait branch. No flag, readiness result or startup success
+is invented. Its saved continuation is PC/RA 0x0893294C, SP 0x09FABEA0, v0=0.
+
+The seventh switch (fifth blocking switch) selects Disc UID 0x103. The final
+explicit stop is No recompiled function registered at 0x08932BF4. Disc's initial
+context is unchanged and none of its instructions has run. Main, user_main and
+DevModule wait for vblank 16684, with timer orders 4, 3 and 2; SoundMain's delay
+remains at 210/order 1. Virtual time is zero with no expiry or vblank event.
+All four paused full stacks/contexts, exact Main CPU/FCR31 effects, ready queue,
+callback effects and 101-block/57872-byte startup heap remain checked.
+
+The initial discovery run reached Main's pending wait and failed the unreviewed
+frontier guard as intended. After review, the targeted probe passed through the
+seventh switch and untranslated Disc stop. Evidence:
+local/reports/main-attribute-discovery.log and local/reports/main-attribute-check.log.
+Service tests cover every VFPU mask combination, unrelated existing bits,
+illegal masks/order, unchanged vector controls/NaN payloads, unknown/inconsistent
+owners, pending handoffs, identity mismatch and diagnostic trace exhaustion.
+
+No later game-side VFPU instructions, graphics, audio, title screen, gameplay,
+saves, interpreter/JIT or publishing. Next: translate/review Disc's actual entry
+and its first called routine (0x08902200), then follow the real initialization
+requirements. The writer of Main's readiness state still needs investigation.
+Details and primary references: thread-attribute-review.md.
+Final Build-MainAttributeProbe.ps1 run passes: all 21 original modes/service
+tests, generated-code VFPU fixture, callback body and wait probes/tests, new
+attribute tests and the complete new execution checkpoint. Final evidence:
+local/reports/main-attribute-probe.log. Review and whitespace checks passed.

@@ -15,6 +15,8 @@
 #include "callback-body-checks.hpp"
 #include "callback-vblank-continuation.hpp"
 #include "callback-wait-checks.hpp"
+#include "thread-attribute-services.hpp"
+#include "main-attribute-checks.hpp"
 #include "memstick-services.hpp"
 #include "system-callback-services.hpp"
 #include "semaphore-services.hpp"
@@ -37,7 +39,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool callback_wait=argc==3 && std::string(argv[2])=="--callback-wait";
+    const bool main_attributes=argc==3 && std::string(argv[2])=="--main-attributes";
+    const bool callback_wait=main_attributes || (argc==3 && std::string(argv[2])=="--callback-wait");
     const bool callback_bodies=callback_wait || (argc==3 && std::string(argv[2])=="--callback-bodies");
     const bool exit_status=callback_bodies || (argc==3 && std::string(argv[2])=="--exit-status");
     const bool vfpu_threads=exit_status || (argc==3 && std::string(argv[2])=="--vfpu-threads");
@@ -279,6 +282,15 @@ int main(int argc, char **argv) {
                                                           << " uid=" << psprecomp::runtime_thread_uid() << '\n';
                                                 ff4::check_callback_wait_frontier(runtime,threads,callback_state,switch_history,
                                                     paused_contexts,paused_stacks,main_initial,manager,size);
+                                                if (main_attributes) {
+                                                    ff4::ThreadAttributeServices attributes{threads}; attributes.bind(runtime);
+                                                    runtime.run(cpu.pc,10000);
+                                                    std::cout << "MAIN ATTRIBUTE STOP: " << runtime.stop_reason() << " pc=" << std::hex << cpu.pc
+                                                              << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29]
+                                                              << " uid=" << psprecomp::runtime_thread_uid() << '\n';
+                                                    ff4::advance_main_attribute_checkpoint(runtime,threads,attributes,callback_state,switch_history,
+                                                        paused_contexts,paused_stacks,main_initial,manager,size);
+                                                }
                                             }
                                             return 10;
                                         }

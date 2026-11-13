@@ -1133,3 +1133,22 @@ This narrow zero-elapsed diagnostic continuation does not implement general
 callback scheduling, elapsed/near-boundary timing or display hardware. See
 [callback wait review](callback-wait-review.md). No game-side VFPU execution,
 rendered output, title screen, audio, interpreter/JIT or publishing is claimed.
+
+### Observed current-thread VFPU attribute request
+
+The separate --main-attributes mode validates sceKernelChangeCurrentThreadAttr
+(0xEA748E31), rejecting illegal mask bits with 0x80020191. A known consistent
+running owner may retain existing attributes without resetting CPU/vector state;
+the accepted masks and before/after values are recorded. Actual permission-bit
+toggles remain explicit unsupported stops, as do inconsistent owner/identity or
+trace exhaustion. This supports Main's actual request (0, 0x4000) on its already
+VFPU-enabled thread; it does not establish runtime VFPU permission enforcement.
+
+Actual Main FPU-control setup now runs, then the recompiled readiness helper
+returns zero from the real zero-valued game global. Main blocks on vblank rather
+than advancing initialization. A seventh switch selects Disc UID 0x103, stopping
+at its untranslated entry 0x08932BF4. All four paused stacks/contexts and exact
+Main register/FCR31 effects remain checked. The corpus has 151 game routines;
+no native timer expiry, vector instruction execution, audio or rendered output
+has occurred. See [thread attribute review](thread-attribute-review.md) for
+primary references, accepted cases, tests and limits.
