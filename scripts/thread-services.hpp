@@ -16,6 +16,7 @@ struct DormantThread {
     std::optional<std::uint32_t> waiting_semaphore;
     bool sleeping=false;
     std::uint32_t wakeup_count=0;
+    std::optional<std::uint64_t> delay_until;
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
 // Bootstrap activation, worker readiness and optional deferred StartThread
@@ -36,16 +37,18 @@ struct ThreadServices {
     std::uint64_t argument_bytes=0;
     std::function<bool()> can_handoff;
     std::function<bool(std::uint32_t)> has_pending_callbacks;
-    enum class WaitKind { none,semaphore,sleep };
-    struct Handoff { std::uint32_t from,to; WaitKind wait=WaitKind::none; std::uint32_t resource=0; };
+    enum class WaitKind { none,semaphore,sleep,delay };
+    struct Handoff { std::uint32_t from,to; WaitKind wait=WaitKind::none; std::uint32_t resource=0; std::uint64_t deadline=0; };
     std::optional<Handoff> pending_handoff;
     unsigned completed_handoffs=0;
     unsigned completed_wait_switches=0;
     unsigned wake_calls=0,resumed_sleepers=0,credited_wakes=0,consumed_wakes=0;
+    std::uint64_t virtual_us=0;
+    unsigned delays=0,expired_delays=0;
     std::optional<std::uint32_t> current_id() const {
         std::optional<std::uint32_t> result;
         for (const auto &[id,t]:threads) if (t.running) {
-            if (result || t.ready || t.sleeping || t.waiting_semaphore) return {};
+            if (result || t.ready || t.sleeping || t.waiting_semaphore || t.delay_until) return {};
             result=id;
         }
         return result;
@@ -54,7 +57,7 @@ struct ThreadServices {
         std::optional<std::uint32_t> result;
         for (const auto id:ready_queue) {
             const auto t=threads.find(id);
-            if (t==threads.end() || !t->second.ready || t->second.running || t->second.sleeping || t->second.waiting_semaphore)
+            if (t==threads.end() || !t->second.ready || t->second.running || t->second.sleeping || t->second.waiting_semaphore || t->second.delay_until)
                 return {};
             if (!result || t->second.priority<threads.at(*result).priority) result=id;
         }
@@ -67,7 +70,7 @@ struct ThreadServices {
     bool request_wait(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,WaitKind kind,std::uint32_t resource=0) {
         const auto from=current_id(),to=best_ready();
         if (!allow_wait_switches || !from || !to || kind==WaitKind::none || !valid_switch_call(rt,ctx) ||
-            threads.at(*from).sleeping || threads.at(*from).waiting_semaphore) {
+            threads.at(*from).sleeping || threads.at(*from).waiting_semaphore || threads.at(*from).delay_until) {
             rt.stop("Unsupported wait scheduling state/idle/interrupts"); return false;
         }
         ctx.set_gpr(2,0); ctx.pc=ctx.gpr[31];
@@ -79,7 +82,7 @@ struct ThreadServices {
                                std::uint32_t id,std::uint32_t semaphore) {
         const auto from=current_id(); const auto found=threads.find(id);
         if (!allow_wait_switches || !from || pending_handoff || found==threads.end() ||
-            found->second.running || found->second.ready || found->second.sleeping ||
+            found->second.running || found->second.ready || found->second.sleeping || found->second.delay_until ||
             found->second.waiting_semaphore!=semaphore ||
             std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end()) {
             rt.stop("Unsupported semaphore wake scheduling state"); return false;
@@ -131,14 +134,14 @@ struct ThreadServices {
                 auto &target=found->second;
                 if (!target.sleeping) {
                     // Only the observed live ready-thread contract is enabled.
-                    if (!target.ready || target.running || target.waiting_semaphore ||
+                    if (!target.ready || target.running || target.waiting_semaphore || target.delay_until ||
                         std::count(ready_queue.begin(),ready_queue.end(),id)!=1) {
                         rt.stop("Unsupported wake credit target state"); return;
                     }
                     if (target.wakeup_count==0x7fffffff) { rt.stop("Diagnostic wake credit capacity exhausted"); return; }
                     ++target.wakeup_count; ++credited_wakes; ++wake_calls; ctx.set_gpr(2,0); return;
                 }
-                if (!allow_wait_switches || target.running || target.ready || target.waiting_semaphore ||
+                if (!allow_wait_switches || target.running || target.ready || target.waiting_semaphore || target.delay_until ||
                     target.wakeup_count || std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end() ||
                     !has_pending_callbacks || has_pending_callbacks(id)) {
                     rt.stop("Unsupported sleeping wake target/callback state"); return;
@@ -169,17 +172,68 @@ struct ThreadServices {
             if (std::bit_cast<std::uint32_t>(a.vfpu[i])!=std::bit_cast<std::uint32_t>(b.vfpu[i])) return false;
         return true;
     }
+    // Diagnostic virtual-time model: one outstanding delay, no automatic CPU
+    // cycle accounting or idle engine. Never advance time across an unknown stop.
+    void bind_delay(psprecomp::Runtime &runtime) {
+        runtime.register_hle("ThreadManForUser",0x68da9e36,
+            [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
+                const auto id=current_id(),best=best_ready(); const auto usec=ctx.gpr[4];
+                if (!id || !best || !has_pending_callbacks || has_pending_callbacks(*id) || usec<2) {
+                    rt.stop("Unsupported timed wait callback/short-delay/idle state"); return;
+                }
+                for (const auto &[uid,t]:threads) if (t.delay_until) {
+                    rt.stop("Multiple outstanding timed waits unimplemented"); return;
+                }
+                const std::uint64_t duration=usec<200?210ull:static_cast<std::uint64_t>(usec)+10;
+                if (virtual_us>UINT64_MAX-duration) { rt.stop("Virtual delay deadline overflow"); return; }
+                if (!request_wait(rt,ctx,WaitKind::delay)) return;
+                pending_handoff->deadline=virtual_us+duration; ++delays;
+            });
+    }
+    // Only after Runtime::run has returned from an explicit diagnostic boundary.
+    bool advance_time_at_boundary(psprecomp::Runtime &rt,std::uint64_t elapsed) {
+        const auto from=current_id();
+        if (!rt.stopped() || rt.stop_reason()!="Virtual clock boundary" || pending_handoff || !from ||
+            !can_handoff || !can_handoff() || virtual_us>UINT64_MAX-elapsed) return false;
+        std::optional<std::uint32_t> due; unsigned outstanding=0;
+        for (const auto &[id,t]:threads) if (t.delay_until) {
+            if (++outstanding>1 || t.ready || t.running || t.sleeping || t.waiting_semaphore ||
+                std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end()) return false;
+            if (*t.delay_until<=virtual_us+elapsed) due=id;
+        }
+        auto selected=due;
+        if (due) {
+            if (!has_pending_callbacks || has_pending_callbacks(*due)) return false;
+            if (!ready_queue.empty()) {
+                const auto best=best_ready(); if (!best) return false;
+                if (threads.at(*best).priority<=threads.at(*due).priority) selected=best;
+            }
+        }
+        const bool preempt=selected && threads.at(*selected).priority<threads.at(*from).priority;
+        if (preempt && (!allow_priority_handoff || !rt.cpu().pc || (rt.cpu().pc&3) || !rt.memory().contains(rt.cpu().pc,4))) return false;
+        virtual_us+=elapsed;
+        if (due) {
+            auto &t=threads.at(*due); t.delay_until.reset(); t.ready=true;
+            ready_queue.push_back(*due); ready_id=ready_queue.front(); ++expired_delays;
+        }
+        if (preempt) {
+            threads.at(*from).context=rt.cpu(); pending_handoff=Handoff{*from,*selected};
+            rt.stop("Priority handoff pending");
+        }
+        return true;
+    }
     // Only call AFTER Runtime::run returns and all native guest frames unwind.
     // Handles validated priority and blocking transitions, not general yields.
     bool complete_handoff(psprecomp::Runtime &rt) {
         if (!pending_handoff || !rt.stopped() ||
             rt.stop_reason()!=(pending_handoff->wait==WaitKind::none?"Priority handoff pending":"Thread wait switch pending") ||
             !can_handoff || !can_handoff()) return false;
-        const auto [from,to,wait,resource]=*pending_handoff;
+        const auto [from,to,wait,resource,deadline]=*pending_handoff;
         const auto parent=threads.find(from),child=threads.find(to);
         if (parent==threads.end() || child==threads.end() || !parent->second.running || parent->second.ready ||
-            parent->second.sleeping || parent->second.waiting_semaphore ||
-            child->second.running || !child->second.ready || child->second.sleeping || child->second.waiting_semaphore ||
+            parent->second.sleeping || parent->second.waiting_semaphore || parent->second.delay_until ||
+            child->second.running || !child->second.ready || child->second.sleeping || child->second.waiting_semaphore || child->second.delay_until ||
+            (wait==WaitKind::delay && deadline<=virtual_us) ||
             (wait==WaitKind::none && child->second.priority>=parent->second.priority) ||
             !same_context(rt.cpu(),parent->second.context) ||
             std::count(ready_queue.begin(),ready_queue.end(),to)!=1 ||
@@ -193,6 +247,7 @@ struct ThreadServices {
         parent->second.running=false; parent->second.ready=wait==WaitKind::none;
         if (wait==WaitKind::semaphore) parent->second.waiting_semaphore=resource;
         if (wait==WaitKind::sleep) parent->second.sleeping=true;
+        if (wait==WaitKind::delay) parent->second.delay_until=deadline;
         child->second.ready=false; child->second.running=true;
         if (ready_queue.empty()) ready_id.reset(); else ready_id=ready_queue.front();
         rt.cpu()=child->second.context;
@@ -231,7 +286,7 @@ struct ThreadServices {
                 auto found=threads.find(id);
                 if (found==threads.end()) { rt.stop("Unsupported start of unknown thread"); return; }
                 auto &t=found->second;
-                if (t.ready || t.running || t.sleeping || t.waiting_semaphore) { ctx.set_gpr(2,0x800201a4); return; }
+                if (t.ready || t.running || t.sleeping || t.waiting_semaphore || t.delay_until) { ctx.set_gpr(2,0x800201a4); return; }
                 if (!allow_user_workers && (ctx.gpr[5] || ctx.gpr[6] || ready_id || t.priority<0x20)) {
                     rt.stop("Unsupported bootstrap thread start/preemption"); return;
                 }

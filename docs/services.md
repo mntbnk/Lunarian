@@ -940,3 +940,45 @@ self/unknown errors, isolation, callback guards and rollback on refused states.
 They do not establish general wake/suspend/timing support. Next: a real timed-wait
 model before allowing DelayThreadCB to return. No audio, title screen, gameplay,
 saves, interpreter/JIT or publishing is implied.
+
+### Diagnostic virtual timed wait
+
+New --timed-waits mode binds DelayThreadCB with a bounded virtual deadline and
+separate delay state. The previous --wakeups mode retains its missing-delay
+checkpoint. The delay saves the eventual return continuation/result, blocks
+the caller and defers selection of the best ready thread until native frames
+unwind. Delayed threads cannot be started or selected as ready; the existing
+sleep, semaphore and WakeupThread contracts do not silently release a delay.
+
+The timing profile follows reviewed [PPSSPP delay normalization](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp):
+requests below 200 us use 210 virtual us, others add 10 us. This is an explicit
+diagnostic profile, not a hardware-accurate PSP clock. Zero/one-us behavior,
+pending callbacks, idle-only waits, a second outstanding delay and overflowing
+deadlines are unsupported and stop before wait-state mutation. No source was
+copied or linked. There is no automatic instruction/cycle accounting, host-time
+sleep or native game-clock advancement in this increment.
+
+An explicit host diagnostic boundary can advance the virtual clock only after
+Runtime::run has returned with reason Virtual clock boundary. Unknown stops
+and pending switches refuse advancement. A deadline makes its waiter ready only
+when reached; required priority preemption uses the existing deferred switch.
+Expiry with unsupported callback/IRQ state refuses without clock/readiness changes.
+This boundary API is tested synthetically and is not called in the native probe.
+
+Actual native execution now blocks UID 0x106 with saved PC 0x0892D978,
+SP 0x09FC3EA0 and deadline 210 at virtual time 0. It switches to UID 0x102,
+verifies its paused context/stack before resumption and returns from the device's
+earlier idle/sleep pass. The device then stops at missing
+sceDisplayWaitVblankStartCB (sceDisplay NID 0x46F186C3), PC 0x08A2F6B8,
+RA 0x08932CFC, SP 0x09FD36B0. The API name/NID was checked by SHA-1.
+No vblank occurred and sound-main's timer has not expired. Its saved return
+value 0 is pending, not an executed return.
+
+There are four actual switches, two caused by waits. Device request count 3,
+pending slots 0/1/2, two wake credits and all heap/object/mutex state remain
+unchanged; the queued device work has not been processed after this wake.
+Paused contexts now belong to user_main and sound-main, rather than the resumed
+device. Both Bgm workers remain ready and unexecuted. Corpus remains 144 routines.
+Next: review vblank wait semantics and expand virtual timing deliberately; the
+single-delay diagnostic model is not a general PSP scheduler or display emulator.
+No audio output, rendered frame, title screen, interpreter/JIT or publishing.

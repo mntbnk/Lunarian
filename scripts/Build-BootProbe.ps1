@@ -244,3 +244,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Wakeup test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Wakeup tests failed' }
 & "$out/boot-probe.exe" $elf --wakeups
 if ($LASTEXITCODE -ne 10) { throw 'Wakeup execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-thread-delay.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-thread-delay.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Delay test compilation failed' }
+& "$out/test-thread-delay.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Delay tests failed' }
+& "$out/boot-probe.exe" $elf --timed-waits
+if ($LASTEXITCODE -ne 10) { throw 'Timed wait execution probe failed' }

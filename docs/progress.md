@@ -807,3 +807,42 @@ local/reports/boot-probe-wakeups-discovery.log and local/reports/boot-probe-wake
 Next: implement a real timed-wait model, not an immediate-success delay stub.
 Audio output, title screen, gameplay, saves, interpreter/JIT and publishing remain absent.
 All seventeen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-14 — pending virtual delay and real device resumption
+
+Added --timed-waits mode and a bounded DelayThreadCB model, preserving the prior
+seventeen checkpoints. The caller receives a saved return continuation/result
+but remains delayed until its virtual deadline. Thread readiness/start/wait
+guards distinguish delayed state from sleep and semaphore waits. Only one
+outstanding delay is supported; callback, tiny-delay, overflow and idle-only
+contracts stop without fabricated success.
+
+The explicit profile uses the reviewed PPSSPP normalization: below 200 us maps
+to 210 virtual us, otherwise request+10. It is not hardware timing. A diagnostic
+boundary API can expire the deadline and defer priority preemption, but only
+after native frames unwind at a known clock boundary. Unknown stops cannot
+advance time. There is no automatic CPU/cycle accounting, host sleep or idle
+engine, and the native probe does not call the clock-advance API.
+
+Native sound-main UID 0x106 now blocks at deadline 210, virtual time 0, saved
+PC 0x0892D978/SP 0x09FC3EA0. The scheduler verifies and resumes the device's
+saved sleep continuation. The device returns from that old idle pass and stops
+at missing sceDisplayWaitVblankStartCB, NID 0x46F186C3, PC 0x08A2F6B8,
+RA 0x08932CFC, SP 0x09FD36B0, current UID 0x102. The API name/NID was
+checked by SHA-1. There are four real switches/two wait switches. No native
+timer expiry, vblank event or new queued device work is claimed.
+
+The new tests exercise native-frame unwind, blocking, no early expiry, deadline
+expiry, actual synthetic continuation, overflow/IRQ/callback/idle refusals and
+refusal to advance across unknown stops. Current main delay remains pending
+with return value 0 saved for its eventual continuation. Heap stays at 101
+blocks/57872 used bytes; mutexes, accepted device requests, credits, old graphs,
+child arguments and callbacks remain checked. Paused contexts/stacks now belong
+to user_main and sound-main; Bgm workers remain ready/unexecuted. Corpus stays 144.
+
+The exploratory run failed its unreviewed frontier guard at the vblank import.
+Evidence: local/reports/boot-probe-timed-waits-discovery.log and
+local/reports/boot-probe-timed-waits.log. Next: inspect vblank waiting and extend
+timing beyond this single-delay diagnostic model. Audio, rendered output, title
+screen, gameplay, saves, interpreter/JIT and publishing remain absent.
+All eighteen probe modes and existing service tests pass at this checkpoint.

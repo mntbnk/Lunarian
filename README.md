@@ -154,3 +154,10 @@ credits for live ready threads. The game accepts all three device requests,
 releases its semaphore and advances sound state to 2. The device is ready with
 two credits but has not resumed. Execution stops at missing
 `sceKernelDelayThreadCB(100)`; timing, audio and the title screen remain unimplemented.
+
+An eighteenth mode (`--timed-waits`) records a virtual delay deadline, blocks
+sound-main and resumes the device at its saved continuation. The device stops
+at missing `sceDisplayWaitVblankStartCB`. Deadline expiry is tested separately;
+the game-run virtual clock remains zero. This diagnostic clock has no automatic
+CPU-time or idle advancement and supports one outstanding delay. Audio, rendering
+and the title screen remain unimplemented.
