@@ -198,3 +198,19 @@ Evidence: local/reports/boot-probe-objects.log. Reaching this call is not proof
 that constructors are fully correct on PSP; no oracle trace comparison yet.
 Next: formatted-text helper and its dependencies, then the game-entry setup
 calls. No rendering, title screen, gameplay, saves or publication yet.
+
+## 2026-11-13 — native formatting reaches the stdout service
+
+Translated ten reviewed text/format/print helpers, including the used integer/
+text body and character decoder. Corpus emits 64 routines. Synthetic calls to
+the actual recompiled wrapper pass empty/literal/%s output, return and buffer
+guard checks. The separate float body and unvisited helpers remain untranslated.
+
+Intermediate stops identified missing dependencies, rather than being replaced
+with host shortcuts. Current stop is sceKernelStdout, NID 0xA6BAB2E9, PC
+0x08A2F898, RA 0x089FF05C, SP 0x09FDF8E0. Updated exact-stop checks and all earlier
+service/memory/callback probes pass. Evidence: local/reports/boot-probe-format.log.
+Formatting tests run after the boot stop and the trace is not resumed afterward.
+
+Next: real standard-output descriptor/write behavior, then continue game-entry
+setup. No stdout success stub, renderer, title screen, gameplay, save or upload.

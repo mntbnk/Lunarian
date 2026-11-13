@@ -171,3 +171,26 @@ the 100-dispatch run stopped while still progressing through callback entries.
 The finite cap remains active; hitting it is a failure, not success. This is not
 a cycle-accurate scheduler. No extra PSP service, host shortcut, interpreter/JIT,
 display, gameplay or save support was introduced by this translation work.
+
+## Recompiled text formatting to standard output boundary
+
+Ten additional reviewed ranges bring the private corpus to 64 routines: the
+format and print wrappers, format selector, integer/text format body, character
+decoder, byte copy, length, append, emit helper and write adapter. Their control
+flow, returns/tail blocks and calls were inspected. No host printf/sprintf
+replacement was registered. The separate floating-point format body and various
+locale/conversion/64-bit helpers remain untranslated; a compiled body does not
+mean every format specifier or locale works.
+
+After the boot trace stops, isolated calls exercise the actual recompiled format
+wrapper with synthetic empty, literal and `%s` strings. They check output bytes,
+return lengths and an outlying buffer guard. Tests use reserved scratch memory
+and do not resume the boot trace afterward. They establish these narrow cases
+only, not general formatting conformance.
+
+The game-entry path now passes its initial formatting and append calls and stops
+at StdioForUser NID 0xA6BAB2E9 (sceKernelStdout), PC 0x08A2F898, RA 0x089FF05C,
+SP 0x09FDF8E0. The NID/name association matches the inspected Yakumo NID CSV and
+sp00nznet runtime registration. No stdout descriptor or write behavior is bound
+yet, so no game output is silently dropped or reported written. Existing heap,
+K0, initializer and 39/39 callback checks remain passing. No interpreter/JIT.

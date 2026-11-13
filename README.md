@@ -63,4 +63,5 @@ That mode now also reaches the startup callback table. A conservative recognizer
 translates straight-line initializers; those with control flow require review.
 Explicitly reviewed ranges now cover the remaining initializers and their used
 helpers. All 39 callback entries are observed, and execution stops at a formatting
-helper after startup initialization. No callback is bypassed.
+path after startup initialization. The translated text path now passes narrow
+output tests and reaches the missing stdout service. No callback is bypassed.

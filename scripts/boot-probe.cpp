@@ -1,6 +1,7 @@
 // Diagnostic harness: baseline, version services, or dormant-thread creation.
 #include "version-services.hpp"
 #include "thread-services.hpp"
+#include "format-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
 #include <iostream>
@@ -88,8 +89,8 @@ int main(int argc, char **argv) {
                 for (const auto &[base,block]:threads.memory.blocks)
                     std::cout << "MEM " << base << "-" << base+block.size << " " << block.owner << '\n';
                 std::cout << "Constructor entries observed=" << std::dec << constructors_entered.size() << "/39\n";
-                if (runtime.stop_reason()!="No recompiled function registered at 0x089FF284" ||
-                    cpu.pc!=0x089ff284 || cpu.gpr[31]!=0x088f0e04 || cpu.gpr[29]!=0x09fdfa00 ||
+                if (runtime.stop_reason()!="Missing HLE import StdioForUser::0xA6BAB2E9" ||
+                    cpu.pc!=0x08a2f898 || cpu.gpr[31]!=0x089ff05c || cpu.gpr[29]!=0x09fdf8e0 ||
                     constructors_entered.size()!=39 ||
                     partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
                     runtime.memory().load32(0x08af3f60)!=0x08b0a000 ||
@@ -100,6 +101,7 @@ int main(int argc, char **argv) {
                     runtime.memory().load32(0x08ab7168)!=0x483f8000 ||
                     runtime.memory().load32(0x08ab7604)!=0x08af2214) return 11;
                 std::cout << "Heap values, preserved thread metadata and next-stop checks passed\n";
+                check_recompiled_format(runtime);
                 return 10;
             }
             std::cout << "partition=" << cpu.gpr[4] << " allocation_name="

@@ -36,6 +36,16 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'initializer_0890F65C,0x0890F65C,0x4C'
     'initializer_08905CCC,0x08905CCC,0xD60'
     'initializer_089FA4C0,0x089FA4C0,0x54'
+    'format_wrapper,0x089FF284,0x7C'
+    'format_select,0x08A00AA0,0xF0'
+    'format_integer,0x08A02530,0x14E8'
+    'decode_character,0x08A05C38,0x604'
+    'byte_copy,0x089FFA28,0x40'
+    'string_length,0x089FFEEC,0x24'
+    'format_emit,0x08A023D4,0x15C'
+    'string_append,0x089FFE18,0x5C'
+    'print_wrapper,0x089FF224,0x60'
+    'write_adapter,0x089FEFC0,0xA4'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
