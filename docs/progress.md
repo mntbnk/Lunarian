@@ -117,3 +117,18 @@ register state checked. Both runs pass in Build-BootProbe.ps1. Evidence is in
 ignored local/reports/boot-probe-versions.log. No title screen or game thread has
 run, and no unknown service returns fake success. Next: thread lifecycle and
 translation of its requested entry routine. No external publication performed.
+
+## 2026-11-13 — dormant thread creation reaches StartThread
+
+Inspected the requested user_main entry instructions and PSP reference creation/
+start semantics. Added narrow user-thread creation with a persistent dormant
+record, unique ID and bounded dedicated stack reservation. Focused validation/
+allocation tests pass, together with both earlier probe modes. See services.md
+for the explicit missing semantics and temporary memory layout.
+
+FFIV accepts ID 0x100 and proceeds to sceKernelStartThread(0x100,0,null), where
+it stops at 0x08A2F798 (RA 0x089FEAA0). The dormant record has the expected
+entry and 40 KiB stack. Evidence: local/reports/boot-probe-threads.log (ignored).
+No game thread execution or scheduler success is claimed. Next: translate the
+thread's reachable startup code, initialize its PSP context/arguments, and add
+an explicit scheduling boundary that cannot overwrite a restored thread context.

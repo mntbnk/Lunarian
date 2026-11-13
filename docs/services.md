@@ -26,7 +26,41 @@ Requested thread: `user_main`, entry 0x089FEAD0, priority 0x20, stack 0xA000
 (40 KiB), attributes 0x80000000, null options. These are diagnostic-run arguments,
 not an independently validated PSP boot trace.
 
-Thread creation has no handler. Next work needs real thread state/IDs, stack
-allocation, start arguments and scheduling semantics. The requested thread's
-code is not translated yet. No rendering, audio, file access, gameplay, saves,
+This is the earlier version-services checkpoint; thread creation now has the
+narrow diagnostic implementation described below. The requested thread's code
+is not translated yet. No rendering, audio, file access, gameplay, saves,
 interpreter or JIT are involved in the probe.
+
+## Dormant thread creation
+
+The `--threads` probe additionally binds sceKernelCreateThread (0x446D8DE6).
+It creates a persistent dormant object with name, entry, priority, requested
+attributes, GP, ID and a reserved stack. A created thread is not started.
+
+Behavioral reference: [PPSSPP thread creation](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+creation/object routines around lines 1905–2084 at inspection. These establish
+the dormant state, user priority limits and stack-size validation. No source was
+copied. Only the observed user attribute 0x80000000 and null options are modeled;
+other configurations halt explicitly. Timing, thread-event hooks, dispatch
+enable state, detailed PSP object metadata and full attribute normalization
+are not modeled yet. Thus this is not a complete firmware-compatible service.
+
+The diagnostic host reserves [0x09E00000, 0x09F00000) exclusively for these stacks,
+below the provisional root stack and above the loaded ELF. Stacks are allocated
+downward with 256-byte rounding; this reservation must join a shared user-memory
+allocator before heap allocation or general gameplay is implemented. Stack
+initialization and initial register context belong to the unimplemented start
+path. IDs begin at 0x100 here; matching PSP's exact UID sequence is not claimed.
+The partial allocator has no delete/reclaim operation yet.
+
+Validation tests cover unique IDs, distinct stack regions, rounding, minimum
+stack size, user-priority limits, huge-size arithmetic/allocation failure and
+unsupported options without creating an object. Invalid name handling halts
+instead of claiming verified PSP error behavior. Tests do not establish PSP
+timing/scheduler compatibility.
+
+The native run creates `user_main` as ID 0x100 with stack
+[0x09EF6000, 0x09F00000), then reaches sceKernelStartThread at PC 0x08A2F798,
+return address 0x089FEAA0, arguments (0x100, 0, null). The host checks these
+values plus the dormant object's name, entry and stack size. StartThread remains
+unbound; no success is returned for starting or scheduling an unexecuted thread.

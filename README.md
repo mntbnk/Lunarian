@@ -51,4 +51,5 @@ This generates only the reviewed entry routine and import wrappers under ignored
 executable intentionally returns 10 for the expected missing service; the script
 accepts that diagnostic result. It also tests a second probe with two stateful
 version services, which reaches thread creation. Neither result is a successful
-game boot. See [the service ledger](docs/services.md).
+game boot. A third probe creates the dormant thread and stops at StartThread;
+the requested game thread has not run. See [the service ledger](docs/services.md).

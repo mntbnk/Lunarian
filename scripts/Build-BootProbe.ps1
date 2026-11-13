@@ -23,3 +23,9 @@ if ($LASTEXITCODE -ne 10) { throw 'Baseline execution changed' }
 $result = $LASTEXITCODE
 if ($result -ne 10) { throw "Unexpected diagnostic exit: $result" }
 Write-Output 'Diagnostic stopped. Exit 10 means incomplete execution, never title-screen success.'
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-thread-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-thread-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Thread test compilation failed' }
+& "$out/test-thread-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Thread tests failed' }
+& "$out/boot-probe.exe" $elf --threads
+if ($LASTEXITCODE -ne 10) { throw 'Dormant-thread probe changed unexpectedly' }
