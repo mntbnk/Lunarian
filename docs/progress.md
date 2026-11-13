@@ -50,7 +50,7 @@
 - `local/reports/game-analysis.log`: main analysis and explicit PRX failures.
 - `local/decrypted/`: private decrypted executables; never stage or publish.
 
-### Not achieved
+### Not achieved at the initial setup checkpoint (superseded below)
 
 No game code has been executed. No game AOT corpus or FFIV host has been built.
 No window, collection menu, title screen, gameplay or save operation is verified.
@@ -72,3 +72,37 @@ has been used to run FFIV in this project.
 
 Bootstrap is pinned/repeatable; no bit-identical binary claim. No publishing
 approval has been requested because there is not yet a proposed GitHub upload.
+
+## 2026-11-13 — first narrow AOT execution
+
+- Reviewed relocated entry disassembly from `0x089FE9B0` through `0x089FEACC`.
+  This includes the return/delay slot and tail block before the next routine.
+  Only this 0x120-byte region is manually selected; whole-game code boundaries
+  and broad automatic discovery remain unvalidated.
+- Added a headless diagnostic host with no PSP service registrations. It loads
+  and relocates the main ELF, uses its GP, and supplies provisional module_start
+  arguments (zero/null) and a stack within the modeled RAM. This does not validate
+  the actual PSP loader's argument or stack layout.
+- Generated one routine plus 217 import wrappers, compiled to a Windows executable,
+  and executed actual recompiled entry instructions. It stops at the first import:
+  `SysMemUserForUser::0x1B4217BC`, at `0x08A2F870`.
+- Verified stop reason, PC, return address `0x089FE9E4`, stack `0x09FEFFE0`, and
+  first argument `0x06030510`. These checks agree with the inspected instruction
+  sequence; no emulator/hardware trace comparison has been made yet.
+- Repeated generation produced identical source SHA-256
+  `18A66414A3232C75B66063B2AB63C1D26F35A91ED81AEDEC9203798398754E72`.
+  A second fresh process reached the same stopped state.
+- Yakumo's inspected NID metadata names this import
+  `sceKernelSetCompiledSdkVersion603_605`; its host uses a success-only handler.
+  This project has not copied that handler or assumed its semantics are complete.
+  Searches of PPSSPP's sceKernel.cpp/sceKernelMemory.cpp did not resolve this
+  particular mapping. Verify the SDK setter's behavior before implementing it.
+
+Evidence: `local/reports/boot-probe.log` and ignored generated source. No
+interpreter/JIT, service emulation, renderer, assets or fake success handlers are
+involved in this probe. No title/menu/gameplay/save is reached. Exit 10 is the
+expected incomplete diagnostic state, and any other stop/register state fails.
+
+Next: verify and implement the SDK/compiler version state services with focused
+tests; continue the strict entry trace to thread creation. Broader function
+discovery and archive inspection remain pending.

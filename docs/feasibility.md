@@ -102,8 +102,8 @@ high-level emulation/reimplementation. Native CPU code does not remove those
 dependencies, nor guarantee higher performance.
 
 No interpreter or JIT is present in the inspected selected core execution path.
-No FFIV execution has occurred, so this is an architectural observation, not a
-measured “zero fallback” gameplay result. If the host later uses Yakumo or the
+The narrow entry probe now executes through the first missing service without
+fallback; this is not a “zero fallback” gameplay result. If the host later uses Yakumo or the
 Tzeentchnet runtime, disable fallback and instrument every miss before claiming
 an AOT-only milestone. Keep interpreter comparison runs separately labeled.
 

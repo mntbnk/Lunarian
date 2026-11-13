@@ -1,0 +1,19 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$bin = Join-Path $root 'tools/w64devkit/bin'
+$env:PATH = "$bin;$env:PATH"
+$elf = Join-Path $root 'local/decrypted/main.elf'
+if ((Get-FileHash $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70B07589D05473FFD87429629F17A19D') { throw 'Unreviewed executable' }
+$out = Join-Path $root 'local/boot-probe'
+New-Item -ItemType Directory -Force $out | Out-Null
+# Reviewed entry routine, through its return and tail block, ending at the next
+# thread routine. This is a narrow diagnostic translation, not a full corpus.
+'name,address,size', 'module_start,0x089FE9B0,0x120' | Set-Content "$out/functions.csv"
+& "$root/build/framework/psp_recomp.exe" $elf "$out/functions.csv" "$out/generated.cpp"
+if ($LASTEXITCODE -ne 0) { throw 'Probe generation failed' }
+& "$bin/g++.exe" -std=c++20 -O0 "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/boot-probe.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Probe compilation failed' }
+& "$out/boot-probe.exe" $elf
+$result = $LASTEXITCODE
+if ($result -ne 10) { throw "Unexpected diagnostic exit: $result" }
+Write-Output 'Diagnostic stopped. Exit 10 means incomplete execution, never title-screen success.'

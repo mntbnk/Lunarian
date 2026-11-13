@@ -1,7 +1,8 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-13: **feasibility investigation; no runnable game port or title screen**.
-The current native build is the framework's analyzer, generator and tests, not FFIV.
+The native tooling builds, and a narrow FFIV entry-code probe reaches its first
+missing PSP service. There is no complete FFIV executable, renderer or title screen.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
@@ -36,3 +37,16 @@ configuration; bit-identical Windows binaries have not been demonstrated.
 
 No GitHub repository or remote has been created. Publishing requires the owner's
 approval and a review of exactly which files would be uploaded.
+
+## First recompiled execution probe
+
+After the tooling build and main-executable analysis:
+
+```powershell
+.\scripts\Build-BootProbe.ps1
+```
+
+This generates only the reviewed entry routine and import wrappers under ignored
+`local/boot-probe/`, compiles them, and checks the first stopped state. The probe
+executable intentionally returns 10 for the expected missing service; the script
+accepts that diagnostic result. It does not count it as a successful game boot.
