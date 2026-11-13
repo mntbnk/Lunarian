@@ -13,6 +13,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Probe generation failed' }
 & "$bin/g++.exe" -std=c++20 -O0 "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/boot-probe.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Probe compilation failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-version-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-version-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Version test compilation failed' }
+& "$out/test-version-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Version tests failed' }
+& "$out/boot-probe.exe" $elf --baseline
+if ($LASTEXITCODE -ne 10) { throw 'Baseline execution changed' }
 & "$out/boot-probe.exe" $elf
 $result = $LASTEXITCODE
 if ($result -ne 10) { throw "Unexpected diagnostic exit: $result" }

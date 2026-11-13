@@ -49,4 +49,6 @@ After the tooling build and main-executable analysis:
 This generates only the reviewed entry routine and import wrappers under ignored
 `local/boot-probe/`, compiles them, and checks the first stopped state. The probe
 executable intentionally returns 10 for the expected missing service; the script
-accepts that diagnostic result. It does not count it as a successful game boot.
+accepts that diagnostic result. It also tests a second probe with two stateful
+version services, which reaches thread creation. Neither result is a successful
+game boot. See [the service ledger](docs/services.md).

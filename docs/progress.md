@@ -106,3 +106,14 @@ expected incomplete diagnostic state, and any other stop/register state fails.
 Next: verify and implement the SDK/compiler version state services with focused
 tests; continue the strict entry trace to thread creation. Broader function
 discovery and archive inspection remain pending.
+
+## 2026-11-13 — version services reach thread creation
+
+Added two per-runtime stateful version setters, based on verified reference
+behavior, with focused binding tests. See services.md for provenance and limits.
+The no-service baseline remains passing. The version-enabled probe now reaches
+sceKernelCreateThread for `user_main`, with SDK/compiler values and stopped
+register state checked. Both runs pass in Build-BootProbe.ps1. Evidence is in
+ignored local/reports/boot-probe-versions.log. No title screen or game thread has
+run, and no unknown service returns fake success. Next: thread lifecycle and
+translation of its requested entry routine. No external publication performed.

@@ -90,7 +90,8 @@ register the following game services. None is implemented in an FFIV host yet.
 The counts sum to 217. A lexical comparison found matching literal VCS host
 registrations for 118/217 imports. This is only a reuse lead: it excludes dynamic
 registration, includes possibly incomplete handlers, and does not prove support
-or compatibility. The generic FFIV integration currently supplies **zero** of them.
+or compatibility. The FFIV diagnostic host now supplies **two version-state
+setters** only. See [the service ledger](services.md).
 
 ## Static recompilation still needs a PSP runtime
 
