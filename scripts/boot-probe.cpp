@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool vfpu_threads=argc==3 && std::string(argv[2])=="--vfpu-threads";
+    const bool exit_status=argc==3 && std::string(argv[2])=="--exit-status";
+    const bool vfpu_threads=exit_status || (argc==3 && std::string(argv[2])=="--vfpu-threads");
     const bool vblank_waits=vfpu_threads || (argc==3 && std::string(argv[2])=="--vblank-waits");
     const bool timed_waits=vblank_waits || (argc==3 && std::string(argv[2])=="--timed-waits");
     const bool wakeups=timed_waits || (argc==3 && std::string(argv[2])=="--wakeups");
@@ -115,6 +116,7 @@ int main(int argc, char **argv) {
             if (wakeups) threads.bind_wakeup(runtime);
             if (timed_waits) threads.bind_delay(runtime);
             if (vblank_waits) threads.bind_vblank(runtime);
+            if (exit_status) threads.bind_exit_status(runtime);
             if (kernel_mutexes) kernel_mutex_state.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
@@ -214,7 +216,7 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads,exit_status);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
                                         if (thread_args) ff4::check_sound_pools(runtime,manager,size,mutexes);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);

@@ -20,6 +20,7 @@ struct DormantThread {
     std::optional<std::uint64_t> delay_until;
     bool vblank_wait=false;
     std::uint64_t timer_order=0;
+    bool started=false;
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
 // Bootstrap activation, worker readiness and optional deferred StartThread
@@ -52,6 +53,28 @@ struct ThreadServices {
     unsigned delays=0,expired_delays=0;
     unsigned vblank_waits=0,expired_vblank_waits=0;
     std::uint64_t timer_serial=0;
+    std::vector<std::uint32_t> exit_status_queries;
+    void bind_exit_status(psprecomp::Runtime &runtime) {
+        runtime.register_hle("ThreadManForUser",0x3b183e26,
+            [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
+                const auto id=ctx.gpr[4]; const auto found=threads.find(id);
+                std::uint32_t result=0x80020198; // unknown thread, no implicit self alias
+                if (found!=threads.end()) {
+                    const auto &t=found->second;
+                    const unsigned active=unsigned(t.ready)+unsigned(t.running)+unsigned(t.sleeping)+
+                        unsigned(t.waiting_semaphore.has_value())+unsigned(t.delay_until.has_value());
+                    if (active>1 || (t.vblank_wait && !t.delay_until) || (active && !t.started)) {
+                        rt.stop("Unsupported exit-status inconsistent thread state"); return;
+                    }
+                    if (!active && t.started) {
+                        rt.stop("Thread exit-status lifecycle unimplemented"); return;
+                    }
+                    result=active?0x800201a4:0x800201a2;
+                }
+                if (exit_status_queries.size()>=4096) { rt.stop("Diagnostic exit-status query capacity exhausted"); return; }
+                exit_status_queries.push_back(id); ctx.set_gpr(2,result);
+            });
+    }
     std::optional<std::uint32_t> current_id() const {
         std::optional<std::uint32_t> result;
         for (const auto &[id,t]:threads) if (t.running) {
@@ -387,7 +410,7 @@ struct ThreadServices {
                     [](psprecomp::Runtime &runtime,psprecomp::AllegrexContext &) {
                         runtime.stop("Thread returned: exit lifecycle unimplemented");
                     },"thread_return");
-                t.ready=true; ready_queue.push_back(id); ready_id=ready_queue.front(); ctx.set_gpr(2,0);
+                t.started=true; t.ready=true; ready_queue.push_back(id); ready_id=ready_queue.front(); ctx.set_gpr(2,0);
                 if (preempted) {
                     // Finish the syscall in the PARENT context. No live native
                     // caller is allowed to resume after loading the child.

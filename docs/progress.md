@@ -921,3 +921,36 @@ local/reports/boot-probe-vfpu-threads.log. Next: the actual status-query contrac
 No game-side VFPU execution, native timer expiry, audio, rendered frame, title
 screen, gameplay, saves or publishing claimed.
 All twenty probe modes, existing service tests and the generated-code VFPU fixture pass.
+
+## 2026-11-14 — actual live-thread status queries reach callback guard
+
+Reviewed GetThreadExitStatus in PPSSPP primary code and added a read-only model.
+It distinguishes initial never-started dormancy, represented live states and
+unknown IDs, with no UID-0 self alias. Started-but-unrepresented completion and
+inconsistent flags stop explicitly rather than inventing exit values. A bounded
+4096-query trace records accepted queries. No implementation source was copied.
+
+New --exit-status mode preserves the older twenty checkpoints. Native startup
+queries UIDs 0x101, 0x102, 0x103, 0x104, 0x105, 0x106 and 0x109 in order.
+The real status helpers consume their not-dormant results and user_main reaches
+sceDisplayWaitVblankStartCB. Current stop is its existing callback guard,
+PC 0x08A2F6B8, RA 0x088F0EE0, SP 0x09FDFA00, current UID 0x100. Pending
+memory-stick/power notifications remain owned by user_main; delivery is missing.
+No notification is discarded, wait enqueued or time advanced to bypass the guard.
+
+Tests verify live/initial-dormant/unknown results, current-thread alias rules,
+read-only register/memory/state behavior, isolation, unknown lifecycle and
+capacity/inconsistent-state refusal. Native checks require the exact seven-query
+trace and pending callbacks. Ten threads, five switches, 146 game routines,
+101 heap blocks/57872 used bytes and the prior object graphs, mutexes, child
+arguments and paused stacks/contexts remain intact. Main/Bgm workers are still
+ready and unexecuted; the two earlier virtual waits remain pending at time zero.
+
+The exploratory run failed its unreviewed frontier guard after reaching the
+callback condition. Evidence: local/reports/boot-probe-exit-status-discovery.log
+and local/reports/boot-probe-exit-status.log. Next: implement owner-specific
+callback delivery and inspect the reached callback bodies/services honestly.
+Thread exit/termination, native VFPU execution, audio, rendered output, title
+screen, gameplay, saves, interpreter/JIT and publishing remain absent.
+All twenty-one probe modes, existing service tests and the generated-code VFPU
+fixture pass. Final review and whitespace checks passed.

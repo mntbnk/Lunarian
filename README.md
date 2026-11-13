@@ -174,3 +174,9 @@ tests a limited VFPU subset and strict unsupported-opcode stopping. The game
 creates MyThread-Main as ready, then stops at missing `sceKernelGetThreadExitStatus`.
 That main thread has not executed. See [VFPU review](docs/vfpu-review.md) for scope;
 this does not establish full VFPU, audio, rendering or title-screen compatibility.
+
+A twenty-first mode (`--exit-status`) answers thread-exit-status queries from
+known modeled states. Startup queries all seven launched workers, then stops
+at a callback-enabled vblank wait because user_main has pending notifications.
+Callback delivery remains unimplemented; notifications are preserved. The main
+game thread is still ready and unexecuted, with no audio or rendered output.

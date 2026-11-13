@@ -4,10 +4,19 @@
 namespace ff4 {
 inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
     const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
-    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false,bool vfpu_threads=false) {
+    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false,bool vfpu_threads=false,bool exit_status=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    if (vfpu_threads) {
+    if (exit_status) {
+        check(rt.stop_reason()=="Unsupported vblank callback/deadline state" && cpu.pc==0x08a2f6b8 &&
+              cpu.gpr[29]==0x09fdfa00 && cpu.gpr[31]==0x088f0ee0 && cpu.gpr[26]==0x09fdff00 &&
+              psprecomp::runtime_thread_uid()==0x100 && rt.has_function(cpu.pc));
+        check(threads.exit_status_queries==std::vector<std::uint32_t>{0x101,0x102,0x103,0x104,0x105,0x106,0x109} &&
+              threads.has_pending_callbacks && threads.has_pending_callbacks(0x100) &&
+              threads.vblank_waits==1 && !threads.threads.at(0x100).delay_until);
+        for (const auto id:threads.exit_status_queries) check(threads.threads.at(id).started);
+        std::cout << "Native seven live-thread status queries and preserved pending-callback vblank guard checks passed\n";
+    } else if (vfpu_threads) {
         check(rt.stop_reason()=="Missing HLE import ThreadManForUser::0x3B183E26" && cpu.pc==0x08a2f7b8 &&
               cpu.gpr[29]==0x09fdf9e0 && cpu.gpr[31]==0x08932584 && cpu.gpr[26]==0x09fdff00 &&
               cpu.gpr[4]==0x101 && psprecomp::runtime_thread_uid()==0x100 && rt.has_function(cpu.pc));
@@ -126,6 +135,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
               mem.load32(0x08aca290)==(vfpu_threads?0x109u:0xffffffffu));
         std::cout << "Native simultaneous delay/vblank waits, real parent resumption and sound ID commit checks passed\n";
     } else check(threads.vblank_waits==0 && threads.expired_vblank_waits==0);
+    if (!exit_status) check(threads.exit_status_queries.empty());
     if (vfpu_threads) {
         const auto &main=threads.threads.at(0x109); const auto &ctx=main.context;
         const std::array<std::uint32_t,16> controls{0xe4,0xe4,0,0x3f,0,0,0,0x7772ceab,

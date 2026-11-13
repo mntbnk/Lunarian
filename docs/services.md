@@ -1060,3 +1060,39 @@ The name/NID was verified by SHA-1. No exit status is fabricated. All prior
 heap/object, callback, mutex, child argument and paused-stack/context checks
 remain. Next: implement the observed thread-status query contract. Native VFPU
 execution, timer expiry, audio, rendering, title screen and interpreter/JIT remain absent.
+
+### Read-only thread exit-status query
+
+New --exit-status mode binds sceKernelGetThreadExitStatus (0x3B183E26).
+Unknown IDs return 0x80020198 with no implicit UID-0 self alias. A created,
+never-started dormant thread returns 0x800201A2; a known running, ready, sleeping,
+semaphore-waiting or timed-waiting thread returns 0x800201A4 (not dormant).
+The start transition now records that a thread has started. A started thread
+with no represented live state stops because its completed lifecycle/status is
+unknown. Inconsistent flags also stop; no exit value is guessed.
+Behavior was reviewed in [PPSSPP GetThreadExitStatus](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp).
+No implementation source was copied/linked.
+
+The query changes only its return register and a bounded diagnostic UID trace;
+it does not change readiness, perform a switch, write guest memory or advance
+time. The trace stops at 4096 queries rather than silently dropping evidence.
+Tests cover represented live states, initial dormancy, unknown IDs with an active
+caller, isolation, read-only guards, inconsistent states, unknown completion
+lifecycle and diagnostic-capacity refusal.
+
+Native startup queries UIDs 0x101/0x102/0x103/0x104/0x105/0x106/0x109 in order.
+The real game helpers consume their not-dormant results and return to user_main,
+which calls sceDisplayWaitVblankStartCB. That call stops at its existing pending-
+callback guard: PC 0x08A2F6B8, RA 0x088F0EE0, SP 0x09FDFA00, current UID
+0x100. User_main owns pending memory-stick and power notifications; neither is
+delivered/discarded and no new vblank wait is enqueued. The earlier sound delay
+and device vblank wait remain pending, virtual time is zero and the prior five
+switches are unchanged.
+
+Ten threads, 146 game routines, the 101-block/57872-byte heap, object graphs,
+mutexes, copied arguments and paused contexts/stacks remain checked. Main/Bgm
+workers remain ready and unexecuted. Next: owner-specific callback delivery and
+its real game/service requirements, without acknowledging callbacks through
+fake bodies. Thread exit/termination remain unimplemented. No game-side VFPU
+execution, audio, rendered output, title screen or publishing has occurred;
+no interpreter/JIT is enabled.

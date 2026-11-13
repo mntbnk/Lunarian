@@ -261,3 +261,9 @@ if ($LASTEXITCODE -ne 10) { throw 'Vblank execution probe failed' }
 & "$PSScriptRoot/Build-VfpuProbe.ps1"
 & "$out/boot-probe.exe" $elf --vfpu-threads
 if ($LASTEXITCODE -ne 10) { throw 'VFPU thread execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-thread-exit-status.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-thread-exit-status.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Exit-status test compilation failed' }
+& "$out/test-thread-exit-status.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Exit-status tests failed' }
+& "$out/boot-probe.exe" $elf --exit-status
+if ($LASTEXITCODE -ne 10) { throw 'Exit-status execution probe failed' }
