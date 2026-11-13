@@ -128,7 +128,14 @@ and bounded wait/wakeup scheduling. The device worker acquires/releases it, then
 sleeps through SleepThreadCB; the parent resumes and starts more workers. The
 sound thread now constructs its state, two mutexes, buffer and 32 slot objects.
 Execution now enters subworker construction and stops at missing
-`sceKernelCreateMutex`, before any sound subworker starts (123 routines).
+`sceKernelCreateMutex`, before any sound subworker starts.
 The object graph and volume values are checked; no audio service or output is supported.
 Contention/wakeup are tested separately; the native semaphore is uncontended.
 Callback delivery, WakeupThread, timeouts, idle/timing and general waits are absent.
+
+A fifteenth mode (`--kernel-mutexes`) adds real uncontended regular kernel-mutex
+creation, ownership, recursion and release (125 routines). Sound startup uses
+one mutex and finishes its first subworker object. It creates the Bgm0 thread,
+then stops because four-byte StartThread arguments are unsupported. That thread
+is dormant and has not executed. Mutex contention, timeouts and callback locks
+stop explicitly; audio and the title screen remain unimplemented.

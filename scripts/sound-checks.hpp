@@ -1,6 +1,8 @@
 #pragma once
 #include "manager-checks.hpp"
 #include "lwmutex-services.hpp"
+#include "kernel-mutex-services.hpp"
+#include "thread-services.hpp"
 
 namespace ff4 {
 inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mutexes,
@@ -82,5 +84,51 @@ inline void check_sound_subworker_request(psprecomp::Runtime &rt,std::uint32_t m
           mem.load32(sp+64+24)==0x0892c3c8 && mem.load32(sp+96+12)==0x08932de4 &&
           mem.load32(sp+112+8)==0x09fc3ec0);
     std::cout << "Native partial subworker allocation, kernel-mutex request, uncommitted globals and live call-chain checks passed\n";
+}
+
+inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const ThreadServices &threads,
+    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size) {
+    auto check=[](bool b) { if (!b) throw std::runtime_error("Native kernel mutex/subworker checkpoint mismatch"); };
+    auto &mem=rt.memory(); const auto &cpu=rt.cpu(); const auto sp=cpu.gpr[29];
+    const auto heap=inspect_manager(rt,manager,size);
+    auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
+        return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
+            return b.used && pointer==b.header+16 && length==b.size;
+        });
+    };
+    const auto subworker=mem.load32(0x08aca068);
+    check(allocated(subworker,224)); const auto sync=mem.load32(subworker+4); check(allocated(sync,64));
+    check(mem.load32(sync)==1 && mem.load32(sync+4)==0x5000 && mem.load32(sync+8)==0 &&
+          mem.load32(sync+12)==0 && mem.load32(sync+16)==0x08a6ffcc);
+    check(mutexes.objects.size()==1 && mutexes.creates==1 && mutexes.locks==1 && mutexes.unlocks==1 &&
+          mutexes.next_id==0x5001 && mutexes.objects.contains(0x5000));
+    const auto &mutex=mutexes.objects.at(0x5000);
+    check(mutex.name==mem.read_c_string(0x08a6ffcc,128).substr(0,31) && mutex.attributes==0x300 &&
+          mutex.initial==0 && mutex.count==0 && mutex.owner==0xffffffff);
+    check(mem.load32(0x08aca06c)==0 && mem.load32(0x08aca070)==0 &&
+          mem.load32(subworker)==0 && mem.load32(subworker+8)==0 && mem.load32(subworker+12)==0 &&
+          mem.load32(subworker+32)==0 && mem.load32(subworker+36)==0);
+    for (unsigned i=0;i<10;++i)
+        check(mem.load8(subworker+20+i)==((i==6 || i==9)?1u:0u));
+    for (unsigned i=44;i<172;++i) check(mem.load8(subworker+i)==0);
+    for (auto offset:{172u,176u,180u}) check(mem.load32(subworker+offset)==0xffffffff);
+    for (unsigned i=196;i<202;++i) check(mem.load8(subworker+i)==(i==198?1u:0u));
+    for (unsigned i=204;i<224;++i) check(mem.load8(subworker+i)==0);
+    check(cpu.gpr[4]==0x107 && cpu.gpr[5]==4 && cpu.gpr[6]==sp+32 && mem.load32(cpu.gpr[6])==0 &&
+          cpu.gpr[2]==0x107 && cpu.gpr[16]==4 && cpu.gpr[17]==sp+32 && cpu.gpr[18]==0x107 &&
+          mem.load32(0x08aca3b0)==0xffffffff);
+    const auto &child=threads.threads.at(0x107);
+    const auto k0=child.stack_base+child.stack_size-0x100;
+    check(child.name=="MyThread-Sound-Bgm0" && child.entry==0x08932eb8 && child.priority==0x21 &&
+          child.attributes==0 && child.stack_base==0x09fb4000 && child.stack_size==0x8000 &&
+          child.gp==threads.threads.at(0x106).gp && !child.ready && !child.running &&
+          !child.sleeping && !child.waiting_semaphore && !rt.has_function(child.entry) &&
+          ThreadServices::same_context(child.context,psprecomp::AllegrexContext{}));
+    check(mem.load32(child.stack_base)==0x107 && mem.load32(child.stack_base+4)==0xffffffff &&
+          mem.load32(k0+0xc0)==0x107 && mem.load32(k0+0xc8)==child.stack_base);
+    check(mem.load32(sp+20)==0x08928f5c && mem.load32(sp+40)==mem.load32(0x08aca178) &&
+          mem.load32(sp+56)==0x0892c3c8 && mem.load32(sp+76)==0x08932de4 &&
+          mem.load32(sp+88)==0x09fc3ec0);
+    std::cout << "Native kernel mutex acquire/release, completed subworker, dormant thread and four-byte start-request checks passed\n";
 }
 }

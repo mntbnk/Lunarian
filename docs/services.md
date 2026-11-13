@@ -703,3 +703,46 @@ graph, live nested call frames, device/semaphore state and paused contexts.
 Next requirements are an independent kernel-mutex model and its tests, then
 actual thread argument copying when reached. There is still no audio output,
 interpreter or JIT fallback.
+
+### Regular kernel-mutex increment
+
+The new --kernel-mutexes mode enables an independent regular-mutex HLE model.
+The earlier --semaphores mode retains its missing-CreateMutex checkpoint. The
+new service implements CreateMutex (B7D098C6), plain LockMutex (5BF4DD27) and
+UnlockMutex (6B30100F). Objects have separate names, attributes, initial/current
+counts and owner UIDs; an unlocked regular mutex has owner -1. Creation supports
+attributes 0/0x100/0x200/0x300 and null options. Priority ordering is only a
+retained attribute: no regular-mutex waiter queue is implemented.
+
+Uncontended acquisition, recursive ownership, partial/full release, unknown
+IDs, invalid counts, nonrecursive relocking, overflow/underflow and wrong-owner
+unlock have explicit behavior. Contention, timeout pointers, unsupported legal
+attributes/options, missing/ambiguous current-thread ownership and diagnostic
+capacity exhaustion stop without success or object mutation. LockMutexCB,
+delete/cancel/status and thread-exit cleanup remain unbound. No compatibility
+hacks from other games are included. Behavioral references:
+[PPSSPP mutex implementation](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelMutex.cpp)
+and [error definitions](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/ErrorCodes.h).
+No source was copied or linked.
+
+Two game lock/unlock wrappers were translated (125 routines). Actual sound
+startup creates UID 0x5000, acquires/releases it once and returns from the mode
+helper and subworker constructor. The object at global 0x08ACA068 is committed
+with index 0; the other two subworker globals remain null. The sync object stores
+UID 0x5000 and recursion counter 0; the modeled mutex is unlocked/count 0.
+The main sound graph and heap remain intact at 58 blocks/40800 used bytes.
+
+The next strict stop is Unsupported worker start arguments at PC 0x08A2F798,
+RA 0x089324A0, SP 0x09FC3E60, still running UID 0x106. The game has created
+UID 0x107, MyThread-Sound-Bgm0, entry 0x08932EB8, priority 0x21, 32 KiB stack
+[0x09FB4000,0x09FBC000). It requests four bytes from parent stack 0x09FC3E80,
+containing index 0. That thread is dormant, with no start context or argument
+copy; the game table ID remains -1. Eight threads exist, with the same three
+completed context switches. No Bgm0 code, audio output or interpreter/JIT ran.
+
+Checks validate the completed subworker fields, real mutex operations, start
+arguments, dormant stack/TLS reservations, uncommitted game thread ID and live
+parent call chain. Synthetic HLE tests exercise recursive counts, ownership
+transfer, errors, isolation, names/capacity and refusal without state changes.
+They do not claim regular-mutex contention/wakeup works. Next: real StartThread
+argument marshaling before permitting the new thread to become ready.

@@ -570,3 +570,40 @@ honest unsupported waits, then address argument copying when reached. Audio,
 general timing/idle, title screen, gameplay, saves and interpreter/JIT fallback
 remain absent. Nothing published.
 All fourteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-13 — real regular kernel mutex and completed Bgm0 object
+
+Added an independent uncontended kernel-mutex model for creation, plain lock
+and unlock, with real object IDs, owner/count state and recursive acquisition.
+Behavior and error codes were reviewed against PPSSPP primary sources (linked
+in docs/services.md), without copying/linking implementation code. Contention,
+timeouts, callback locks, broader object lifecycle and thread-exit cleanup remain
+explicitly unsupported. No semaphore or lightweight mutex model was substituted.
+
+New --kernel-mutexes mode preserves the old --semaphores checkpoint and adds
+two translated game lock/unlock wrappers (125 routines). Native execution now
+creates mutex 0x5000, acquires/releases it once, returns from the mode helper
+and finishes the first sound subworker object. It commits global 0x08ACA068
+with index 0 and creates thread 0x107, MyThread-Sound-Bgm0. That thread has
+entry 0x08932EB8, priority 0x21 and a separate 32 KiB stack; it remains dormant.
+
+The next stop is Unsupported worker start arguments at PC 0x08A2F798,
+RA 0x089324A0, SP 0x09FC3E60, current UID 0x106. The actual request passes
+four bytes containing index 0 from 0x09FC3E80. No argument copy or StartThread
+success is fabricated, and the game thread-table ID remains -1. There are now
+eight threads, with the prior three transitions unchanged.
+
+Focused tests cover creation/initial ownership, recursion, partial/full release,
+ownership transfer, count/error rules, isolation, name handling, capacity,
+unknown IDs and unsupported-contract rollback. Checks retain the main sound
+graph, completed subworker fields, actual mutex count/owner, dormant stack/TLS,
+live call chain, heap partition (58 blocks/40800 used bytes), paused threads,
+prior device objects and pending callbacks. Five lightweight mutexes still have
+59 balanced boot lock/unlock pairs.
+
+The initial exploratory run deliberately failed its unreviewed frontier guard:
+local/reports/boot-probe-kernel-mutex-discovery.log. Final evidence:
+local/reports/boot-probe-kernel-mutex.log. Next: implement and test actual
+StartThread argument copying, then inspect the next reachable sound startup.
+No audio, title screen, gameplay, saves, interpreter/JIT or publishing claimed.
+All fifteen probe modes and existing service tests pass at this checkpoint.

@@ -15,6 +15,7 @@
 #include "system-callback-services.hpp"
 #include "semaphore-services.hpp"
 #include "semaphore-checks.hpp"
+#include "kernel-mutex-services.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -32,7 +33,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool semaphores=argc==3 && std::string(argv[2])=="--semaphores";
+    const bool kernel_mutexes=argc==3 && std::string(argv[2])=="--kernel-mutexes";
+    const bool semaphores=kernel_mutexes || (argc==3 && std::string(argv[2])=="--semaphores");
     const bool handoff=semaphores || (argc==3 && std::string(argv[2])=="--handoff");
     const bool workers=handoff || (argc==3 && std::string(argv[2])=="--workers");
     const bool system=workers || (argc==3 && std::string(argv[2])=="--system-callbacks");
@@ -65,6 +67,8 @@ int main(int argc, char **argv) {
         };
         ff4::CallbackServices callback_state;
         callback_state.current_thread=mutexes.current_thread;
+        ff4::KernelMutexServices kernel_mutex_state;
+        kernel_mutex_state.current_thread=mutexes.current_thread;
         threads.has_pending_callbacks=[&callback_state](std::uint32_t id){return callback_state.pending_for(id);};
         ff4::SemaphoreServices semaphore_state{threads,callback_state};
         // A virtual inserted/FAT-ready device profile; no filesystem is mounted.
@@ -99,6 +103,7 @@ int main(int argc, char **argv) {
             if (memstick) memory_stick.bind(runtime);
             if (system) system_callbacks.bind(runtime);
             if (semaphores) {semaphore_state.bind(runtime); threads.bind_sleep(runtime);}
+            if (kernel_mutexes) kernel_mutex_state.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -197,9 +202,14 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes);
                                         ff4::check_sound_object(runtime,mutexes,manager,size);
-                                        ff4::check_sound_subworker_request(runtime,manager,size);
+                                        if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
+                                        else {
+                                            std::cout << "Kernel mutex objects=" << kernel_mutex_state.objects.size()
+                                                      << " locks=" << kernel_mutex_state.locks << " unlocks=" << kernel_mutex_state.unlocks << '\n';
+                                            ff4::check_sound_subworker_constructed(runtime,threads,kernel_mutex_state,manager,size);
+                                        }
                                         if (mutexes.creates!=5 || mutexes.locks!=59 || mutexes.unlocks!=59 ||
                                             constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
                                             stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||

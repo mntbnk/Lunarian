@@ -105,6 +105,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'sound_subworker_construct,0x08928D60,0x138'
     'sound_subworker_mode,0x08928CA8,0xB8'
     'object_kernel_mutex_construct,0x0893202C,0x40'
+    'object_kernel_mutex_lock,0x089320AC,0x48'
+    'object_kernel_mutex_unlock,0x089320F4,0x48'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -205,3 +207,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Semaphore test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Semaphore tests failed' }
 & "$out/boot-probe.exe" $elf --semaphores
 if ($LASTEXITCODE -ne 10) { throw 'Semaphore execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-kernel-mutex-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-kernel-mutex-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Kernel mutex test compilation failed' }
+& "$out/test-kernel-mutex-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Kernel mutex tests failed' }
+& "$out/boot-probe.exe" $elf --kernel-mutexes
+if ($LASTEXITCODE -ne 10) { throw 'Kernel mutex execution probe failed' }
