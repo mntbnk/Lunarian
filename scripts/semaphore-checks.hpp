@@ -4,7 +4,7 @@
 namespace ff4 {
 inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
     const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
-    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false,bool vfpu_threads=false,bool exit_status=false) {
+    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false,bool vfpu_threads=false,bool exit_status=false,bool main_translated=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
     if (exit_status) {
@@ -145,7 +145,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
               ctx.pc==main.entry && ctx.gpr[4]==0 && ctx.gpr[5]==0 && ctx.gpr[26]==0x09fabf00 &&
               ctx.gpr[29]==0x09fabec0 && ctx.gpr[30]==ctx.gpr[29] && ctx.gpr[31]==ctx.gpr[29] &&
               ctx.gpr[28]==threads.threads.at(0x100).gp && ctx.fcr31==0xe00 && ctx.vfpu_ctrl==controls &&
-              !rt.has_function(main.entry) && rt.has_function(ctx.gpr[31]));
+              rt.has_function(main.entry)==main_translated && rt.has_function(ctx.gpr[31]));
         for (const auto value:ctx.vfpu) check(std::bit_cast<std::uint32_t>(value)==0x7f800001);
         std::cout << "Native VFPU main-thread creation/start commit, independent control profile and unexecuted ready context checks passed\n";
     }

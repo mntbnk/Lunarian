@@ -13,6 +13,8 @@
 #include "manager-checks.hpp"
 #include "callback-services.hpp"
 #include "callback-body-checks.hpp"
+#include "callback-vblank-continuation.hpp"
+#include "callback-wait-checks.hpp"
 #include "memstick-services.hpp"
 #include "system-callback-services.hpp"
 #include "semaphore-services.hpp"
@@ -35,7 +37,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool callback_bodies=argc==3 && std::string(argv[2])=="--callback-bodies";
+    const bool callback_wait=argc==3 && std::string(argv[2])=="--callback-wait";
+    const bool callback_bodies=callback_wait || (argc==3 && std::string(argv[2])=="--callback-bodies");
     const bool exit_status=callback_bodies || (argc==3 && std::string(argv[2])=="--exit-status");
     const bool vfpu_threads=exit_status || (argc==3 && std::string(argv[2])=="--vfpu-threads");
     const bool vblank_waits=vfpu_threads || (argc==3 && std::string(argv[2])=="--vblank-waits");
@@ -218,7 +221,7 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads,exit_status);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads,exit_status,callback_wait);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
                                         if (thread_args) ff4::check_sound_pools(runtime,manager,size,mutexes);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
@@ -253,7 +256,30 @@ int main(int argc, char **argv) {
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
                                         if (callback_bodies) {
-                                            ff4::check_callback_bodies(runtime,callback_state,threads);
+                                            ff4::CallbackVblankContinuation continuation;
+                                            if (callback_wait && !continuation.arm(runtime,threads,callback_state,0x08a2f6b8)) return 11;
+                                            ff4::check_callback_bodies(runtime,callback_state,threads,callback_wait);
+                                            if (callback_wait) {
+                                                const auto interrupted=cpu;
+                                                if (!continuation.resume(runtime,threads,callback_state)) return 11;
+                                                const auto event=*threads.pending_handoff;
+                                                auto expected_parent=interrupted;
+                                                expected_parent.pc=expected_parent.gpr[31]; expected_parent.set_gpr(2,0);
+                                                if (continuation.saved || continuation.resumed!=1 || !ff4::ThreadServices::same_context(expected_parent,cpu)) return 11;
+                                                paused_contexts[event.from]=cpu;
+                                                const auto &waiting=threads.threads.at(event.from);
+                                                auto &bytes=paused_stacks[event.from]; bytes.resize(waiting.stack_size);
+                                                runtime.memory().copy_out(waiting.stack_base,bytes);
+                                                const auto main_initial=threads.threads.at(0x109).context;
+                                                if (event.to!=0x109 || !threads.complete_handoff(runtime)) return 11;
+                                                switch_history.push_back(event);
+                                                runtime.run(cpu.pc,10000);
+                                                std::cout << "CALLBACK WAIT STOP: " << runtime.stop_reason() << " pc=" << std::hex << cpu.pc
+                                                          << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29]
+                                                          << " uid=" << psprecomp::runtime_thread_uid() << '\n';
+                                                ff4::check_callback_wait_frontier(runtime,threads,callback_state,switch_history,
+                                                    paused_contexts,paused_stacks,main_initial,manager,size);
+                                            }
                                             return 10;
                                         }
                                         check_recompiled_mutex(runtime,vblank_waits?0x100:(timed_waits?0x102:0x106));

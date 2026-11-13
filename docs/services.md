@@ -1114,3 +1114,22 @@ integration, deletion, nesting and cross-module GP remain unsupported. See
 [callback review](callback-review.md) for the code review, arguments, effects,
 test coverage and unexecuted paths. This uses 149 AOT game routines, bounded PSP
 service models and no interpreter/JIT; no audio or rendered output is claimed.
+
+### Initial running-owner callback/vblank continuation
+
+The separate --callback-wait mode records the owner/context/time/deadline before
+the two real callback bodies. It re-enters the actual vblank wrapper only after
+verified callback returns, no remaining notifications and unchanged complete CPU,
+owner and virtual time. The existing handler stages a real wait; user_main stays
+blocked and the scheduler selects Main. This adds one vblank wait and the sixth
+switch, without expiry or returning user_main past its wait.
+
+Main's actual 32-byte entry prologue now runs and stops at missing
+sceKernelChangeCurrentThreadAttr (a0=0, a1=0x4000). That service remains unbound.
+The new corpus has 150 game routines; earlier corpora/checkpoints are preserved.
+The mode checks the precise new stop, Main CPU/stack state, all three paused
+contexts/stacks, callback effects, wait records, unchanged time and startup heap.
+This narrow zero-elapsed diagnostic continuation does not implement general
+callback scheduling, elapsed/near-boundary timing or display hardware. See
+[callback wait review](callback-wait-review.md). No game-side VFPU execution,
+rendered output, title screen, audio, interpreter/JIT or publishing is claimed.

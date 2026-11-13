@@ -2,7 +2,7 @@
 #include "callback-dispatch.hpp"
 #include <iostream>
 namespace ff4 {
-inline void check_callback_bodies(psprecomp::Runtime &rt,CallbackServices &callbacks,ThreadServices &threads) {
+inline void check_callback_bodies(psprecomp::Runtime &rt,CallbackServices &callbacks,ThreadServices &threads,bool continue_wait=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native callback body probe mismatch"); };
     check(rt.stop_reason()=="Unsupported vblank callback/deadline state" && threads.current_id()==0x100);
     const auto saved=rt.cpu(); const auto queue=threads.ready_queue;
@@ -45,6 +45,7 @@ inline void check_callback_bodies(psprecomp::Runtime &rt,CallbackServices &callb
         check(bytes==stacks.at(id));
     }
     std::cout << "Actual memory-stick/power callback effects, full CPU restoration, live/paused stacks and unchanged scheduling checks passed\n";
-    std::cout << "Diagnostic callback execution completed; native vblank continuation remains unimplemented\n";
+    std::cout << (continue_wait?"Callback bodies verified before pending wait continuation\n":
+                               "Diagnostic callback execution completed; native vblank continuation remains unimplemented\n");
 }
 }

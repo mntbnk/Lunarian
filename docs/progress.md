@@ -992,3 +992,45 @@ scheduling and cross-module GP are unsupported. No title screen, rendered output
 audio, gameplay, saves, interpreter/JIT or publishing. Next: integrate proven
 owner-specific delivery with vblank wait continuation and inspect its next real
 frontier. Details and unexecuted callback paths: callback-review.md.
+
+## 2026-11-14 — callback wait continuation starts actual Main code
+
+Reviewed the callback-enabled vblank enrollment contract in primary PPSSPP code
+and inspected the complete Main entry through its final return. Added a separate
+150-routine corpus and --callback-wait mode, preserving both older corpora and
+all earlier checkpoints. No implementation source was copied or linked.
+
+The new continuation records owner, complete CPU, identity, virtual time and
+deadline at the pending-callback stop. After both actual callbacks return and
+their state-preservation checks pass, it re-enters the real vblank import wrapper.
+The existing handler stages a blocking wait; the deferred scheduler switch occurs
+only after native guest frames unwind. user_main stays waiting at deadline 16684
+with its full continuation saved at PC 0x088F0EE0. The sixth switch selects
+MyThread-Main UID 0x109. Its actual AOT prologue saves s0-s3/RA and requests
+sceKernelChangeCurrentThreadAttr(0, 0x4000). This is unbound and stops at
+PC 0x08A2F780, RA 0x08932928, SP 0x09FABEA0, K0 0x09FABF00.
+
+The exploratory run reached that new stop and failed the deliberately unreviewed
+frontier guard. Final checks now require that precise missing service and all
+CPU/stack effects of the real Main prologue. They also verify three unchanged
+paused stacks/contexts, all three virtual waits, the remaining ready queue,
+completed callback effects and unchanged 101-block/57872-byte startup heap.
+user_main and DevModule wait for vblank 16684; SoundMain waits until 210.
+Virtual time is still zero: no expiry, vblank event or display output occurred.
+
+Build-CallbackWaitProbe.ps1 passes: the 21 earlier modes and service tests,
+generated-code VFPU fixture, callback body/dispatcher tests, separate callback
+body execution and new continuation tests/execution checkpoint. Evidence:
+local/reports/callback-wait-discovery.log and local/reports/callback-wait-probe.log.
+Continuation tests verify enrollment/blocking without expiry and refusal when
+notifications remain, time/context/owner changes, a callback fails, interrupts
+are disabled or the import boundary is incorrect. They also check one-shot use.
+
+Main has now begun executing; its FPU-control and VFPU setup have not run. This
+is a bounded zero-elapsed, initial running-owner callback wait path, not a general
+callback scheduler or accurate PSP cycle/display model. General nested/deletion/
+cross-module/waiting-owner callbacks and near-frame-boundary timing are unsupported.
+No audio, rendered output, title screen, gameplay, saves, interpreter/JIT or
+publishing. Next: review and implement the requested thread-attribute transition
+with real state validation, then inspect the next native frontier. Detailed
+scope and reference: callback-wait-review.md.

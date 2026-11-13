@@ -1,8 +1,10 @@
 # Callback execution experiment — 2026-11-14
 
 The regular boot probe still stops at user_main's callback-enabled vblank wait.
-Owner UID 0x100 has pending memory-stick and power notifications. No native
-callback scheduling or vblank continuation is implemented yet.
+Owner UID 0x100 has pending memory-stick and power notifications. General
+callback scheduling remains unsupported. A separate initial-running-owner
+continuation now exists in [callback wait review](callback-wait-review.md);
+the body-only experiment described here retains its original endpoint.
 
 `scripts/Build-CallbackProbe.ps1` first rebuilds/runs all 21 earlier modes and
 service tests. It derives a separate ignored corpus with three reviewed game

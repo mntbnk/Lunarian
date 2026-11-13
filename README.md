@@ -186,3 +186,9 @@ rechecking all 21 earlier modes. Both actual pending memory-stick/power callback
 bodies return and change the expected game state; the interrupted CPU and
 protected stacks are preserved. This probe stops before vblank continuation or
 Main execution. See [callback review](docs/callback-review.md) for limits.
+
+`scripts/Build-CallbackWaitProbe.ps1` tests the next step in a separate
+150-routine corpus: both callbacks return, user_main blocks for vblank and the
+actual Main prologue executes. It stops at unsupported
+`sceKernelChangeCurrentThreadAttr`; no timer has expired and there is no rendered
+output. See [callback wait review](docs/callback-wait-review.md) for exact scope.
