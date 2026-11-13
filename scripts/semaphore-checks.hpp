@@ -8,8 +8,9 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
     if (thread_args) {
-        check(rt.stop_reason()=="No recompiled function registered at 0x08927910" && cpu.pc==0x08927910 &&
-              cpu.gpr[29]==0x09fc3eb0 && cpu.gpr[31]==0x08932dfc && cpu.gpr[26]==0x09fc3f00 &&
+        check(rt.stop_reason()=="No recompiled function registered at 0x0892D8BC" && cpu.pc==0x0892d8bc &&
+              cpu.gpr[29]==0x09fc3eb0 && cpu.gpr[31]==0x08932e28 && cpu.gpr[26]==0x09fc3f00 &&
+              cpu.gpr[4]==rt.memory().load32(0x08aca178) && cpu.gpr[17]==1 &&
               psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
     } else if (kernel_mutexes) {
         check(rt.stop_reason()=="Unsupported worker start arguments" && cpu.pc==0x08a2f798 &&
@@ -57,7 +58,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         });
     };
     auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
-    check(heap.blocks.size()==(thread_args?80u:58u) && heap.used==(thread_args?55216u:40800u) && allocated(device,8) && allocated(slots,64));
+    check(heap.blocks.size()==(thread_args?101u:58u) && heap.used==(thread_args?57872u:40800u) && allocated(device,8) && allocated(slots,64));
     const auto sync=mem.load32(device+4); check(allocated(sync,56));
     check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
           mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));

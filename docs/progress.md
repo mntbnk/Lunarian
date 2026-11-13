@@ -708,3 +708,35 @@ local/reports/boot-probe-sound-records.log. Next: inspect/translate 0x08927910
 and its reachable helpers. No audio output, title screen, gameplay, saves,
 interpreter/JIT fallback or publishing claimed.
 All sixteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-13 — sound-main initialization reaches processing-loop call
+
+Translated initializer 0x08927910, constructor 0x08927680, three pooled-collection
+helpers and the main sound getter 0x0892DBA8 (139 routines). All four initialization
+calls at the start of MyThread-Sound-Main now return. The worker reaches its loop,
+checks the real object's flag and calls untranslated processing function
+0x0892D8BC. Current RA is 0x08932E28, SP 0x09FC3EB0, UID 0x106, with a0
+equal to the real main object. The processing function has not executed and
+no iteration/audio output is complete.
+
+The new collection at global 0x08AC9D98 has a 16-byte root, 32-byte object,
+three 16-byte containers with 32-entry node pools and one sentinel each,
+a type-2 sync object/lightweight mutex 0x2005, and empty 32-entry pools of
+12-byte/8-byte records. Exact allocations, descriptor capacity/stride, bitmaps,
+node fields, object links and host/guest mutex association are checked. There
+are 21 new allocations/2656 used bytes, bringing the complete checked heap to
+101 blocks/57872 used bytes. Combined collection/pool checks cover 41 distinct
+allocated blocks. Six lightweight mutexes have 102 balanced boot pairs.
+
+Existing services handle this path; no new HLE was added. Nine threads and the
+same three context switches remain, with Bgm0/Bgm1 ready and unexecuted. Their
+copied arguments/game IDs, old object graphs, paused stacks/contexts and pending
+callbacks remain checked. Container fallbacks and lifecycle are not established
+by this observed fresh-initialization path.
+
+The exploratory run failed the old frontier assertion after advancing:
+local/reports/boot-probe-sound-collections-discovery.log. Validation evidence:
+local/reports/boot-probe-sound-collections.log. Next: inspect/translate 0x0892D8BC
+and identify its real service needs. Audio, title screen, gameplay, saves,
+interpreter/JIT and publishing remain absent.
+All sixteen probe modes and existing service tests pass at this checkpoint.

@@ -58,7 +58,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     }
     for (unsigned i=0;i<5;++i)
         check(mem.load32(object+0x1a8+8*i)==0x3f800000 && mem.load32(object+0x1ac+8*i)==0x3f800000);
-    check(owned.size()==37 && heap.blocks.size()==(thread_args?80u:58u) && heap.used==(thread_args?55216u:40800u));
+    check(owned.size()==37 && heap.blocks.size()==(thread_args?101u:58u) && heap.used==(thread_args?57872u:40800u));
     std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes and volume values remain intact\n";
 }
 

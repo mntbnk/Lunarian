@@ -143,7 +143,7 @@ stop explicitly; audio and the title screen remain unimplemented.
 A sixteenth mode (`--thread-args`) copies valid positive-length thread arguments
 into each child's stack, with the PSP alignment and entry-frame layout. The game
 now prepares Bgm0/Bgm1 with separate index arguments and commits their IDs. Both
-are ready but have not executed. Sound-main now initializes its vector state and
-five pools, then stops at untranslated `0x08927910` (133 routines). Pool contents,
-allocation bitmaps and the earlier objects are checked. Earlier modes retain
-their previous strict stops.
+are ready but have not executed. Sound-main now completes its four initialization
+calls and reaches untranslated processing at `0x0892D8BC` (139 routines). Collection
+graphs, pool bitmaps and the earlier objects are checked. No processing iteration
+or audio output has completed. Earlier modes retain their previous strict stops.

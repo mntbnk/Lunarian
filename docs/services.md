@@ -836,3 +836,35 @@ service, interpreter or JIT was introduced. This validates fresh initialization
 only: the optional existing-pool cleanup branch in 0x0892811C has not run and
 its cleanup target remains untranslated. Next: review 0x08927910 and its
 reachable constructor 0x08927680. No audio output or title screen is supported.
+
+The next increment adds initializer 0x08927910, its 0x08927680 constructor,
+three collection helpers at 0x08A2BAC8/0x08A2BC10/0x08A2BD58 and getter
+0x0892DBA8 (139 routines). Fresh native startup now completes all four
+initialization calls at the start of MyThread-Sound-Main. The getter returns
+the real main sound object; the worker's loop takes its zero-flag processing
+branch and stops at untranslated 0x0892D8BC, RA 0x08932E28, SP 0x09FC3EB0,
+UID 0x106, with a0 equal to global 0x08ACA178. The processing function has not
+executed and no iteration is complete.
+
+Global 0x08AC9D98 now points to a root (4 bytes requested/16 aligned) and
+collection object (28 requested/32 aligned). The collection contains three
+16-byte containers, each with a 32-entry pool of 16-byte nodes and one initialized
+sentinel. Their bitmaps have only bit 0 set. It also holds a type-2 sync object
+with real lightweight mutex UID 0x2005 and two empty 32-entry pools of 12-byte
+and 8-byte records. Checks validate descriptors, exact backing allocations,
+bitmaps, root/container/sentinel links, initialized node fields, collection flag,
+sync fields and host/guest mutex association.
+
+This adds 21 allocations and 2656 used bytes. The checked heap is now 101 blocks/
+57872 used bytes; collection/pool checks cover 41 distinct allocation blocks
+across the earlier and new graphs. Six lightweight mutexes have 102 balanced
+boot lock/unlock pairs. Both regular mutexes remain unlocked after two each.
+No HLE service was added: existing memory, pool and lightweight mutex models
+handled this observed setup. Wider container fallback/lifecycle behavior is
+not established by the successful 32-entry construction path.
+
+Nine threads and the prior three context switches remain. Bgm0/Bgm1 are ready
+and unexecuted, retaining copied indices and committed IDs. Earlier objects,
+paused stacks/contexts and pending callbacks remain checked. Next: inspect and
+translate the main processing function. No audio import/output, title screen,
+gameplay, saves, interpreter or JIT fallback is claimed.
