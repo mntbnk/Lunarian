@@ -485,3 +485,28 @@ Evidence: local/reports/boot-probe-semaphores.log.
 Next: inspect/translate sound-thread startup and its real audio/service needs.
 No sound, callbacks, general timing/idle, renderer/title screen, gameplay,
 storage/saves, interpreter/JIT or publishing claimed.
+
+## 2026-11-13 — first sound-thread allocations execute
+
+Reviewed and translated sound entry 0x08932DCC and state initializer
+0x0892C2F8 (109 routines total). The existing --semaphores mode now executes
+these routines using the existing memory and mutex services. It allocates
+540 bytes for the cleared sound state (544 after alignment) and 0x8BE8 bytes
+for the pending sound object (0x8BF0 after alignment). The next strict stop is
+untranslated constructor 0x0892BF90, RA 0x0892C3B4, SP 0x09FC3EA0, UID 0x106.
+The constructor has not run and its global pointer is still uncommitted.
+
+Checks now require exact live allocations, all 540 cleared bytes, intact live
+return frames, complete manager partition/accounting (21 blocks/37568 used
+bytes), 21 balanced boot mutex pairs, unchanged device objects, paused
+threads and pending callbacks. The initial run deliberately failed the old
+exact-stop assertion when execution advanced; that failure was not suppressed.
+All fourteen probe modes and existing service tests pass with the new checkpoint.
+Evidence: local/reports/boot-probe-sound-state.log.
+
+Next: translate the sound-object constructor and its reachable helpers. Static
+inspection also finds later sound-worker creation with a four-byte argument;
+the current StartThread model supports zero arguments, so real argument
+copying will be needed if execution reaches that call. This is a future
+requirement, not working behavior. No audio import has been reached by this
+new path. No new HLE, interpreter/JIT, title screen, gameplay, saves or publishing.

@@ -636,6 +636,23 @@ back to the waiter and executing its continuation. Tests also cover FIFO order,
 nonpreempting wakes, no lost token on refusal, counts/overflow, isolation,
 callback-owner guards, unsupported contracts, idle refusal and unknown IDs.
 All fourteen probes pass. Native semaphore contention/wakeup has not been observed;
-the unit checks do not claim it has. Next: inspect/translate the sound-worker entry.
+the unit checks do not claim it has. This was the checkpoint before sound startup.
 No callback delivery, WakeupThread, rendering/title screen, gameplay, saves,
 interpreter or JIT fallback is claimed.
+
+Sound startup now adds the reviewed worker entry (0x08932DCC, 0x9C bytes) and
+state initializer (0x0892C2F8, 0xEC bytes), bringing the corpus to 109 routines.
+The same --semaphores mode executes their real allocation/zero-fill calls and
+stops at untranslated object constructor 0x0892BF90, RA 0x0892C3B4,
+SP 0x09FC3EA0, UID 0x106. No new host service was added. Two more manager
+lock/unlock pairs execute, for 21 balanced pairs before synthetic checks.
+
+The sound state at global 0x08ACA174 owns 544 bytes (540 requested and cleared);
+the pending constructor receives a distinct 0x8BF0-byte block (0x8BE8 requested).
+The object global 0x08ACA178 remains zero because its constructor has not run.
+Checks verify exact allocation sizes, cleared state, both live return frames,
+complete heap partition/accounting (21 blocks, 37568 used bytes), old device
+objects and unchanged paused stacks/contexts and callback notifications.
+The kernel/service implementations remain the same bounded PSP HLE models;
+there is no audio backend, interpreter or JIT fallback. Later sound code is
+not established compatible by these allocations.

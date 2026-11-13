@@ -89,6 +89,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'object_semaphore_lock,0x08932194,0x44'
     'object_semaphore_unlock,0x089321D8,0x40'
     'worker_sleep_wrapper,0x0893276C,0x80'
+    'sound_worker_entry,0x08932DCC,0x9C'
+    'sound_state_initialize,0x0892C2F8,0xEC'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }

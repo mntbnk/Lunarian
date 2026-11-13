@@ -197,7 +197,7 @@ int main(int argc, char **argv) {
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
                                         ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history);
-                                        if (mutexes.creates!=3 || mutexes.locks!=19 || mutexes.unlocks!=19 ||
+                                        if (mutexes.creates!=3 || mutexes.locks!=21 || mutexes.unlocks!=21 ||
                                             constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
                                             stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||
                                             interrupts.resumes!=1 || manager!=0x08b0a010 || size!=0x013ffc00 ||
@@ -218,7 +218,7 @@ int main(int argc, char **argv) {
                                             return runtime.memory().load32(0x08ac9730)==0;
                                         };
                                         if (!pending_intact()) return 11;
-                                        ff4::check_startup_objects(runtime,manager,size,19,1200);
+                                        ff4::check_startup_objects(runtime,manager,size,21,37568);
                                         const auto root=runtime.memory().load32(0x08ac9720);
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
