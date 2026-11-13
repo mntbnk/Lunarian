@@ -145,3 +145,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Callback test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Callback tests failed' }
 & "$out/boot-probe.exe" $elf --callbacks
 if ($LASTEXITCODE -ne 10) { throw 'Callback execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-memstick-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-memstick-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Memory Stick test compilation failed' }
+& "$out/test-memstick-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Memory Stick tests failed' }
+& "$out/boot-probe.exe" $elf --memstick
+if ($LASTEXITCODE -ne 10) { throw 'Memory Stick execution probe failed' }

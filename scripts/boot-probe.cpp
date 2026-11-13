@@ -8,6 +8,7 @@
 #include "mutex-checks.hpp"
 #include "manager-checks.hpp"
 #include "callback-services.hpp"
+#include "memstick-services.hpp"
 #include "allocator-checks.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
@@ -25,7 +26,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool callbacks=argc==3 && std::string(argv[2])=="--callbacks";
+    const bool memstick=argc==3 && std::string(argv[2])=="--memstick";
+    const bool callbacks=memstick || (argc==3 && std::string(argv[2])=="--callbacks");
     const bool mutex=callbacks || (argc==3 && std::string(argv[2])=="--mutex");
     const bool allocator=mutex || (argc==3 && std::string(argv[2])=="--allocator");
     const bool console=allocator || (argc==3 && std::string(argv[2])=="--stdout");
@@ -49,6 +51,8 @@ int main(int argc, char **argv) {
         };
         ff4::CallbackServices callback_state;
         callback_state.current_thread=mutexes.current_thread;
+        // A virtual inserted/FAT-ready device profile; no filesystem is mounted.
+        ff4::MemoryStickServices memory_stick{callback_state,true,true};
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -74,6 +78,7 @@ int main(int argc, char **argv) {
             if (allocator) interrupts.bind(runtime);
             if (mutex) mutexes.bind(runtime);
             if (callbacks) callback_state.bind(runtime);
+            if (memstick) memory_stick.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -131,6 +136,53 @@ int main(int argc, char **argv) {
                         if (mutex) {
                             std::cout << "Mutex creates=" << std::dec << mutexes.creates << " locks=" << mutexes.locks
                                       << " unlocks=" << mutexes.unlocks << '\n';
+                            if (memstick) {
+                                std::cout << "MS registrations=" << memory_stick.registrations.size()
+                                          << " callbacks=" << callback_state.objects.size() << '\n';
+                                for (const auto &[id,cb]:callback_state.objects)
+                                    std::cout << "CB " << std::hex << id << " pending=" << cb.notify_count
+                                              << " arg=" << cb.notify_argument << '\n';
+                                if (runtime.stop_reason()!="No recompiled function registered at 0x088F0D0C" ||
+                                    cpu.pc!=0x088f0d0c || cpu.gpr[31]!=0x088f0eb0 || cpu.gpr[29]!=0x09fdfa00 ||
+                                    mutexes.creates!=3 || mutexes.locks!=16 || mutexes.unlocks!=16 ||
+                                    mutexes.objects.size()!=3 || !mutexes.objects.contains(0x2000) ||
+                                    mutexes.objects.at(0x2000).address!=0x08af3f08 ||
+                                    constructors_entered.size()!=39 || stdio.output.size()!=8 ||
+                                    stdio.writes!=1 || stdio.descriptor_queries!=1 ||
+                                    !interrupts.enabled || interrupts.suspends!=1 || interrupts.resumes!=1 ||
+                                    manager!=0x08b0a010 || size!=0x013ffc00 ||
+                                    partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
+                                    runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100 ||
+                                    memory_stick.registrations!=std::vector<std::uint32_t>{0x3000} ||
+                                    callback_state.objects.size()!=1 || !callback_state.objects.contains(0x3000) ||
+                                    callback_state.owned.size()!=1 || !callback_state.owned.contains(0x100) ||
+                                    callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000}) return 11;
+                                const auto &cb=callback_state.objects.at(0x3000);
+                                if (cb.owner!=0x100 || cb.entry!=0x088fe4c4 || cb.common_argument!=0 ||
+                                    cb.notify_count!=1 || cb.notify_argument!=1 || runtime.has_function(cb.entry) ||
+                                    runtime.memory().load32(0x08ac9730)!=0 ||
+                                    runtime.memory().load32(0x08aca1e0)!=0) return 11;
+                                for (const auto &[id,obj]:mutexes.objects) {
+                                    if (!runtime.memory().contains(obj.address,32) || obj.attributes!=0x300) return 11;
+                                    for (unsigned i=0;i<8;++i) {
+                                        const auto expected=i==2?0x300u:(i==4?id:0u);
+                                        if (runtime.memory().load32(obj.address+4*i)!=expected) return 11;
+                                    }
+                                }
+                                const auto root=runtime.memory().load32(0x08ac9720);
+                                if (!runtime.memory().contains(root,128)) return 11;
+                                ff4::check_startup_objects(runtime,manager,size,16,1056);
+                                ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
+                                check_recompiled_mutex(runtime);
+                                if (mutexes.locks!=18 || mutexes.unlocks!=18) return 11;
+                                ff4::check_recompiled_manager(runtime,manager,size);
+                                check_recompiled_allocator(runtime,manager,size);
+                                if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes ||
+                                    cb.notify_count!=1 || cb.notify_argument!=1 ||
+                                    runtime.memory().load32(0x08ac9730)!=0) return 11;
+                                std::cout << "Memory Stick notification remains pending; no callback delivery claimed\n";
+                                return 10;
+                            }
                             const auto expected_reason=callbacks?"Missing HLE import IoFileMgrForUser::sceIoDevctl":
                                 "Missing HLE import ThreadManForUser::sceKernelCreateCallback";
                             if (runtime.stop_reason()!=expected_reason ||

@@ -95,3 +95,10 @@ The buffer setup and part of the following device constructor now run as well
 the missing `sceIoDevctl` service. Callback registration is tested; execution,
 notifications, storage devices and completion of that constructor are not yet
 implemented. No callback is silently skipped or reported as executed.
+
+A tenth mode (`--memstick`) models the observed device callback-registration
+request with an explicit virtual inserted/FAT-ready profile. It queues one
+notification and completes the device constructor, then stops at untranslated
+`0x088F0D0C`. Checks verify the completed links, third mutex and retained pending
+notification. This profile has no filesystem or save support. Callback delivery,
+card transitions and other device requests remain unimplemented.

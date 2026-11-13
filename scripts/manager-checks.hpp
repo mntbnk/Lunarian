@@ -72,12 +72,12 @@ inline void check_startup_objects(psprecomp::Runtime &rt,std::uint32_t manager,s
     check(mem.load32(mutex+24)==0 && mem.load32(mutex+28)==0 &&
         mem.load32(mutex+32)==0x300 && mem.load32(mutex+40)==0x2001);
     check(heap.blocks.size()==expected_blocks && heap.used==expected_used);
-    std::cout << "Startup objects/pools and complete manager list/accounting checks passed ("
+    std::cout << std::dec << "Startup objects/pools and complete manager list/accounting checks passed ("
               << heap.blocks.size() << " blocks, " << heap.used << " used bytes)\n";
 }
 
 inline void check_device_setup(psprecomp::Runtime &rt,std::uint32_t manager,std::uint32_t size,
-                               std::uint32_t device_object,std::uint32_t callback_id) {
+                               std::uint32_t device_object,std::uint32_t callback_id,bool completed=false) {
     const auto heap=inspect_manager(rt,manager,size);
     auto &mem=rt.memory();
     auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
@@ -91,6 +91,23 @@ inline void check_device_setup(psprecomp::Runtime &rt,std::uint32_t manager,std:
         root==sample_buffer || root==device_object || sample_buffer==device_object ||
         mem.load32(0x08ac9730)!=0 || (callback_id && mem.load32(device_object)!=callback_id))
         throw std::runtime_error("Buffer/device construction state mismatch");
+    if (completed) {
+        const auto mutex=mem.load32(root+32);
+        if (!allocated(mutex,56) || mem.load32(root)!=device_object || mem.load32(root+28)!=root+8 ||
+            mem.load32(mutex)!=2 || mem.load32(mutex+4)!=0xffffffff || mem.load32(mutex+8)!=0 ||
+            mem.load32(mutex+20)!=mutex+24 || mem.load32(mutex+40)!=0x2002 ||
+            mem.load8(device_object+0x10a)!=1 || mem.load32(device_object+0x114)!=0xffffffff ||
+            mem.load8(device_object+0x118)!=1)
+            throw std::runtime_error("Completed Memory Stick object links/defaults mismatch");
+        for (unsigned i=0;i<32;++i) {
+            const auto expected=i==0?device_object:(i==7?root+8:(i==8?mutex:0));
+            if (mem.load32(root+4*i)!=expected) throw std::runtime_error("Device root initialization mismatch");
+        }
+        for (unsigned i=0;i<16;++i)
+            if (mem.load8(device_object+0x119+i)!=0) throw std::runtime_error("Device child initialization mismatch");
+        std::cout << "Eight-entry buffer and completed Memory Stick object checks passed\n";
+        return;
+    }
     // The root was explicitly zero-filled. It has no child links until the
     // still-running constructor returns; checking this avoids claiming completion.
     for (unsigned i=0;i<128;++i)

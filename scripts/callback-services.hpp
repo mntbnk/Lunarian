@@ -4,8 +4,8 @@
 #include <map>
 
 namespace ff4 {
-// Creation/ownership only. Notification, dispatch, cancellation, deletion and
-// callback-enabled waits intentionally remain unbound until implemented.
+// Creation/ownership plus internal pending notifications. Guest notification,
+// dispatch, cancellation, deletion and callback-enabled waits remain unbound.
 struct CallbackServices {
     struct Callback {
         std::string name;
@@ -16,6 +16,17 @@ struct CallbackServices {
     std::map<std::uint32_t,std::vector<std::uint32_t>> owned;
     std::function<std::uint32_t()> current_thread;
     std::uint32_t next_id=0x3000;
+    bool queue_notification(psprecomp::Runtime &rt,std::uint32_t id,std::uint32_t argument) {
+        auto found=objects.find(id);
+        if (found==objects.end()) { rt.stop("Cannot notify unknown callback"); return false; }
+        auto &cb=found->second;
+        if (cb.notify_count>=0x7fffffff) {
+            rt.stop("Diagnostic callback notification count limit"); return false;
+        }
+        ++cb.notify_count;
+        cb.notify_argument=argument; // repeated notifications retain the latest argument
+        return true; // queued, never interpreted as delivered
+    }
     void bind(psprecomp::Runtime &rt) {
         rt.register_hle("ThreadManForUser",0xe81caf8f,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {

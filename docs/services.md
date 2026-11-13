@@ -371,3 +371,47 @@ callback delivery, not an unconditional success return. There is no storage
 mount, savedata, callback notification/dispatch/cancellation/deletion/wait support,
 general scheduler, interpreter or JIT. All nine probes and earlier synthetic
 checks pass at their explicit incomplete checkpoints.
+
+## Memory Stick registration and retained pending notification
+
+The new --memstick mode binds sceIoDevctl (0x54F5FB11) only for fatms0: command
+0x02415821, with no output buffer. It retains callback IDs in a per-device list,
+including duplicates, up to the inspected 32-registration limit. Input must be
+at least four bytes and fully mapped; its first word must name a callback in
+this runtime. Invalid input/ID/capacity returns 0x80010016 without state mutation.
+Other devices/commands/output contracts stop explicitly. Unregister and other
+commands are not blanket-success handlers.
+
+The probe explicitly chooses an emulated inserted/FAT-ready profile, not host
+hardware detection or a working mounted filesystem. Successful registration
+queues a notification: increment that callback's pending count and retain the
+latest argument (1 for this profile). An absent-card profile registers without
+notification; inserted but FAT-unassigned queues argument 0. The notification
+helper is internal only: guest NotifyCallback, delivery and callback-enabled
+wait APIs remain unbound. A diagnostic signed-count cap stops with registration
+rollback instead of silently overflowing or claiming delivery.
+
+Behavioral references, inspected directly without copying/linking source:
+[PPSSPP sceIo.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceIo.cpp)
+(fatms0: registration), [sceKernelThread.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp)
+(__KernelNotifyCallback pending count/latest argument), and
+[MemoryStick.h](https://github.com/hrydgard/ppsspp/blob/master/Core/HW/MemoryStick.h)
+(card and FAT state values). Wait wakeups and rescheduling from the reference
+are not implemented here; current boot uses only its single running thread.
+
+The actual recompiled constructor now returns and links its child and mutex to
+the root. It sets the inspected child defaults, creates a third modeled mutex,
+and reaches untranslated 0x088F0D0C, RA 0x088F0EB0, SP 0x09FDFA00. Corpus remains
+93 routines. Manager checks pass with 16 blocks and 1056 used bytes. Boot has
+16 balanced lock/unlock pairs. All three mutex workareas are checked unlocked.
+The callback still has count=1/argument=1, its entry remains untranslated, and
+the game's notification counter is zero. Post-checkpoint synthetic manager,
+mutex and libc tests preserve that pending signal and do not resume boot.
+
+New tests cover registration state, duplicates/capacity, repeated notification
+aggregation, per-runtime isolation, absent/FAT-unready profiles, input/register
+preservation, invalid ranges/IDs, explicit unsupported requests, missing target
+and notification-cap rollback. All ten probes pass. No filesystem, savedata,
+dynamic insertion/ejection fanout, callback dispatch, interpreter or JIT exists.
+Next untranslated routine is startup exit-callback setup; delivery remains a
+required task when callback checking/waits are reached, not a completed feature.

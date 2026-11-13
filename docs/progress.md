@@ -329,3 +329,29 @@ and possible immediate notification. Next: model device registration and pending
 notifications, then actual callback delivery when the game requests it. No
 notification is discarded or fabricated as completed. No title screen, storage,
 gameplay, saves, interpreter/JIT or publication claimed.
+
+## 2026-11-13 — Memory Stick registration queues a real pending signal
+
+Added a narrow fatms0: devctl handler for the observed callback-registration
+command and internal pending notification state. The probe explicitly models a
+virtual inserted/FAT-ready device, with no filesystem mounted. Registration
+records UID 0x3000 and queues count=1/argument=1; no notification is consumed or
+claimed delivered. Tests cover duplicates/capacity, absent/unready states,
+aggregation/latest argument, isolation, guards, errors and rollback on refusal.
+
+The new --memstick native path finishes the device constructor and creates its
+third mutex. All ten probe modes and tests pass. Full manager/object checks now
+verify 16 blocks, 1056 used bytes, completed child/mutex links/defaults and
+16 balanced boot lock/unlock pairs. The callback remains pending, its body is
+still untranslated, and the game's notification counter remains zero, including
+after synthetic recompiled allocator/mutex checks. Corpus remains 93 routines.
+
+The exploratory run failed the deliberate placeholder assertion at the new stop;
+the final probe asserts PC/RA/SP and recorded state. Current stop: untranslated
+0x088F0D0C, RA 0x088F0EB0, SP 0x09FDFA00. Evidence:
+local/reports/boot-probe-memstick.log. Numeric heap diagnostics now reset to decimal
+so hexadecimal CPU output cannot make block/byte counts ambiguous.
+
+Next: startup exit-callback setup at 0x088F0D0C, then actual callback delivery when
+requested. No filesystem/saves, dynamic card events, general scheduler, renderer,
+title screen, gameplay, interpreter/JIT or publishing claimed.
