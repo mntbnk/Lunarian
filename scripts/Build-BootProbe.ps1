@@ -126,6 +126,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
     'device_worker_present,0x0891D4F4,0x1C'
     'device_worker_request,0x0891D51C,0xB4'
     'thread_table_id,0x08932610,0x28'
+    'startup_thread_status_group,0x089325B0,0x60'
+    'startup_thread_status,0x0893254C,0x64'
 ) | Set-Content "$out/functions.csv"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/discover-leaf-initializers.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/discover-leaf-initializers.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Leaf discovery build failed' }
@@ -256,3 +258,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Vblank test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Vblank tests failed' }
 & "$out/boot-probe.exe" $elf --vblank-waits
 if ($LASTEXITCODE -ne 10) { throw 'Vblank execution probe failed' }
+& "$PSScriptRoot/Build-VfpuProbe.ps1"
+& "$out/boot-probe.exe" $elf --vfpu-threads
+if ($LASTEXITCODE -ne 10) { throw 'VFPU thread execution probe failed' }

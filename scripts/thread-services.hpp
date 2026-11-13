@@ -1,6 +1,7 @@
 #pragma once
 #include "psprecomp/runtime.hpp"
 #include "user-memory.hpp"
+#include "vfpu-thread-state.hpp"
 #include <map>
 #include <optional>
 #include <vector>
@@ -36,6 +37,7 @@ struct ThreadServices {
     bool allow_wait_switches=false;
     bool allow_start_arguments=false;
     bool allow_multiple_timers=false;
+    bool allow_vfpu_threads=false;
     unsigned argument_starts=0;
     std::uint64_t argument_bytes=0;
     std::function<bool()> can_handoff;
@@ -368,6 +370,7 @@ struct ThreadServices {
                 const auto k0=prepare_stack(rt,t,id);
                 auto &child=t.context;
                 child={}; child.pc=t.entry;
+                if (t.attributes&0x4000) initialize_vfpu_thread(child);
                 t.wakeup_count=0;
                 child.gpr[26]=k0; child.gpr[28]=t.gp;
                 const auto argument_base=k0-static_cast<std::uint32_t>(aligned_args);
@@ -402,7 +405,8 @@ struct ThreadServices {
                 const auto size=ctx.gpr[7], attributes=ctx.gpr[8], options=ctx.gpr[9];
                 // Restrict the modeled contract explicitly instead of pretending
                 // to implement options, kernel threads or alternate stack modes.
-                if ((attributes!=0x80000000 && !(allow_user_workers && attributes==0)) || options!=0) {
+                if ((attributes!=0x80000000 && !(allow_user_workers &&
+                     (attributes==0 || (allow_vfpu_threads && attributes==0x4000)))) || options!=0) {
                     rt.stop("Unsupported thread creation attributes/options"); return;
                 }
                 if (size<0x200) { ctx.set_gpr(2,0x80020194); return; }

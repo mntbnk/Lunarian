@@ -1026,3 +1026,37 @@ sound-main and the device; Bgm workers remain ready/unexecuted. Synthetic tests
 verify simultaneous deadlines, rational cadence/overflow, no early expiry,
 registration-order release, actual continuation after expiry and atomic refusal.
 No native timer expiry, audio, rendered frame, title screen or interpreter/JIT.
+
+### Opt-in VFPU thread creation
+
+The pinned decoder, emitter, CPU helpers and tests were inspected for actual
+VFPU lowering and unsupported stops. New --vfpu-threads mode admits the observed
+0x4000 flag with null options, preserving the old nineteen modes. Started VFPU
+threads receive neutral prefixes and reviewed control values, plus explicit
+diagnostic NaN lane poison; they do not inherit the parent's VFPU state.
+This does not implement disabled-coprocessor faults or ChangeCurrentThreadAttr.
+The reference profile and instruction-coverage limits are in
+[vfpu-review.md](vfpu-review.md). No source was copied/linked.
+
+The separate Build-VfpuProbe.ps1 generates a synthetic ELF and AOT C++, compiles
+and executes vector-add, vector zero/identity and integer-immediate operations.
+It also requires an unknown VFPU encoding to stop without changing lane data.
+Tests verify all initial controls/lanes and preservation of parent state. The
+lane poison is a diagnostic choice, not a hardware guarantee. Other VFPU
+families/edge behavior remain unvalidated; successful synthetic arithmetic does
+not establish game-side VFPU compatibility.
+
+Native startup creates UID 0x109, MyThread-Main, entry 0x08932904, priority 0x20,
+attributes 0x4000, stack [0x09FA4000,0x09FAC000). It is ready with neutral
+controls, independent lanes, SP/FP/RA 0x09FABEC0 and K0 0x09FABF00. It has not
+executed: its equal priority does not preempt active user_main. The game commits
+table index 0 to 0x109. Ten threads now exist; five switches and the pending
+virtual delay/vblank deadlines remain unchanged at time zero.
+
+Two reviewed startup-status helpers are translated (146 game routines). They
+reach missing sceKernelGetThreadExitStatus, NID 0x3B183E26, PC 0x08A2F7B8,
+RA 0x08932584, SP 0x09FDF9E0, current UID 0x100, queried UID 0x101.
+The name/NID was verified by SHA-1. No exit status is fabricated. All prior
+heap/object, callback, mutex, child argument and paused-stack/context checks
+remain. Next: implement the observed thread-status query contract. Native VFPU
+execution, timer expiry, audio, rendering, title screen and interpreter/JIT remain absent.

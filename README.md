@@ -167,3 +167,10 @@ deadlines. The device blocks on its next modeled vblank and `user_main` resumes,
 commits the sound-main ID, then stops at an unsupported VFPU thread-creation flag.
 Virtual time is still zero: no deadline expired, vblank occurred or frame rendered.
 VFPU thread setup is the next review step; this is still startup, before a title screen.
+
+A twentieth mode (`--vfpu-threads`) admits the observed VFPU creation flag and
+initializes independent vector/control state. A separate generated-code fixture
+tests a limited VFPU subset and strict unsupported-opcode stopping. The game
+creates MyThread-Main as ready, then stops at missing `sceKernelGetThreadExitStatus`.
+That main thread has not executed. See [VFPU review](docs/vfpu-review.md) for scope;
+this does not establish full VFPU, audio, rendering or title-screen compatibility.

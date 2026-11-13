@@ -4,10 +4,14 @@
 namespace ff4 {
 inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
     const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
-    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false) {
+    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false,bool vfpu_threads=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    if (vblank_waits) {
+    if (vfpu_threads) {
+        check(rt.stop_reason()=="Missing HLE import ThreadManForUser::0x3B183E26" && cpu.pc==0x08a2f7b8 &&
+              cpu.gpr[29]==0x09fdf9e0 && cpu.gpr[31]==0x08932584 && cpu.gpr[26]==0x09fdff00 &&
+              cpu.gpr[4]==0x101 && psprecomp::runtime_thread_uid()==0x100 && rt.has_function(cpu.pc));
+    } else if (vblank_waits) {
         check(rt.stop_reason()=="Unsupported thread creation attributes/options" && cpu.pc==0x08a2f7d0 &&
               cpu.gpr[29]==0x09fdf9d0 && cpu.gpr[31]==0x08932488 && cpu.gpr[26]==0x09fdff00 &&
               cpu.gpr[4]==0x08a703d0 && cpu.gpr[5]==0x08932904 && cpu.gpr[6]==0x20 &&
@@ -46,10 +50,11 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     if (thread_args) { ready.push_back(0x107); ready.push_back(0x108); }
     if (wakeups && !timed_waits) ready.push_back(0x102);
     if (vblank_waits) ready.erase(std::find(ready.begin(),ready.end(),0x100));
-    check(threads.threads.size()==(thread_args?9u:(kernel_mutexes?8u:7u)) &&
-          threads.next_id==(thread_args?0x109u:(kernel_mutexes?0x108u:0x107u)) &&
-          threads.memory.blocks.size()==(thread_args?12u:(kernel_mutexes?11u:10u)) &&
-          threads.stack_top==(thread_args?0x09fac000u:(kernel_mutexes?0x09fb4000u:0x09fbc000u)) &&
+    if (vfpu_threads) ready.push_back(0x109);
+    check(threads.threads.size()==(vfpu_threads?10u:(thread_args?9u:(kernel_mutexes?8u:7u))) &&
+          threads.next_id==(vfpu_threads?0x10au:(thread_args?0x109u:(kernel_mutexes?0x108u:0x107u))) &&
+          threads.memory.blocks.size()==(vfpu_threads?13u:(thread_args?12u:(kernel_mutexes?11u:10u))) &&
+          threads.stack_top==(vfpu_threads?0x09fa4000u:(thread_args?0x09fac000u:(kernel_mutexes?0x09fb4000u:0x09fbc000u))) &&
           threads.ready_queue==ready);
     for (const auto &[id,t]:threads.threads) {
         check(t.running==(id==(vblank_waits?0x100u:(timed_waits?0x102u:0x106u))) && t.sleeping==(id==0x102 && !wakeups) &&
@@ -118,9 +123,22 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         check(threads.vblank_waits==1 && threads.expired_vblank_waits==0 && threads.timer_serial==2 &&
               threads.threads.at(0x102).delay_until==16684 && threads.threads.at(0x102).timer_order==2 &&
               threads.threads.at(0x106).timer_order==1 && mem.load32(0x08aca330)==0x106 &&
-              mem.load32(0x08aca290)==0xffffffff);
-        std::cout << "Native simultaneous delay/vblank waits, real parent resumption, sound ID commit and unsupported attribute checks passed\n";
+              mem.load32(0x08aca290)==(vfpu_threads?0x109u:0xffffffffu));
+        std::cout << "Native simultaneous delay/vblank waits, real parent resumption and sound ID commit checks passed\n";
     } else check(threads.vblank_waits==0 && threads.expired_vblank_waits==0);
+    if (vfpu_threads) {
+        const auto &main=threads.threads.at(0x109); const auto &ctx=main.context;
+        const std::array<std::uint32_t,16> controls{0xe4,0xe4,0,0x3f,0,0,0,0x7772ceab,
+            0x3f800001,0x3f800002,0x3f800004,0x3f800008,0x3f800000,0x3f800000,0x3f800000,0x3f800000};
+        check(main.name=="MyThread-Main" && main.entry==0x08932904 && main.priority==0x20 && main.attributes==0x4000 &&
+              main.stack_base==0x09fa4000 && main.stack_size==0x8000 && main.ready && !main.running &&
+              ctx.pc==main.entry && ctx.gpr[4]==0 && ctx.gpr[5]==0 && ctx.gpr[26]==0x09fabf00 &&
+              ctx.gpr[29]==0x09fabec0 && ctx.gpr[30]==ctx.gpr[29] && ctx.gpr[31]==ctx.gpr[29] &&
+              ctx.gpr[28]==threads.threads.at(0x100).gp && ctx.fcr31==0xe00 && ctx.vfpu_ctrl==controls &&
+              !rt.has_function(main.entry) && rt.has_function(ctx.gpr[31]));
+        for (const auto value:ctx.vfpu) check(std::bit_cast<std::uint32_t>(value)==0x7f800001);
+        std::cout << "Native VFPU main-thread creation/start commit, independent control profile and unexecuted ready context checks passed\n";
+    }
     std::cout << "Native semaphore/sleep, parent commits and sound-thread selection checks passed\n";
 }
 }

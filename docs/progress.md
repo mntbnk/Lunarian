@@ -883,3 +883,41 @@ local/reports/boot-probe-vblank.log. Next: review VFPU thread initialization
 and framework instruction coverage. No virtual expiry, audio, rendered output,
 title screen, gameplay, saves, interpreter/JIT or publishing claimed.
 All nineteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-14 — reviewed VFPU start profile and ready main game thread
+
+Inspected the pinned framework's decoder/emitter/context helpers and VFPU tests.
+It has genuine AOT lowering for multiple families and explicit unsupported
+stops, but broad VFPU correctness is unestablished. Added an opt-in start profile
+for the observed 0x4000 thread flag, with neutral prefixes, reviewed control
+values and independent diagnostic NaN lanes. Reserved contents/poison are not
+claimed as hardware behavior. References and limitations: docs/vfpu-review.md.
+No source was copied/linked; no interpreter/JIT was enabled.
+
+Build-VfpuProbe.ps1 creates a standalone synthetic ELF, generates/compiles C++
+and executes nonuniform vector addition, zero/identity and immediate loading.
+Tests check initial state, independent parent/child data and explicit rejection
+of an unsupported VFPU opcode without lane changes. This is limited synthetic
+coverage; it does not prove native game VFPU compatibility.
+
+New --vfpu-threads mode creates MyThread-Main, UID 0x109, entry 0x08932904,
+priority 0x20, attr 0x4000, a separate 32 KiB stack and expected controls/TLS.
+The equal-priority thread becomes ready without preempting user_main and has
+not executed. Table index 0 is committed to 0x109. Ten threads now exist; the
+five prior switches and pending delay/vblank deadlines remain at virtual time 0.
+
+Translated two startup-status helpers (146 game routines). Current stop is
+missing sceKernelGetThreadExitStatus, NID 0x3B183E26, PC 0x08A2F7B8,
+RA 0x08932584, SP 0x09FDF9E0, UID 0x100, querying background UID 0x101.
+The name/NID was verified by SHA-1; no status is guessed. Heap remains 101 blocks/
+57872 used bytes, with all previous graphs, mutexes, callbacks, Bgm arguments
+and paused contexts/stacks checked.
+
+Exploratory guards exposed untranslated 0x089325B0, then the missing status
+service after reviewing/translating its helpers. Evidence:
+local/reports/boot-probe-vfpu-discovery.log,
+local/reports/boot-probe-vfpu-status-discovery.log and
+local/reports/boot-probe-vfpu-threads.log. Next: the actual status-query contract.
+No game-side VFPU execution, native timer expiry, audio, rendered frame, title
+screen, gameplay, saves or publishing claimed.
+All twenty probe modes, existing service tests and the generated-code VFPU fixture pass.

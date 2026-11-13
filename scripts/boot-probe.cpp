@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool vblank_waits=argc==3 && std::string(argv[2])=="--vblank-waits";
+    const bool vfpu_threads=argc==3 && std::string(argv[2])=="--vfpu-threads";
+    const bool vblank_waits=vfpu_threads || (argc==3 && std::string(argv[2])=="--vblank-waits");
     const bool timed_waits=vblank_waits || (argc==3 && std::string(argv[2])=="--timed-waits");
     const bool wakeups=timed_waits || (argc==3 && std::string(argv[2])=="--wakeups");
     const bool thread_args=wakeups || (argc==3 && std::string(argv[2])=="--thread-args");
@@ -59,6 +60,7 @@ int main(int argc, char **argv) {
         threads.allow_wait_switches=semaphores;
         threads.allow_start_arguments=thread_args;
         threads.allow_multiple_timers=vblank_waits;
+        threads.allow_vfpu_threads=vfpu_threads;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
@@ -212,7 +214,7 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
                                         if (thread_args) ff4::check_sound_pools(runtime,manager,size,mutexes);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
