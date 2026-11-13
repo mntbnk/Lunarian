@@ -213,3 +213,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Kernel mutex test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Kernel mutex tests failed' }
 & "$out/boot-probe.exe" $elf --kernel-mutexes
 if ($LASTEXITCODE -ne 10) { throw 'Kernel mutex execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-thread-arguments.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-thread-arguments.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Thread argument test compilation failed' }
+& "$out/test-thread-arguments.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Thread argument tests failed' }
+& "$out/boot-probe.exe" $elf --thread-args
+if ($LASTEXITCODE -ne 10) { throw 'Thread argument execution probe failed' }

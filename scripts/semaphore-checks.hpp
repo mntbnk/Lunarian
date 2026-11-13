@@ -4,10 +4,14 @@
 namespace ff4 {
 inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
     const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
-    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false) {
+    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    if (kernel_mutexes) {
+    if (thread_args) {
+        check(rt.stop_reason()=="No recompiled function registered at 0x0892666C" && cpu.pc==0x0892666c &&
+              cpu.gpr[29]==0x09fc3eb0 && cpu.gpr[31]==0x08932dec && cpu.gpr[26]==0x09fc3f00 &&
+              psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
+    } else if (kernel_mutexes) {
         check(rt.stop_reason()=="Unsupported worker start arguments" && cpu.pc==0x08a2f798 &&
               cpu.gpr[29]==0x09fc3e60 && cpu.gpr[31]==0x089324a0 && cpu.gpr[26]==0x09fc3f00 &&
               psprecomp::runtime_thread_uid()==0x106 && rt.has_function(cpu.pc));
@@ -19,17 +23,20 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
           history[0].wait==ThreadServices::WaitKind::none && history[1].from==0x102 && history[1].to==0x100 &&
           history[1].wait==ThreadServices::WaitKind::sleep && history[2].from==0x100 && history[2].to==0x106 &&
           history[2].wait==ThreadServices::WaitKind::none);
-    check(threads.threads.size()==(kernel_mutexes?8u:7u) && threads.next_id==(kernel_mutexes?0x108u:0x107u) &&
-          threads.memory.blocks.size()==(kernel_mutexes?11u:10u) &&
-          threads.stack_top==(kernel_mutexes?0x09fb4000u:0x09fbc000u) &&
-          threads.ready_queue==std::deque<std::uint32_t>{0x101,0x103,0x104,0x105,0x100});
+    auto ready=std::deque<std::uint32_t>{0x101,0x103,0x104,0x105,0x100};
+    if (thread_args) { ready.push_back(0x107); ready.push_back(0x108); }
+    check(threads.threads.size()==(thread_args?9u:(kernel_mutexes?8u:7u)) &&
+          threads.next_id==(thread_args?0x109u:(kernel_mutexes?0x108u:0x107u)) &&
+          threads.memory.blocks.size()==(thread_args?12u:(kernel_mutexes?11u:10u)) &&
+          threads.stack_top==(thread_args?0x09fac000u:(kernel_mutexes?0x09fb4000u:0x09fbc000u)) &&
+          threads.ready_queue==ready);
     for (const auto &[id,t]:threads.threads) {
         check(t.running==(id==0x106) && t.sleeping==(id==0x102) &&
-              t.ready==(id!=0x102 && id!=0x106 && id!=0x107) && !t.waiting_semaphore);
+              t.ready==(id!=0x102 && id!=0x106 && (id!=0x107 || thread_args)) && !t.waiting_semaphore);
         const auto block=threads.memory.blocks.find(t.stack_base);
         check(block!=threads.memory.blocks.end() && block->second.size==t.stack_size &&
               block->second.owner=="thread/"+t.name);
-        if (id==0x107) continue; // dormant context/stack checked at the new frontier
+        if (id==0x107 && !thread_args) continue; // dormant context checked at the old frontier
         check(rt.memory().load32(t.context.gpr[26]+0xc0)==id &&
               t.context.gpr[29]>=t.stack_base && t.context.gpr[29]<t.stack_base+t.stack_size);
     }
@@ -50,7 +57,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         });
     };
     auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
-    check(heap.blocks.size()==58 && heap.used==40800 && allocated(device,8) && allocated(slots,64));
+    check(heap.blocks.size()==(thread_args?60u:58u) && heap.used==(thread_args?41088u:40800u) && allocated(device,8) && allocated(slots,64));
     const auto sync=mem.load32(device+4); check(allocated(sync,56));
     check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
           mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));

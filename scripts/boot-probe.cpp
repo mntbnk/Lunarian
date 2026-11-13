@@ -33,7 +33,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool kernel_mutexes=argc==3 && std::string(argv[2])=="--kernel-mutexes";
+    const bool thread_args=argc==3 && std::string(argv[2])=="--thread-args";
+    const bool kernel_mutexes=thread_args || (argc==3 && std::string(argv[2])=="--kernel-mutexes");
     const bool semaphores=kernel_mutexes || (argc==3 && std::string(argv[2])=="--semaphores");
     const bool handoff=semaphores || (argc==3 && std::string(argv[2])=="--handoff");
     const bool workers=handoff || (argc==3 && std::string(argv[2])=="--workers");
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
         threads.allow_user_workers=workers;
         threads.allow_priority_handoff=handoff;
         threads.allow_wait_switches=semaphores;
+        threads.allow_start_arguments=thread_args;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
@@ -202,15 +204,15 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes);
-                                        ff4::check_sound_object(runtime,mutexes,manager,size);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args);
+                                        ff4::check_sound_object(runtime,mutexes,manager,size,thread_args);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
                                         else {
                                             std::cout << "Kernel mutex objects=" << kernel_mutex_state.objects.size()
                                                       << " locks=" << kernel_mutex_state.locks << " unlocks=" << kernel_mutex_state.unlocks << '\n';
-                                            ff4::check_sound_subworker_constructed(runtime,threads,kernel_mutex_state,manager,size);
+                                            ff4::check_sound_subworker_constructed(runtime,threads,kernel_mutex_state,manager,size,thread_args);
                                         }
-                                        if (mutexes.creates!=5 || mutexes.locks!=59 || mutexes.unlocks!=59 ||
+                                        if (mutexes.creates!=5 || mutexes.locks!=(thread_args?61u:59u) || mutexes.unlocks!=(thread_args?61u:59u) ||
                                             constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
                                             stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||
                                             interrupts.resumes!=1 || manager!=0x08b0a010 || size!=0x013ffc00 ||
@@ -231,7 +233,7 @@ int main(int argc, char **argv) {
                                             return runtime.memory().load32(0x08ac9730)==0;
                                         };
                                         if (!pending_intact()) return 11;
-                                        ff4::check_startup_objects(runtime,manager,size,58,40800);
+                                        ff4::check_startup_objects(runtime,manager,size,thread_args?60:58,thread_args?41088:40800);
                                         const auto root=runtime.memory().load32(0x08ac9720);
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);

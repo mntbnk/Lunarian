@@ -607,3 +607,37 @@ local/reports/boot-probe-kernel-mutex.log. Next: implement and test actual
 StartThread argument copying, then inspect the next reachable sound startup.
 No audio, title screen, gameplay, saves, interpreter/JIT or publishing claimed.
 All fifteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-13 — actual thread argument copies and both Bgm start commits
+
+Added opt-in positive-length StartThread argument copying and --thread-args mode.
+The PSP layout was checked in PPSSPP primary code: 16-byte argument reservation
+below TLS, then a 64-byte entry frame, a0=count/a1=child copy. All validation and
+scheduler guards run before mutation; the source is snapshotted before stack
+reset. Invalid/unmodeled source/size/capacity contracts stop honestly. Existing
+fifteen probe modes retain their earlier behavior. No new AOT routines (125 total).
+
+The game now completes subworker objects 0/1, creates and starts Bgm0/Bgm1 with
+private four-byte index arguments and commits their game table IDs 0x107/0x108.
+Both threads are ready, priority 0x21, entry 0x08932EB8; neither body has executed.
+The reused parent slot holds 1 while the first child's copy retains 0. The
+sound-main thread remains UID 0x106 and returns from the state initializer.
+Next stop: untranslated 0x0892666C, RA 0x08932DEC, SP 0x09FC3EB0.
+
+Checks cover both complete subworker graphs, distinct copied arguments, startup
+registers, stack alignment/padding, TLS/GP, return traps, actual ID commits and
+ready queues. Nine threads exist with the same three prior switches. Two regular
+mutexes are unlocked after two acquire/releases; five lightweight mutexes have
+61 balanced boot pairs. Heap remains a complete partition at 60 blocks/41088 used
+bytes. Paused contexts/stacks, old device objects and callbacks remain intact.
+
+New synthetic tests cover argument lengths 1/4/16/29, independent copies, child
+source aliasing, native entry consumption, deferred handoff and no-mutation
+refusals. The test harness initially failed compilation because framework
+function registration requires named, noncapturing function pointers; corrected
+before tests ran. The exploratory game run then deliberately failed its
+unreviewed-frontier guard at the new stop. Evidence:
+local/reports/boot-probe-thread-args-discovery.log and
+local/reports/boot-probe-thread-args.log. All sixteen probe modes and existing
+service tests pass. Next: inspect/translate 0x0892666C and its reachable helpers.
+No audio output, title screen, gameplay, saves, interpreter/JIT or publishing.

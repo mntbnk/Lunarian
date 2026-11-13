@@ -139,3 +139,9 @@ one mutex and finishes its first subworker object. It creates the Bgm0 thread,
 then stops because four-byte StartThread arguments are unsupported. That thread
 is dormant and has not executed. Mutex contention, timeouts and callback locks
 stop explicitly; audio and the title screen remain unimplemented.
+
+A sixteenth mode (`--thread-args`) copies valid positive-length thread arguments
+into each child's stack, with the PSP alignment and entry-frame layout. The game
+now prepares Bgm0/Bgm1 with separate index arguments and commits their IDs. Both
+are ready but have not executed. Sound-main continues to untranslated initialization
+at `0x0892666C`. Earlier modes retain their previous strict stops.

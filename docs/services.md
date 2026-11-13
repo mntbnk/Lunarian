@@ -746,3 +746,44 @@ parent call chain. Synthetic HLE tests exercise recursive counts, ownership
 transfer, errors, isolation, names/capacity and refusal without state changes.
 They do not claim regular-mutex contention/wakeup works. Next: real StartThread
 argument marshaling before permitting the new thread to become ready.
+
+### Thread argument copying
+
+New --thread-args mode enables positive-length, valid-address StartThread
+arguments. The child receives a private byte copy immediately below K0/TLS,
+rounded up to a 16-byte reservation; a0 is the original byte count and a1 is
+the child's copy address. SP/FP/RA point 64 bytes below that reservation. The
+existing explicit return trap still stops on unsupported thread exit; it does
+not implement a PSP exit lifecycle. Behavioral reference:
+[PPSSPP thread setup](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp)
+(FillStack and __KernelStartThread). No implementation source was copied/linked.
+
+All source ranges and stack capacity are checked before mutation. Stack capacity
+preserves the TLS block, entry frame and bottom 16 bytes. Arguments are snapshotted
+before child-stack reset, including a source inside the child reservation. Unknown
+source/size combinations, null/nonpositive nonempty requests, inaccessible ranges,
+high-bit addresses and oversized requests stop without changing the dormant
+context, stack, readiness, counters or return value. Zero/zero remains supported;
+zero-size/non-null and positive-size/null contracts remain explicitly unsupported.
+Scheduling/preemption guards also precede mutation. Earlier modes keep argument
+support disabled and retain their strict checkpoints.
+
+Actual game execution now completes both subworker objects and starts Bgm0/Bgm1
+(UIDs 0x107/0x108) with four-byte index copies 0/1. Their entry remains untranslated
+0x08932EB8, priority 0x21; both are ready and unexecuted. The parent reuses its
+0x09FC3E80 argument slot for index 1 while Bgm0's copy still contains 0. Game table
+entries 9/10 now contain those IDs. Both child contexts have a0=4, a1=K0-16 and
+SP/FP/RA=K0-80; TLS, module GP, padding and return traps are verified.
+
+Nine thread objects exist, with the same three prior context switches. Two
+regular mutexes are unlocked after two acquire/releases; lightweight mutexes
+have 61 balanced boot pairs. Heap partition/accounting is 60 blocks/41088 used
+bytes. The next strict stop is untranslated initialization 0x0892666C,
+RA 0x08932DEC, SP 0x09FC3EB0, still UID 0x106. No Bgm worker body, audio,
+interpreter or JIT has run. Corpus remains 125 routines.
+
+Synthetic argument tests exercise different lengths/alignment, independent data,
+source aliasing, actual synthetic native entry consumption, deferred handoff
+after parent-frame unwind and refusal rollback. These do not claim native game
+worker execution. Existing heap/object, paused-stack/context and callback checks
+continue to pass. Next: inspect the newly reached sound-main initialization.

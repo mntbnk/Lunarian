@@ -30,6 +30,9 @@ struct ThreadServices {
     bool allow_user_workers=false;
     bool allow_priority_handoff=false;
     bool allow_wait_switches=false;
+    bool allow_start_arguments=false;
+    unsigned argument_starts=0;
+    std::uint64_t argument_bytes=0;
     std::function<bool()> can_handoff;
     std::function<bool(std::uint32_t)> has_pending_callbacks;
     enum class WaitKind { none,semaphore,sleep };
@@ -189,8 +192,21 @@ struct ThreadServices {
                     rt.stop("Unsupported bootstrap thread start/preemption"); return;
                 }
                 std::optional<std::uint32_t> preempted;
+                const auto arg_size=ctx.gpr[5],arg_source=ctx.gpr[6];
+                const auto aligned_args=(static_cast<std::uint64_t>(arg_size)+15)&~15ull;
                 if (allow_user_workers) {
-                    if (ctx.gpr[5] || ctx.gpr[6]) { rt.stop("Unsupported worker start arguments"); return; }
+                    if (arg_size || arg_source) {
+                        if (!allow_start_arguments) { rt.stop("Unsupported worker start arguments"); return; }
+                        if (!arg_size || !arg_source || arg_size>0x7fffffff || (arg_source&0x80000000) ||
+                            static_cast<std::uint64_t>(arg_source)+arg_size>0x100000000ull ||
+                            !rt.memory().contains(arg_source,arg_size)) {
+                            rt.stop("Unsupported thread argument source/size"); return;
+                        }
+                        // Preserve the TLS block, 64-byte entry frame and bottom metadata.
+                        if (aligned_args+0x150>t.stack_size) {
+                            rt.stop("Thread arguments exceed reserved stack capacity"); return;
+                        }
+                    }
                     unsigned running=0;
                     std::uint32_t priority=0x20; // explicit root bootstrap priority
                     std::optional<std::uint32_t> caller;
@@ -207,11 +223,20 @@ struct ThreadServices {
                         preempted=caller;
                     }
                 }
+                // Snapshot before resetting the child stack, including an aliased source.
+                std::vector<std::uint8_t> arguments(arg_size);
+                if (arg_size) rt.memory().copy_out(arg_source,arguments);
                 const auto k0=prepare_stack(rt,t,id);
                 auto &child=t.context;
                 child={}; child.pc=t.entry;
                 child.gpr[26]=k0; child.gpr[28]=t.gp;
-                child.gpr[29]=k0-64; child.gpr[30]=child.gpr[29];
+                const auto argument_base=k0-static_cast<std::uint32_t>(aligned_args);
+                if (arg_size) {
+                    rt.memory().copy_in(argument_base,arguments);
+                    child.gpr[4]=arg_size; child.gpr[5]=argument_base;
+                    ++argument_starts; argument_bytes+=arg_size;
+                }
+                child.gpr[29]=argument_base-64; child.gpr[30]=child.gpr[29];
                 child.gpr[31]=child.gpr[29]; child.fcr31=0xe00;
                 // An explicit host return trampoline; not guest code or fallback.
                 rt.memory().store32(child.gpr[31],0x0000000c);

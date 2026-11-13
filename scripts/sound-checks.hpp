@@ -6,7 +6,7 @@
 
 namespace ff4 {
 inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mutexes,
-                               std::uint32_t manager,std::uint32_t size) {
+                               std::uint32_t manager,std::uint32_t size,bool thread_args=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native sound-object checkpoint mismatch"); };
     const auto heap=inspect_manager(rt,manager,size);
     auto &mem=rt.memory();
@@ -58,7 +58,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     }
     for (unsigned i=0;i<5;++i)
         check(mem.load32(object+0x1a8+8*i)==0x3f800000 && mem.load32(object+0x1ac+8*i)==0x3f800000);
-    check(owned.size()==37 && heap.blocks.size()==58 && heap.used==40800);
+    check(owned.size()==37 && heap.blocks.size()==(thread_args?60u:58u) && heap.used==(thread_args?41088u:40800u));
     std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes and volume values remain intact\n";
 }
 
@@ -87,7 +87,7 @@ inline void check_sound_subworker_request(psprecomp::Runtime &rt,std::uint32_t m
 }
 
 inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const ThreadServices &threads,
-    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size) {
+    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size,bool started=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native kernel mutex/subworker checkpoint mismatch"); };
     auto &mem=rt.memory(); const auto &cpu=rt.cpu(); const auto sp=cpu.gpr[29];
     const auto heap=inspect_manager(rt,manager,size);
@@ -96,24 +96,51 @@ inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const Threa
             return b.used && pointer==b.header+16 && length==b.size;
         });
     };
-    const auto subworker=mem.load32(0x08aca068);
-    check(allocated(subworker,224)); const auto sync=mem.load32(subworker+4); check(allocated(sync,64));
-    check(mem.load32(sync)==1 && mem.load32(sync+4)==0x5000 && mem.load32(sync+8)==0 &&
-          mem.load32(sync+12)==0 && mem.load32(sync+16)==0x08a6ffcc);
-    check(mutexes.objects.size()==1 && mutexes.creates==1 && mutexes.locks==1 && mutexes.unlocks==1 &&
-          mutexes.next_id==0x5001 && mutexes.objects.contains(0x5000));
-    const auto &mutex=mutexes.objects.at(0x5000);
-    check(mutex.name==mem.read_c_string(0x08a6ffcc,128).substr(0,31) && mutex.attributes==0x300 &&
-          mutex.initial==0 && mutex.count==0 && mutex.owner==0xffffffff);
-    check(mem.load32(0x08aca06c)==0 && mem.load32(0x08aca070)==0 &&
-          mem.load32(subworker)==0 && mem.load32(subworker+8)==0 && mem.load32(subworker+12)==0 &&
-          mem.load32(subworker+32)==0 && mem.load32(subworker+36)==0);
-    for (unsigned i=0;i<10;++i)
-        check(mem.load8(subworker+20+i)==((i==6 || i==9)?1u:0u));
-    for (unsigned i=44;i<172;++i) check(mem.load8(subworker+i)==0);
-    for (auto offset:{172u,176u,180u}) check(mem.load32(subworker+offset)==0xffffffff);
-    for (unsigned i=196;i<202;++i) check(mem.load8(subworker+i)==(i==198?1u:0u));
-    for (unsigned i=204;i<224;++i) check(mem.load8(subworker+i)==0);
+    const auto count=started?2u:1u;
+    check(mutexes.objects.size()==count && mutexes.creates==count && mutexes.locks==count &&
+          mutexes.unlocks==count && mutexes.next_id==0x5000+count);
+    for (unsigned index=0;index<count;++index) {
+        const auto subworker=mem.load32(0x08aca068+4*index),uid=0x5000+index;
+        check(allocated(subworker,224)); const auto sync=mem.load32(subworker+4); check(allocated(sync,64));
+        check(mem.load32(sync)==1 && mem.load32(sync+4)==uid && mem.load32(sync+8)==0 &&
+              mem.load32(sync+12)==0 && mem.load32(sync+16)==0x08a6ffcc);
+        check(mutexes.objects.contains(uid));
+        const auto &mutex=mutexes.objects.at(uid);
+        check(mutex.name==mem.read_c_string(0x08a6ffcc,128).substr(0,31) && mutex.attributes==0x300 &&
+              mutex.initial==0 && mutex.count==0 && mutex.owner==0xffffffff);
+        check(mem.load32(subworker)==index && mem.load32(subworker+8)==0 && mem.load32(subworker+12)==0 &&
+              mem.load32(subworker+32)==0 && mem.load32(subworker+36)==0);
+        for (unsigned i=0;i<10;++i)
+            check(mem.load8(subworker+20+i)==((i==6 || i==9)?1u:0u));
+        for (unsigned i=44;i<172;++i) check(mem.load8(subworker+i)==0);
+        for (auto offset:{172u,176u,180u}) check(mem.load32(subworker+offset)==0xffffffff);
+        for (unsigned i=196;i<202;++i) check(mem.load8(subworker+i)==(i==198?1u:0u));
+        for (unsigned i=204;i<224;++i) check(mem.load8(subworker+i)==0);
+    }
+    check(mem.load32(0x08aca070)==0);
+    if (started) {
+        check(threads.argument_starts==2 && threads.argument_bytes==8 &&
+              mem.load32(0x09fc3e80)==1 && mem.load32(sp+8)==0x09fc3ec0);
+        for (unsigned i=0;i<2;++i) {
+            const auto id=0x107+i; const auto &child=threads.threads.at(id); const auto &ctx=child.context;
+            const auto k0=child.stack_base+child.stack_size-256;
+            check(child.name=="MyThread-Sound-Bgm"+std::to_string(i) && child.entry==0x08932eb8 && child.priority==0x21 &&
+                  child.attributes==0 && child.stack_base==0x09fb4000-0x8000*i && child.stack_size==0x8000 &&
+                  child.gp==threads.threads.at(0x106).gp && child.ready && !child.running && !child.sleeping &&
+                  !child.waiting_semaphore && !rt.has_function(child.entry) && ctx.pc==child.entry &&
+                  ctx.gpr[4]==4 && ctx.gpr[5]==k0-16 && mem.load32(ctx.gpr[5])==i && ctx.gpr[26]==k0 &&
+                  ctx.gpr[28]==child.gp && ctx.gpr[29]==k0-80 && ctx.gpr[30]==ctx.gpr[29] &&
+                  ctx.gpr[31]==ctx.gpr[29] && ctx.fcr31==0xe00 && rt.has_function(ctx.gpr[31]) &&
+                  mem.load32(ctx.gpr[31])==0x0000000c && mem.load32(child.stack_base)==id &&
+                  mem.load32(k0+0xc0)==id && mem.load32(k0+0xc8)==child.stack_base &&
+                  mem.load32(0x08aca3b0+32*i)==id);
+            for (unsigned j=4;j<16;++j) check(mem.load8(ctx.gpr[5]+j)==0xff);
+        }
+        check(mem.load32(0x08aca068)!=mem.load32(0x08aca06c));
+        std::cout << "Native Bgm0/Bgm1 start commits, independent argument copies and unexecuted ready contexts checks passed\n";
+        return;
+    }
+    check(mem.load32(0x08aca06c)==0 && threads.argument_starts==0 && threads.argument_bytes==0);
     check(cpu.gpr[4]==0x107 && cpu.gpr[5]==4 && cpu.gpr[6]==sp+32 && mem.load32(cpu.gpr[6])==0 &&
           cpu.gpr[2]==0x107 && cpu.gpr[16]==4 && cpu.gpr[17]==sp+32 && cpu.gpr[18]==0x107 &&
           mem.load32(0x08aca3b0)==0xffffffff);
