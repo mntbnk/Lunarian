@@ -214,3 +214,22 @@ Formatting tests run after the boot stop and the trace is not resumed afterward.
 
 Next: real standard-output descriptor/write behavior, then continue game-entry
 setup. No stdout success stub, renderer, title screen, gameplay, save or upload.
+
+## 2026-11-13 — real stdout capture and byte-counting writes
+
+Bound descriptor-1 stdout to a per-runtime capture device and implemented its
+synchronous byte writes. One game write produces 8 bytes, persisted locally in
+binary mode. Tests verify binary append/counts, zero writes, invalid/quota
+rejection, persistence and sink failures. Invalid cases stop explicitly; they
+do not pretend to match all PSP error/partial-write semantics.
+
+The new --stdout mode retains --heap as the earlier missing-stdout baseline.
+It passes exact-stop checks at untranslated 0x089310D4, RA 0x088F0E88,
+SP 0x09FDFA00, plus stdout counts, 39/39 callback and memory checks. All earlier
+probes and format tests pass. Evidence: local/reports/boot-probe-stdout.log and
+ignored local/reports/game-stdout.log. The extra persistence test was compiled
+and run after that full probe pass.
+
+Next: inspect/translate the game-memory initialization routine and its allocator
+dependencies. No filesystem beyond the diagnostic output sink, title screen,
+gameplay, saves, fallback interpreter/JIT or publishing is claimed.

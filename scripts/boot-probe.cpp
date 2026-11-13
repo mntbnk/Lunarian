@@ -2,6 +2,7 @@
 #include "version-services.hpp"
 #include "thread-services.hpp"
 #include "format-checks.hpp"
+#include "stdio-services.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/elf32.hpp"
 #include <iostream>
@@ -18,13 +19,15 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool heap=argc==3 && std::string(argv[2])=="--heap";
+    const bool console=argc==3 && std::string(argv[2])=="--stdout";
+    const bool heap=console || (argc==3 && std::string(argv[2])=="--heap");
     const bool run_thread=heap || (argc==3 && std::string(argv[2])=="--run-thread");
     if (argc==3 && !baseline && !with_threads && !run_thread) return 2;
     try {
         ff4::VersionServices versions;
         ff4::ThreadServices threads;
         ff4::PartitionServices partitions{threads.memory};
+        ff4::StdioServices stdio;
         psprecomp::Runtime runtime;
         if (!baseline) versions.bind(runtime);
         if (with_threads || run_thread) threads.bind(runtime);
@@ -46,6 +49,7 @@ int main(int argc, char **argv) {
                 !threads.memory.reserve(0x08804000,static_cast<std::uint32_t>(loaded_end-0x08804000),"ELF/BSS") ||
                 !threads.memory.reserve(0x09fe0000,0x20000,"root stack/trampoline")) return 12;
             partitions.bind(runtime);
+            if (console) stdio.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
             psprecomp::set_runtime_pre_dispatch_hook(&count_outer);
@@ -89,6 +93,20 @@ int main(int argc, char **argv) {
                 for (const auto &[base,block]:threads.memory.blocks)
                     std::cout << "MEM " << base << "-" << base+block.size << " " << block.owner << '\n';
                 std::cout << "Constructor entries observed=" << std::dec << constructors_entered.size() << "/39\n";
+                if (console) {
+                    stdio.save(std::filesystem::path(argv[1]).parent_path().parent_path()/"reports/game-stdout.log");
+                    std::cout << "Stdout bytes=" << stdio.output.size() << " writes=" << stdio.writes
+                              << " descriptor_queries=" << stdio.descriptor_queries << '\n';
+                    if (runtime.stop_reason()!="No recompiled function registered at 0x089310D4" ||
+                        cpu.pc!=0x089310d4 || cpu.gpr[31]!=0x088f0e88 || cpu.gpr[29]!=0x09fdfa00 ||
+                        stdio.output.size()!=8 || stdio.writes!=1 || stdio.descriptor_queries!=1 ||
+                        constructors_entered.size()!=39 ||
+                        partitions.handles.size()!=1 || partitions.handles.at(0x1000)!=0x08b0a000 ||
+                        runtime.memory().load32(0x08af3f64)!=0x09f0a000 ||
+                        runtime.memory().load32(t.context.gpr[26]+0xc0)!=0x100) return 11;
+                    std::cout << "Stdout and next-stop state checks passed\n";
+                    return 10;
+                }
                 if (runtime.stop_reason()!="Missing HLE import StdioForUser::0xA6BAB2E9" ||
                     cpu.pc!=0x08a2f898 || cpu.gpr[31]!=0x089ff05c || cpu.gpr[29]!=0x09fdf8e0 ||
                     constructors_entered.size()!=39 ||

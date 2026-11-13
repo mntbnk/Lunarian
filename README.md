@@ -65,3 +65,7 @@ Explicitly reviewed ranges now cover the remaining initializers and their used
 helpers. All 39 callback entries are observed, and execution stops at a formatting
 path after startup initialization. The translated text path now passes narrow
 output tests and reaches the missing stdout service. No callback is bypassed.
+
+A sixth mode binds a real diagnostic stdout sink, captures the game's first
+write, and continues to the next untranslated game initialization routine.
+Output bytes remain under ignored local/reports/game-stdout.log.

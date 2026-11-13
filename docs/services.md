@@ -194,3 +194,29 @@ SP 0x09FDF8E0. The NID/name association matches the inspected Yakumo NID CSV and
 sp00nznet runtime registration. No stdout descriptor or write behavior is bound
 yet, so no game output is silently dropped or reported written. Existing heap,
 K0, initializer and 39/39 callback checks remain passing. No interpreter/JIT.
+
+## Diagnostic stdout device (supersedes the stdout-service stop)
+
+Added sceKernelStdout (StdioForUser 0xA6BAB2E9) returning descriptor 1, attached
+to a per-runtime byte-preserving output sink, and sceIoWrite (0x42EC03AC) for that
+descriptor. Successful writes append the requested bytes and return their count;
+they do not discard or sanitize embedded NUL/control bytes. The sink is saved in
+binary mode to ignored local/reports/game-stdout.log after the probe stops, with
+host-file failures surfaced. No general filesystem, stderr or asynchronous I/O
+support is implied.
+
+Behavioral reference: [PPSSPP sceIo.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceIo.cpp),
+__IoWrite and sceIoWrite around lines 1188–1293 at inspection. The actual stdout
+path captures bytes and returns the count without a scheduler yield. A nearby
+old comment about returning errors does not match that implementation. No source
+was copied. Out-of-range/negative writes halt in this diagnostic model rather
+than claiming to implement the reference's range-clamping/error edge cases.
+Other descriptors also halt. A 1 MiB capture cap is an explicit diagnostic limit,
+not PSP firmware behavior; exceeding it fails before appending or returning success.
+
+Tests cover descriptor lookup, binary bytes, repeated append, counts, zero writes,
+range/descriptor/quota rejection, exact binary persistence, and reported host
+sink failure. The actual game performs one stdout query and one 8-byte write.
+The native trace now stops at untranslated 0x089310D4, RA 0x088F0E88,
+SP 0x09FDFA00. Constructor count, heap extent and thread metadata remain checked.
+No rendering/title/gameplay/saves or interpreter/JIT are involved.

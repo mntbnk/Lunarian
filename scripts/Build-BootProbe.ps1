@@ -92,3 +92,9 @@ if ($LASTEXITCODE -ne 10) { throw 'Heap probe failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Allocator test compilation failed' }
 & "$out/test-user-memory.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Allocator tests failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-stdio-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-stdio-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Stdout test compilation failed' }
+& "$out/test-stdio-services.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Stdout tests failed' }
+& "$out/boot-probe.exe" $elf --stdout
+if ($LASTEXITCODE -ne 10) { throw 'Stdout probe failed' }
