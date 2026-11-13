@@ -897,3 +897,46 @@ checked. Only the first state/request is exercised; other processing handlers
 remain untranslated. No complete iteration, device work, audio output or title
 screen is claimed. Next: implement real wakeup/readiness and wake-credit behavior
 after checking its service contract. No interpreter/JIT fallback is involved.
+
+### Wakeup and sleep credits
+
+New --wakeups mode binds sceKernelWakeupThread, retaining the earlier
+--thread-args missing-service checkpoint. A supported sleeping target becomes
+ready without a credit increment. A supported live ready target gains one credit
+per wake call. SleepThreadCB consumes one credit without blocking when callbacks
+are not pending; its callback guard runs before consumption. New starts reset
+credits. Self and unknown-ID errors are explicit. Behavior was checked against
+[PPSSPP WakeupThread/SleepThread](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceKernelThread.cpp),
+without copying/linking implementation source.
+
+Waking a sleeper uses priority/FIFO ready selection. A required preemption is
+deferred until native frames unwind, with caller continuation/result saved.
+Unsupported priority/IRQ/callback states stop before readiness changes. Credit
+targets are deliberately limited to valid live ready threads; dormant targets,
+other wait kinds, suspended states and cancel-wakeup behavior are unsupported.
+Credits are bounded to 0x7FFFFFFF; exceeding that diagnostic capacity stops rather
+than claiming unspecified overflow behavior. No idle/timer engine is added.
+
+Actual sound processing now accepts all three device requests, marks slots
+0/1/2 pending, increments the device request counter to 3 and releases the sync
+semaphore after each request. The first wake makes UID 0x102 ready; two further
+wakes leave it with two credits. Sound state becomes 2. Semaphore count is 1,
+with four acquisitions/four signals including the earlier idle device pass,
+zero semaphore waiters and game sync recursion count 0. The wake call itself
+does not execute device work. Device priority 0x18 is lower than active sound
+priority 0x12, so the device has not resumed and the prior three switches remain.
+
+The next strict stop is missing ThreadManForUser::sceKernelDelayThreadCB,
+NID 0x68DA9E36, PC 0x08A2F7F8, RA 0x0892D978, SP 0x09FC3EA0,
+current UID 0x106, a0=100 microseconds. No delay elapsed or scheduling transition
+is fabricated. The processing function has not returned, so no full iteration
+is claimed. Corpus remains 144 routines. Heap remains 101 blocks/57872 used
+bytes; earlier object graphs, Bgm argument copies, paused contexts/stacks and
+pending callbacks remain checked. Bgm0/Bgm1 remain ready and unexecuted.
+
+Synthetic tests cover nonpreempting wake, credits and their sleep consumption,
+deferred native continuation, selection of a better already-ready thread,
+self/unknown errors, isolation, callback guards and rollback on refused states.
+They do not establish general wake/suspend/timing support. Next: a real timed-wait
+model before allowing DelayThreadCB to return. No audio, title screen, gameplay,
+saves, interpreter/JIT or publishing is implied.

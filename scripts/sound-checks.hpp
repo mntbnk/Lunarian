@@ -6,7 +6,7 @@
 
 namespace ff4 {
 inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mutexes,
-                               std::uint32_t manager,std::uint32_t size,bool thread_args=false) {
+                               std::uint32_t manager,std::uint32_t size,bool thread_args=false,bool wakeups=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native sound-object checkpoint mismatch"); };
     const auto heap=inspect_manager(rt,manager,size);
     auto &mem=rt.memory();
@@ -33,7 +33,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
         for (auto offset:{24u,28u,36u,44u,48u,52u}) check(mem.load32(sync+offset)==0);
         check(mem.load32(sync+32)==0x300 && mem.load32(sync+40)==uid);
     }
-    check(mem.load32(object)==512 && mem.load32(object+4)==2048 && mem.load32(object+8)==1 &&
+    check(mem.load32(object)==512 && mem.load32(object+4)==2048 && mem.load32(object+8)==(wakeups?2u:1u) &&
           mem.load32(object+16)==2867 && mem.load32(object+24)==0 &&
           mem.load8(object+28)==0 && mem.load8(object+29)==0 &&
           mem.load32(object+0x1a0)==0 && mem.load32(object+0x1a4)==0x10000 &&
@@ -87,7 +87,7 @@ inline void check_sound_subworker_request(psprecomp::Runtime &rt,std::uint32_t m
 }
 
 inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const ThreadServices &threads,
-    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size,bool started=false) {
+    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size,bool started=false,bool wakeups=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native kernel mutex/subworker checkpoint mismatch"); };
     auto &mem=rt.memory(); const auto &cpu=rt.cpu(); const auto sp=cpu.gpr[29];
     const auto heap=inspect_manager(rt,manager,size);
@@ -122,7 +122,7 @@ inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const Threa
         // The parent argument slot belonged to a returned frame and is reused
         // by later initialization. Only the children's owned copies stay live.
         check(threads.argument_starts==2 && threads.argument_bytes==8 &&
-              mem.load32(sp+64+8)==0x09fc3ec0);
+              mem.load32(sp+(wakeups?24:72))==0x09fc3ec0);
         for (unsigned i=0;i<2;++i) {
             const auto id=0x107+i; const auto &child=threads.threads.at(id); const auto &ctx=child.context;
             const auto k0=child.stack_base+child.stack_size-256;

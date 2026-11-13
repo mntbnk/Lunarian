@@ -238,3 +238,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Thread argument test compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Thread argument tests failed' }
 & "$out/boot-probe.exe" $elf --thread-args
 if ($LASTEXITCODE -ne 10) { throw 'Thread argument execution probe failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-thread-wakeup.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-thread-wakeup.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Wakeup test compilation failed' }
+& "$out/test-thread-wakeup.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Wakeup tests failed' }
+& "$out/boot-probe.exe" $elf --wakeups
+if ($LASTEXITCODE -ne 10) { throw 'Wakeup execution probe failed' }

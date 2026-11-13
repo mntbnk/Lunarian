@@ -15,6 +15,7 @@ struct DormantThread {
     psprecomp::AllegrexContext context{};
     std::optional<std::uint32_t> waiting_semaphore;
     bool sleeping=false;
+    std::uint32_t wakeup_count=0;
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
 // Bootstrap activation, worker readiness and optional deferred StartThread
@@ -40,6 +41,7 @@ struct ThreadServices {
     std::optional<Handoff> pending_handoff;
     unsigned completed_handoffs=0;
     unsigned completed_wait_switches=0;
+    unsigned wake_calls=0,resumed_sleepers=0,credited_wakes=0,consumed_wakes=0;
     std::optional<std::uint32_t> current_id() const {
         std::optional<std::uint32_t> result;
         for (const auto &[id,t]:threads) if (t.running) {
@@ -113,8 +115,50 @@ struct ThreadServices {
                 const auto id=current_id();
                 if (!id || !has_pending_callbacks) { rt.stop("SleepThreadCB requires known thread/callback state"); return; }
                 if (has_pending_callbacks(*id)) { rt.stop("SleepThreadCB callback delivery unimplemented"); return; }
-                // No WakeupThread API is bound yet, hence no wakeup credits.
+                auto &count=threads.at(*id).wakeup_count;
+                if (count) { --count; ++consumed_wakes; ctx.set_gpr(2,0); return; }
                 request_wait(rt,ctx,WaitKind::sleep);
+            });
+    }
+    void bind_wakeup(psprecomp::Runtime &runtime) {
+        runtime.register_hle("ThreadManForUser",0xd59ead2f,
+            [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
+                const auto from=current_id(); const auto id=ctx.gpr[4];
+                if (!from || pending_handoff) { rt.stop("WakeupThread requires known scheduling state"); return; }
+                if (id==*from) { ctx.set_gpr(2,0x80020197); return; }
+                const auto found=threads.find(id);
+                if (found==threads.end()) { ctx.set_gpr(2,0x80020198); return; }
+                auto &target=found->second;
+                if (!target.sleeping) {
+                    // Only the observed live ready-thread contract is enabled.
+                    if (!target.ready || target.running || target.waiting_semaphore ||
+                        std::count(ready_queue.begin(),ready_queue.end(),id)!=1) {
+                        rt.stop("Unsupported wake credit target state"); return;
+                    }
+                    if (target.wakeup_count==0x7fffffff) { rt.stop("Diagnostic wake credit capacity exhausted"); return; }
+                    ++target.wakeup_count; ++credited_wakes; ++wake_calls; ctx.set_gpr(2,0); return;
+                }
+                if (!allow_wait_switches || target.running || target.ready || target.waiting_semaphore ||
+                    target.wakeup_count || std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end() ||
+                    !has_pending_callbacks || has_pending_callbacks(id)) {
+                    rt.stop("Unsupported sleeping wake target/callback state"); return;
+                }
+                auto selected=id;
+                if (!ready_queue.empty()) {
+                    const auto best=best_ready();
+                    if (!best) { rt.stop("Invalid ready queue on thread wake"); return; }
+                    if (threads.at(*best).priority<=target.priority) selected=*best;
+                }
+                const bool preempt=threads.at(selected).priority<threads.at(*from).priority;
+                if (preempt && (!allow_priority_handoff || !valid_switch_call(rt,ctx))) {
+                    rt.stop("Unsupported thread wake priority/interrupt state"); return;
+                }
+                target.sleeping=false; target.ready=true; ready_queue.push_back(id); ready_id=ready_queue.front();
+                ++resumed_sleepers; ++wake_calls; ctx.set_gpr(2,0);
+                if (preempt) {
+                    ctx.pc=ctx.gpr[31]; threads.at(*from).context=ctx;
+                    pending_handoff=Handoff{*from,selected}; rt.stop("Priority handoff pending");
+                }
             });
     }
     static bool same_context(const psprecomp::AllegrexContext &a,const psprecomp::AllegrexContext &b) {
@@ -229,6 +273,7 @@ struct ThreadServices {
                 const auto k0=prepare_stack(rt,t,id);
                 auto &child=t.context;
                 child={}; child.pc=t.entry;
+                t.wakeup_count=0;
                 child.gpr[26]=k0; child.gpr[28]=t.gp;
                 const auto argument_base=k0-static_cast<std::uint32_t>(aligned_args);
                 if (arg_size) {

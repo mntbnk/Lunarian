@@ -771,3 +771,39 @@ local/reports/boot-probe-sound-request.log. Next: research and implement real
 WakeupThread state/credit semantics and test wakeup without fake success.
 Title screen, gameplay, saves, interpreter/JIT and publishing remain absent.
 All sixteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-14 — device wake and retained credits reach missing timed delay
+
+Reviewed WakeupThread/SleepThread in PPSSPP primary code and implemented an
+independent bounded model for sleeping/ready targets. A sleeper becomes ready;
+further wakes on a ready target add credits. SleepThreadCB consumes credits
+before blocking, with callback guards before consumption. Preempting wakeups
+use deferred native-frame unwinding and preserve the caller continuation/result.
+Unsupported target/IRQ/callback states and credit capacity refuse without state
+changes or success. Dormant/other-wait/suspended targets and cancel-wakeup remain
+unsupported. The reference is linked in docs/services.md; no source was copied.
+
+New --wakeups mode retains the earlier sixteen probes. Actual sound processing
+now accepts three device requests, sets slots 0/1/2 pending, increments its
+accepted-request counter to 3 and releases the semaphore after each request.
+The device becomes ready on the first wake and holds two credits from the next
+two calls. It has not resumed: active sound priority 0x12 outranks device 0x18.
+Sound state advances to 2. Semaphore count is 1 with four acquisitions/four
+signals total, no waiters and game sync recursion count 0.
+
+Next stop: missing sceKernelDelayThreadCB (NID 0x68DA9E36), PC 0x08A2F7F8,
+RA 0x0892D978, SP 0x09FC3EA0, current UID 0x106, requested delay 100 us.
+No delay elapsed, switch or full processing iteration is fabricated. Nine threads,
+the prior three switches, 144 routines, 101 heap blocks/57872 used bytes, six
+lightweight mutexes/102 balanced boot pairs and two regular mutexes remain.
+Old object graphs, copied child arguments, paused contexts/stacks and pending
+callbacks remain checked. Bgm workers are still ready and unexecuted.
+
+Synthetic tests cover ready-state wake, credit retention/consumption then real
+sleep blocking, deferred native continuation, best-ready priority selection,
+error codes, isolation, callback guards and no-mutation refusals. The exploratory
+run failed its unreviewed frontier guard at the timed delay. Evidence:
+local/reports/boot-probe-wakeups-discovery.log and local/reports/boot-probe-wakeups.log.
+Next: implement a real timed-wait model, not an immediate-success delay stub.
+Audio output, title screen, gameplay, saves, interpreter/JIT and publishing remain absent.
+All seventeen probe modes and existing service tests pass at this checkpoint.

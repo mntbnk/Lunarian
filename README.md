@@ -148,3 +148,9 @@ calls and executes the first processing state (144 routines). It marks device
 slot 0 pending and stops at missing `sceKernelWakeupThread`, holding the request's
 semaphore token. The device is still asleep. No processing iteration or audio
 output has completed. Earlier modes retain their previous strict stops.
+
+A seventeenth mode (`--wakeups`) makes sleeping threads ready and retains wake
+credits for live ready threads. The game accepts all three device requests,
+releases its semaphore and advances sound state to 2. The device is ready with
+two credits but has not resumed. Execution stops at missing
+`sceKernelDelayThreadCB(100)`; timing, audio and the title screen remain unimplemented.
