@@ -144,6 +144,7 @@ A sixteenth mode (`--thread-args`) copies valid positive-length thread arguments
 into each child's stack, with the PSP alignment and entry-frame layout. The game
 now prepares Bgm0/Bgm1 with separate index arguments and commits their IDs. Both
 are ready but have not executed. Sound-main now completes its four initialization
-calls and reaches untranslated processing at `0x0892D8BC` (139 routines). Collection
-graphs, pool bitmaps and the earlier objects are checked. No processing iteration
-or audio output has completed. Earlier modes retain their previous strict stops.
+calls and executes the first processing state (144 routines). It marks device
+slot 0 pending and stops at missing `sceKernelWakeupThread`, holding the request's
+semaphore token. The device is still asleep. No processing iteration or audio
+output has completed. Earlier modes retain their previous strict stops.

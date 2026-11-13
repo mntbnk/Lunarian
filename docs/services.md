@@ -868,3 +868,32 @@ and unexecuted, retaining copied indices and committed IDs. Earlier objects,
 paused stacks/contexts and pending callbacks remain checked. Next: inspect and
 translate the main processing function. No audio import/output, title screen,
 gameplay, saves, interpreter or JIT fallback is claimed.
+
+The processing increment adds 0x0892D8BC, its first-state handler 0x0892C3E4,
+device-present/request helpers 0x0891D4F4/0x0891D51C and thread-table lookup
+0x08932610 (144 routines). Native execution takes the real seven-entry jump-table
+dispatch for state 1, observes the initialized device object and begins the first
+of three device requests, using index 0 from the game's constant table.
+
+The request acquires semaphore 0x4000, marks slot 0 pending and resolves device
+thread UID 0x102 from the committed game table. It then stops at missing
+sceKernelWakeupThread (ThreadManForUser NID 0xD59EAD2F), PC 0x08A2F760,
+RA 0x0891D58C, SP 0x09FC3E70, current UID 0x106. The name/NID was verified
+by the first little-endian SHA-1 word. No wakeup HLE was bound or success returned.
+
+At this in-progress checkpoint, semaphore count is 0 with two acquisitions and
+one signal, zero semaphore waiters and sync-wrapper recursion count 1. Slot 0
+is (-1,1); the other seven slots remain (-1,0). The device's accepted-request
+counter is still 0 because the wake call has not returned. The device thread
+remains asleep at its old continuation and the sound state remains 1. Checks
+require this held-token/pending-request state, the target UID and the complete
+live processing/handler/request call chain; they do not force an unlock for a
+tidy diagnostic result.
+
+Heap accounting stays at 101 blocks/57872 used bytes, with six lightweight
+mutexes and 102 balanced boot pairs. Other thread states, pool/object graphs,
+child argument copies, paused stacks/contexts and pending callbacks remain
+checked. Only the first state/request is exercised; other processing handlers
+remain untranslated. No complete iteration, device work, audio output or title
+screen is claimed. Next: implement real wakeup/readiness and wake-credit behavior
+after checking its service contract. No interpreter/JIT fallback is involved.

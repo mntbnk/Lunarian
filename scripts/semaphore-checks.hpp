@@ -8,10 +8,9 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
     if (thread_args) {
-        check(rt.stop_reason()=="No recompiled function registered at 0x0892D8BC" && cpu.pc==0x0892d8bc &&
-              cpu.gpr[29]==0x09fc3eb0 && cpu.gpr[31]==0x08932e28 && cpu.gpr[26]==0x09fc3f00 &&
-              cpu.gpr[4]==rt.memory().load32(0x08aca178) && cpu.gpr[17]==1 &&
-              psprecomp::runtime_thread_uid()==0x106 && !rt.has_function(cpu.pc));
+        check(rt.stop_reason()=="Missing HLE import ThreadManForUser::0xD59EAD2F" && cpu.pc==0x08a2f760 &&
+              cpu.gpr[29]==0x09fc3e70 && cpu.gpr[31]==0x0891d58c && cpu.gpr[26]==0x09fc3f00 &&
+              cpu.gpr[4]==0x102 && psprecomp::runtime_thread_uid()==0x106 && rt.has_function(cpu.pc));
     } else if (kernel_mutexes) {
         check(rt.stop_reason()=="Unsupported worker start arguments" && cpu.pc==0x08a2f798 &&
               cpu.gpr[29]==0x09fc3e60 && cpu.gpr[31]==0x089324a0 && cpu.gpr[26]==0x09fc3f00 &&
@@ -48,9 +47,9 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         check(rt.memory().load32(0x08aca290+32*index)==0x101+index);
     check(rt.memory().load32(0x08aca4b0)==0x101 && rt.memory().load32(0x08aca330)==0xffffffff);
     check(semaphores.objects.size()==1 && semaphores.objects.contains(0x4000) && semaphores.creates==1 &&
-          semaphores.acquires==1 && semaphores.signals==1 && semaphores.blocks==0 && semaphores.wakes==0);
+          semaphores.acquires==(thread_args?2u:1u) && semaphores.signals==1 && semaphores.blocks==0 && semaphores.wakes==0);
     const auto &semaphore=semaphores.objects.at(0x4000);
-    check(semaphore.count==1 && semaphore.waiters.empty());
+    check(semaphore.count==(thread_args?0u:1u) && semaphore.waiters.empty());
     const auto heap=inspect_manager(rt,manager,size);
     auto allocated=[&](std::uint32_t pointer,std::uint32_t length) {
         return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b) {
@@ -60,9 +59,19 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     auto &mem=rt.memory(); const auto device=mem.load32(0x08ac9cd0),slots=mem.load32(0x08ac9cd4);
     check(heap.blocks.size()==(thread_args?101u:58u) && heap.used==(thread_args?57872u:40800u) && allocated(device,8) && allocated(slots,64));
     const auto sync=mem.load32(device+4); check(allocated(sync,56));
-    check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==0 &&
+    check(mem.load32(device)==0 && mem.load32(sync)==3 && mem.load32(sync+4)==0x4000 && mem.load32(sync+8)==(thread_args?1u:0u) &&
           mem.load32(sync+16)==0x08a6eb78 && semaphore.name==mem.read_c_string(0x08a6eb78,128).substr(0,31));
-    for (unsigned i=0;i<8;++i) check(mem.load32(slots+8*i)==0xffffffff && mem.load32(slots+8*i+4)==0);
+    for (unsigned i=0;i<8;++i)
+        check(mem.load32(slots+8*i)==0xffffffff && mem.load32(slots+8*i+4)==(thread_args && i==0?1u:0u));
+    if (thread_args) {
+        const auto sp=cpu.gpr[29],sound=mem.load32(0x08aca178);
+        // The request is still live: no wake result, counter increment or unlock occurred.
+        check(cpu.gpr[16]==device && cpu.gpr[17]==0 && cpu.gpr[18]==0x102 &&
+              mem.load32(sound+8)==1 && mem.load32(sp+12)==0x0892c42c &&
+              mem.load32(sp+32)==0x0892d900 && mem.load32(sp+52)==0x08932e28 &&
+              mem.load32(sp+72)==0x09fc3ec0);
+        std::cout << "Native first sound state, pending slot 0, held semaphore and missing device wakeup checks passed\n";
+    }
     std::cout << "Native semaphore/sleep, parent commits and sound-thread selection checks passed\n";
 }
 }

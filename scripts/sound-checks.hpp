@@ -122,7 +122,7 @@ inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const Threa
         // The parent argument slot belonged to a returned frame and is reused
         // by later initialization. Only the children's owned copies stay live.
         check(threads.argument_starts==2 && threads.argument_bytes==8 &&
-              mem.load32(sp+8)==0x09fc3ec0);
+              mem.load32(sp+64+8)==0x09fc3ec0);
         for (unsigned i=0;i<2;++i) {
             const auto id=0x107+i; const auto &child=threads.threads.at(id); const auto &ctx=child.context;
             const auto k0=child.stack_base+child.stack_size-256;

@@ -740,3 +740,34 @@ local/reports/boot-probe-sound-collections.log. Next: inspect/translate 0x0892D8
 and identify its real service needs. Audio, title screen, gameplay, saves,
 interpreter/JIT and publishing remain absent.
 All sixteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-14 — first processing state reaches missing device wakeup
+
+Translated main processing, its first-state handler, device-present/request
+helpers and game thread-table lookup (144 routines). Native execution now
+dispatches through the real jump table for sound state 1 and begins its first
+device request. It acquires semaphore 0x4000, marks slot 0 pending and resolves
+device UID 0x102. The request stops at missing sceKernelWakeupThread,
+ThreadManForUser NID 0xD59EAD2F, PC 0x08A2F760, RA 0x0891D58C,
+SP 0x09FC3E70, still running UID 0x106. The name/NID was checked by SHA-1.
+
+No wake result, device counter increment or semaphore release has occurred.
+The device stays asleep, sound state stays 1, slot 0 is (-1,1), and the other
+seven slots are (-1,0). Semaphore count is 0 with two acquisitions/one signal,
+zero semaphore waiters and game sync recursion count 1. New checks require
+this actual in-progress state, target UID and live nested call frames. Nothing
+is unlocked or acknowledged artificially to make the probe pass.
+
+No HLE was added. The existing three thread transitions, nine threads, full
+heap partition (101 blocks/57872 used bytes), six lightweight mutexes/102
+balanced boot pairs, old object/pool graphs, child copies, paused contexts/
+stacks and pending callbacks remain checked. Bgm0/Bgm1 are ready and unexecuted.
+Only the first processing state/request is covered; other state handlers remain
+untranslated. No full iteration, device work or audio output has completed.
+
+The exploratory run failed the previous exact-stop assertion as expected:
+local/reports/boot-probe-sound-request-discovery.log. Validation evidence:
+local/reports/boot-probe-sound-request.log. Next: research and implement real
+WakeupThread state/credit semantics and test wakeup without fake success.
+Title screen, gameplay, saves, interpreter/JIT and publishing remain absent.
+All sixteen probe modes and existing service tests pass at this checkpoint.
