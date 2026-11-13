@@ -161,3 +161,9 @@ at missing `sceDisplayWaitVblankStartCB`. Deadline expiry is tested separately;
 the game-run virtual clock remains zero. This diagnostic clock has no automatic
 CPU-time or idle advancement and supports one outstanding delay. Audio, rendering
 and the title screen remain unimplemented.
+
+A nineteenth mode (`--vblank-waits`) allows simultaneous virtual delay/vblank
+deadlines. The device blocks on its next modeled vblank and `user_main` resumes,
+commits the sound-main ID, then stops at an unsupported VFPU thread-creation flag.
+Virtual time is still zero: no deadline expired, vblank occurred or frame rendered.
+VFPU thread setup is the next review step; this is still startup, before a title screen.

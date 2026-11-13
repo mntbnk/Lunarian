@@ -846,3 +846,40 @@ local/reports/boot-probe-timed-waits.log. Next: inspect vblank waiting and exten
 timing beyond this single-delay diagnostic model. Audio, rendered output, title
 screen, gameplay, saves, interpreter/JIT and publishing remain absent.
 All eighteen probe modes and existing service tests pass at this checkpoint.
+
+## 2026-11-14 — overlapping vblank/delay waits return execution to user_main
+
+Reviewed vblank-start wait behavior and cadence in PPSSPP and implemented a
+bounded wait-only model. New --vblank-waits mode opts into multiple timers;
+the old eighteen modes keep their previous guards/frontiers. Virtual vblank
+starts follow rational 60000/1001 Hz cadence at integer-us ceilings, phase zero.
+It does not render, latch a framebuffer, deliver an interrupt or implement
+hardware-accurate display phase. Unknown stops still cannot advance time.
+
+Deadline expiry sorts by deadline/wait registration and preserves priority/FIFO
+scheduling. Multiple due waiters are validated before any clock/state mutation.
+Synthetic tests cover cadence/overflow, simultaneous delay and vblank waiters,
+no early release, ordered expiry, actual continuation, atomic callback refusal
+and IRQ wait rejection. No GPU or native timer completion is inferred from those tests.
+
+The device now blocks at virtual deadline 16684 with saved PC 0x08932CFC;
+sound-main remains delayed until 210. Virtual time is 0 and neither expired.
+The scheduler really resumes user_main, which commits sound-main ID 0x106,
+then stops on table-index-0 thread creation: PC 0x08A2F7D0, RA 0x08932488,
+SP 0x09FDF9D0, current UID 0x100. The request is entry 0x08932904,
+priority 0x20, 32 KiB stack, attributes 0x4000, options 0. No new thread/stack
+was created. PSPSDK identifies the flag as VFPU access (source linked in the
+service ledger). It remains rejected until initial state/instruction support
+is reviewed; register preservation does not prove VFPU compatibility.
+
+Five native switches/three wait switches, nine threads, 144 routines and the
+101-block/57872-byte heap remain checked. Device requests/credits, mutexes,
+object graphs and child arguments remain intact. The device and sound-main
+contexts/stacks are paused and checked; Bgm workers remain ready/unexecuted.
+
+The exploratory run failed its unreviewed frontier guard at the creation flag.
+Evidence: local/reports/boot-probe-vblank-discovery.log and
+local/reports/boot-probe-vblank.log. Next: review VFPU thread initialization
+and framework instruction coverage. No virtual expiry, audio, rendered output,
+title screen, gameplay, saves, interpreter/JIT or publishing claimed.
+All nineteen probe modes and existing service tests pass at this checkpoint.

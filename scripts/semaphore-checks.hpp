@@ -4,10 +4,16 @@
 namespace ff4 {
 inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,
     const SemaphoreServices &semaphores,std::uint32_t manager,std::uint32_t size,
-    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false) {
+    const std::vector<ThreadServices::Handoff> &history,bool kernel_mutexes=false,bool thread_args=false,bool wakeups=false,bool timed_waits=false,bool vblank_waits=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native semaphore/sleep checkpoint mismatch"); };
     const auto &cpu=rt.cpu();
-    if (timed_waits) {
+    if (vblank_waits) {
+        check(rt.stop_reason()=="Unsupported thread creation attributes/options" && cpu.pc==0x08a2f7d0 &&
+              cpu.gpr[29]==0x09fdf9d0 && cpu.gpr[31]==0x08932488 && cpu.gpr[26]==0x09fdff00 &&
+              cpu.gpr[4]==0x08a703d0 && cpu.gpr[5]==0x08932904 && cpu.gpr[6]==0x20 &&
+              cpu.gpr[7]==0x8000 && cpu.gpr[8]==0x4000 && cpu.gpr[9]==0 &&
+              psprecomp::runtime_thread_uid()==0x100 && rt.has_function(cpu.pc));
+    } else if (timed_waits) {
         check(rt.stop_reason()=="Missing HLE import sceDisplay::0x46F186C3" && cpu.pc==0x08a2f6b8 &&
               cpu.gpr[29]==0x09fd36b0 && cpu.gpr[31]==0x08932cfc && cpu.gpr[26]==0x09fd3700 &&
               psprecomp::runtime_thread_uid()==0x102 && rt.has_function(cpu.pc));
@@ -26,26 +32,32 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     } else check(rt.stop_reason()=="Missing HLE import ThreadManForUser::0xB7D098C6" && cpu.pc==0x08a2f850 &&
           cpu.gpr[29]==0x09fc3e40 && cpu.gpr[31]==0x08932050 && cpu.gpr[26]==0x09fc3f00 &&
           psprecomp::runtime_thread_uid()==0x106 && rt.has_function(cpu.pc));
-    check(threads.completed_handoffs==(timed_waits?4u:3u) && threads.completed_wait_switches==(timed_waits?2u:1u) && !threads.pending_handoff &&
-          history.size()==(timed_waits?4u:3u) && history[0].from==0x100 && history[0].to==0x102 &&
+    check(threads.completed_handoffs==(vblank_waits?5u:(timed_waits?4u:3u)) &&
+          threads.completed_wait_switches==(vblank_waits?3u:(timed_waits?2u:1u)) && !threads.pending_handoff &&
+          history.size()==(vblank_waits?5u:(timed_waits?4u:3u)) && history[0].from==0x100 && history[0].to==0x102 &&
           history[0].wait==ThreadServices::WaitKind::none && history[1].from==0x102 && history[1].to==0x100 &&
           history[1].wait==ThreadServices::WaitKind::sleep && history[2].from==0x100 && history[2].to==0x106 &&
           history[2].wait==ThreadServices::WaitKind::none);
     if (timed_waits) check(history[3].from==0x106 && history[3].to==0x102 &&
                           history[3].wait==ThreadServices::WaitKind::delay && history[3].deadline==210);
+    if (vblank_waits) check(history[4].from==0x102 && history[4].to==0x100 &&
+                           history[4].wait==ThreadServices::WaitKind::vblank && history[4].deadline==16684);
     auto ready=std::deque<std::uint32_t>{0x101,0x103,0x104,0x105,0x100};
     if (thread_args) { ready.push_back(0x107); ready.push_back(0x108); }
     if (wakeups && !timed_waits) ready.push_back(0x102);
+    if (vblank_waits) ready.erase(std::find(ready.begin(),ready.end(),0x100));
     check(threads.threads.size()==(thread_args?9u:(kernel_mutexes?8u:7u)) &&
           threads.next_id==(thread_args?0x109u:(kernel_mutexes?0x108u:0x107u)) &&
           threads.memory.blocks.size()==(thread_args?12u:(kernel_mutexes?11u:10u)) &&
           threads.stack_top==(thread_args?0x09fac000u:(kernel_mutexes?0x09fb4000u:0x09fbc000u)) &&
           threads.ready_queue==ready);
     for (const auto &[id,t]:threads.threads) {
-        check(t.running==(id==(timed_waits?0x102u:0x106u)) && t.sleeping==(id==0x102 && !wakeups) &&
-              t.ready==((id!=0x102 || (wakeups && !timed_waits)) && id!=0x106 && (id!=0x107 || thread_args)) &&
+        check(t.running==(id==(vblank_waits?0x100u:(timed_waits?0x102u:0x106u))) && t.sleeping==(id==0x102 && !wakeups) &&
+              t.ready==((id!=0x102 || (wakeups && !timed_waits)) && id!=0x106 &&
+                        (id!=0x100 || !vblank_waits) && (id!=0x107 || thread_args)) &&
               !t.waiting_semaphore && t.wakeup_count==(wakeups && id==0x102?2u:0u) &&
-              t.delay_until.has_value()==(timed_waits && id==0x106));
+              t.delay_until.has_value()==((timed_waits && id==0x106) || (vblank_waits && id==0x102)) &&
+              t.vblank_wait==(vblank_waits && id==0x102));
         const auto block=threads.memory.blocks.find(t.stack_base);
         check(block!=threads.memory.blocks.end() && block->second.size==t.stack_size &&
               block->second.owner=="thread/"+t.name);
@@ -53,12 +65,12 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         check(rt.memory().load32(t.context.gpr[26]+0xc0)==id &&
               t.context.gpr[29]>=t.stack_base && t.context.gpr[29]<t.stack_base+t.stack_size);
     }
-    check(threads.threads.at(0x102).context.pc==0x089327c8 &&
+    check(threads.threads.at(0x102).context.pc==(vblank_waits?0x08932cfcu:0x089327c8u) &&
           rt.has_function(threads.threads.at(0x102).context.pc) && threads.threads.at(0x106).priority==0x12);
     // These ID commits require actual user_main resumption after the device sleeps.
     for (unsigned index=1;index<=4;++index)
         check(rt.memory().load32(0x08aca290+32*index)==0x101+index);
-    check(rt.memory().load32(0x08aca4b0)==0x101 && rt.memory().load32(0x08aca330)==0xffffffff);
+    check(rt.memory().load32(0x08aca4b0)==0x101 && rt.memory().load32(0x08aca330)==(vblank_waits?0x106u:0xffffffffu));
     check(semaphores.objects.size()==1 && semaphores.objects.contains(0x4000) && semaphores.creates==1 &&
           semaphores.acquires==(wakeups?4u:(thread_args?2u:1u)) && semaphores.signals==(wakeups?4u:1u) &&
           semaphores.blocks==0 && semaphores.wakes==0);
@@ -88,7 +100,7 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
         if (timed_waits) {
             check(threads.virtual_us==0 && threads.delays==1 && threads.expired_delays==0 &&
                   threads.threads.at(0x106).delay_until==210 && sound_cpu.pc==0x0892d978 && sound_cpu.gpr[2]==0);
-            std::cout << "Native pending virtual deadline, actual device resumption and missing vblank wait checks passed\n";
+            std::cout << "Native pending sound deadline and actual device-context resumption checks passed\n";
         } else std::cout << "Native three device requests, ready sleeper, two retained credits and missing 100us delay checks passed\n";
     } else if (thread_args) {
         const auto sp=cpu.gpr[29],sound=mem.load32(0x08aca178);
@@ -102,6 +114,13 @@ inline void check_semaphore_checkpoint(psprecomp::Runtime &rt,const ThreadServic
     if (!wakeups) check(threads.wake_calls==0 && threads.resumed_sleepers==0 &&
                         threads.credited_wakes==0 && threads.consumed_wakes==0);
     if (!timed_waits) check(threads.virtual_us==0 && threads.delays==0 && threads.expired_delays==0);
+    if (vblank_waits) {
+        check(threads.vblank_waits==1 && threads.expired_vblank_waits==0 && threads.timer_serial==2 &&
+              threads.threads.at(0x102).delay_until==16684 && threads.threads.at(0x102).timer_order==2 &&
+              threads.threads.at(0x106).timer_order==1 && mem.load32(0x08aca330)==0x106 &&
+              mem.load32(0x08aca290)==0xffffffff);
+        std::cout << "Native simultaneous delay/vblank waits, real parent resumption, sound ID commit and unsupported attribute checks passed\n";
+    } else check(threads.vblank_waits==0 && threads.expired_vblank_waits==0);
     std::cout << "Native semaphore/sleep, parent commits and sound-thread selection checks passed\n";
 }
 }

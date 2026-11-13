@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool timed_waits=argc==3 && std::string(argv[2])=="--timed-waits";
+    const bool vblank_waits=argc==3 && std::string(argv[2])=="--vblank-waits";
+    const bool timed_waits=vblank_waits || (argc==3 && std::string(argv[2])=="--timed-waits");
     const bool wakeups=timed_waits || (argc==3 && std::string(argv[2])=="--wakeups");
     const bool thread_args=wakeups || (argc==3 && std::string(argv[2])=="--thread-args");
     const bool kernel_mutexes=thread_args || (argc==3 && std::string(argv[2])=="--kernel-mutexes");
@@ -57,6 +58,7 @@ int main(int argc, char **argv) {
         threads.allow_priority_handoff=handoff;
         threads.allow_wait_switches=semaphores;
         threads.allow_start_arguments=thread_args;
+        threads.allow_multiple_timers=vblank_waits;
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
@@ -110,6 +112,7 @@ int main(int argc, char **argv) {
             if (semaphores) {semaphore_state.bind(runtime); threads.bind_sleep(runtime);}
             if (wakeups) threads.bind_wakeup(runtime);
             if (timed_waits) threads.bind_delay(runtime);
+            if (vblank_waits) threads.bind_vblank(runtime);
             if (kernel_mutexes) kernel_mutex_state.bind(runtime);
             for (unsigned i=0;i<39;++i) constructor_targets.insert(runtime.memory().load32(0x08af31d8+8*i));
             if (constructor_targets.size()!=39 || runtime.memory().load32(0x08af31d8+8*39)!=0) return 12;
@@ -209,7 +212,7 @@ int main(int argc, char **argv) {
                                         for (const auto &[id,thread]:threads.threads)
                                             std::cout << "T " << std::hex << id << " entry=" << thread.entry << " ready=" << thread.ready
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
-                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits);
+                                        ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
                                         if (thread_args) ff4::check_sound_pools(runtime,manager,size,mutexes);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
@@ -227,7 +230,7 @@ int main(int argc, char **argv) {
                                             callback_state.owned.at(0x100)!=std::vector<std::uint32_t>{0x3000,0x3001,0x3002} ||
                                             memory_stick.registrations!=std::vector<std::uint32_t>{0x3000} ||
                                             system_callbacks.exit_id!=0x3001 || system_callbacks.power_slots[0]!=0x3002 ||
-                                            paused_contexts.size()!=2 || !paused_contexts.contains(0x100) ||
+                                            paused_contexts.size()!=2 || !paused_contexts.contains(vblank_waits?0x102:0x100) ||
                                             !paused_contexts.contains(timed_waits?0x106:0x102)) return 11;
                                         auto pending_intact=[&] {
                                             for (unsigned i=0;i<3;++i) {
@@ -243,7 +246,7 @@ int main(int argc, char **argv) {
                                         const auto root=runtime.memory().load32(0x08ac9720);
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
-                                        check_recompiled_mutex(runtime,timed_waits?0x102:0x106);
+                                        check_recompiled_mutex(runtime,vblank_waits?0x100:(timed_waits?0x102:0x106));
                                         ff4::check_recompiled_manager(runtime,manager,size);
                                         check_recompiled_allocator(runtime,manager,size);
                                         if (!interrupts.enabled || interrupts.suspends!=interrupts.resumes || !pending_intact()) return 11;

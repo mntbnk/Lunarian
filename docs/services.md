@@ -982,3 +982,47 @@ device. Both Bgm workers remain ready and unexecuted. Corpus remains 144 routine
 Next: review vblank wait semantics and expand virtual timing deliberately; the
 single-delay diagnostic model is not a general PSP scheduler or display emulator.
 No audio output, rendered frame, title screen, interpreter/JIT or publishing.
+
+### Overlapping virtual vblank and delay waits
+
+New --vblank-waits mode enables multiple virtual deadlines and binds
+sceDisplayWaitVblankStartCB. Existing modes retain the single-delay guard and
+their previous frontiers. The virtual cadence is 60000/1001 Hz with phase zero
+and integer-microsecond deadlines rounded upward using rational arithmetic;
+the first starts are 16684, 33367 and 50050 us. This is a defined diagnostic
+profile, not GPU scanout or hardware-accurate initial display phase.
+The wait behavior and cadence were reviewed in
+[PPSSPP sceDisplay.cpp](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceDisplay.cpp).
+No implementation code was copied/linked.
+
+Delay and vblank waiters share the virtual deadline queue but retain distinct
+wait types and expiry counters. Expiry orders deadlines first, then wait
+registration order; ready selection still uses priority/FIFO. Callback/IRQ or
+other unsupported expiry conditions refuse the whole batch before clock or
+readiness mutation. The explicit safe-boundary rule remains: no automatic
+CPU/host-time accounting, idle engine or advancing across unknown stops.
+No display mode, framebuffer, rendering, vblank interrupt or callback delivery
+is implemented by this wait API.
+
+Native device UID 0x102 now waits until virtual 16684 us, with saved continuation
+0x08932CFC/SP 0x09FD36B0. Sound-main UID 0x106 remains delayed until 210 us.
+Virtual time is still 0 and neither wait expired. The scheduler selects and
+actually resumes user_main UID 0x100, which commits sound-main ID 0x106 at game
+table index 5 and then requests table index 0. The next strict stop is unsupported
+CreateThread attributes/options, PC 0x08A2F7D0, RA 0x08932488,
+SP 0x09FDF9D0. Arguments are name 0x08A703D0, entry 0x08932904, priority
+0x20, stack 0x8000, attributes 0x4000, options 0. No new thread/stack is allocated.
+
+PSPSDK identifies 0x4000 as enabling VFPU access:
+[pspthreadman.h](https://github.com/pspdev/pspsdk/blob/master/src/user/pspthreadman.h).
+That flag remains explicitly rejected pending review of VFPU initial state and
+the pinned framework's instruction support; retained VFPU registers alone do
+not establish correct VFPU execution.
+
+Five native switches have occurred, three caused by waits. Nine thread objects,
+101 heap blocks/57872 used bytes, semaphore/device requests, object graphs,
+mutexes and copied Bgm arguments remain checked. Paused contexts belong to
+sound-main and the device; Bgm workers remain ready/unexecuted. Synthetic tests
+verify simultaneous deadlines, rational cadence/overflow, no early expiry,
+registration-order release, actual continuation after expiry and atomic refusal.
+No native timer expiry, audio, rendered frame, title screen or interpreter/JIT.

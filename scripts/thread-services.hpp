@@ -17,6 +17,8 @@ struct DormantThread {
     bool sleeping=false;
     std::uint32_t wakeup_count=0;
     std::optional<std::uint64_t> delay_until;
+    bool vblank_wait=false;
+    std::uint64_t timer_order=0;
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
 // Bootstrap activation, worker readiness and optional deferred StartThread
@@ -33,11 +35,12 @@ struct ThreadServices {
     bool allow_priority_handoff=false;
     bool allow_wait_switches=false;
     bool allow_start_arguments=false;
+    bool allow_multiple_timers=false;
     unsigned argument_starts=0;
     std::uint64_t argument_bytes=0;
     std::function<bool()> can_handoff;
     std::function<bool(std::uint32_t)> has_pending_callbacks;
-    enum class WaitKind { none,semaphore,sleep,delay };
+    enum class WaitKind { none,semaphore,sleep,delay,vblank };
     struct Handoff { std::uint32_t from,to; WaitKind wait=WaitKind::none; std::uint32_t resource=0; std::uint64_t deadline=0; };
     std::optional<Handoff> pending_handoff;
     unsigned completed_handoffs=0;
@@ -45,6 +48,8 @@ struct ThreadServices {
     unsigned wake_calls=0,resumed_sleepers=0,credited_wakes=0,consumed_wakes=0;
     std::uint64_t virtual_us=0;
     unsigned delays=0,expired_delays=0;
+    unsigned vblank_waits=0,expired_vblank_waits=0;
+    std::uint64_t timer_serial=0;
     std::optional<std::uint32_t> current_id() const {
         std::optional<std::uint32_t> result;
         for (const auto &[id,t]:threads) if (t.running) {
@@ -172,8 +177,8 @@ struct ThreadServices {
             if (std::bit_cast<std::uint32_t>(a.vfpu[i])!=std::bit_cast<std::uint32_t>(b.vfpu[i])) return false;
         return true;
     }
-    // Diagnostic virtual-time model: one outstanding delay, no automatic CPU
-    // cycle accounting or idle engine. Never advance time across an unknown stop.
+    // Diagnostic virtual time, no automatic CPU accounting or idle engine.
+    // Multiple deadlines are opt-in. Unknown stops never advance the clock.
     void bind_delay(psprecomp::Runtime &runtime) {
         runtime.register_hle("ThreadManForUser",0x68da9e36,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
@@ -181,13 +186,36 @@ struct ThreadServices {
                 if (!id || !best || !has_pending_callbacks || has_pending_callbacks(*id) || usec<2) {
                     rt.stop("Unsupported timed wait callback/short-delay/idle state"); return;
                 }
-                for (const auto &[uid,t]:threads) if (t.delay_until) {
+                for (const auto &[uid,t]:threads) if (t.delay_until && !allow_multiple_timers) {
                     rt.stop("Multiple outstanding timed waits unimplemented"); return;
                 }
                 const std::uint64_t duration=usec<200?210ull:static_cast<std::uint64_t>(usec)+10;
-                if (virtual_us>UINT64_MAX-duration) { rt.stop("Virtual delay deadline overflow"); return; }
+                if (virtual_us>UINT64_MAX-duration || timer_serial==UINT64_MAX) { rt.stop("Virtual delay deadline overflow"); return; }
                 if (!request_wait(rt,ctx,WaitKind::delay)) return;
                 pending_handoff->deadline=virtual_us+duration; ++delays;
+            });
+    }
+    static std::optional<std::uint64_t> next_vblank_deadline(std::uint64_t now) {
+        // Exact 60000/1001 Hz diagnostic cadence, rounded up to microseconds.
+        // Virtual phase starts at zero; this is not a GPU/framebuffer model.
+        const auto frame=(now/50050)*3+(now%50050)*3/50050+1;
+        const auto remainder=((frame%3)*50050+2)/3;
+        if (frame/3>(UINT64_MAX-remainder)/50050) return {};
+        return (frame/3)*50050+remainder;
+    }
+    void bind_vblank(psprecomp::Runtime &runtime) {
+        runtime.register_hle("sceDisplay",0x46f186c3,
+            [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
+                const auto id=current_id();
+                const auto deadline=next_vblank_deadline(virtual_us);
+                if (!id || !has_pending_callbacks || has_pending_callbacks(*id) || !deadline || timer_serial==UINT64_MAX) {
+                    rt.stop("Unsupported vblank callback/deadline state"); return;
+                }
+                for (const auto &[uid,t]:threads) if (t.delay_until && !allow_multiple_timers) {
+                    rt.stop("Multiple outstanding timed waits unimplemented"); return;
+                }
+                if (!request_wait(rt,ctx,WaitKind::vblank)) return;
+                pending_handoff->deadline=*deadline; ++vblank_waits;
             });
     }
     // Only after Runtime::run has returned from an explicit diagnostic boundary.
@@ -195,26 +223,35 @@ struct ThreadServices {
         const auto from=current_id();
         if (!rt.stopped() || rt.stop_reason()!="Virtual clock boundary" || pending_handoff || !from ||
             !can_handoff || !can_handoff() || virtual_us>UINT64_MAX-elapsed) return false;
-        std::optional<std::uint32_t> due; unsigned outstanding=0;
+        std::vector<std::uint32_t> due; unsigned outstanding=0;
         for (const auto &[id,t]:threads) if (t.delay_until) {
-            if (++outstanding>1 || t.ready || t.running || t.sleeping || t.waiting_semaphore ||
+            if ((++outstanding>1 && !allow_multiple_timers) || t.ready || t.running || t.sleeping || t.waiting_semaphore ||
                 std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end()) return false;
-            if (*t.delay_until<=virtual_us+elapsed) due=id;
+            if (*t.delay_until<=virtual_us+elapsed) due.push_back(id);
         }
-        auto selected=due;
-        if (due) {
-            if (!has_pending_callbacks || has_pending_callbacks(*due)) return false;
+        std::sort(due.begin(),due.end(),[&](auto a,auto b) {
+            const auto &x=threads.at(a),&y=threads.at(b);
+            return std::pair{*x.delay_until,x.timer_order}<std::pair{*y.delay_until,y.timer_order};
+        });
+        std::optional<std::uint32_t> selected;
+        for (const auto id:due) {
+            if (!has_pending_callbacks || has_pending_callbacks(id)) return false;
+            if (!selected || threads.at(id).priority<threads.at(*selected).priority) selected=id;
+        }
+        if (selected) {
             if (!ready_queue.empty()) {
                 const auto best=best_ready(); if (!best) return false;
-                if (threads.at(*best).priority<=threads.at(*due).priority) selected=best;
+                if (threads.at(*best).priority<=threads.at(*selected).priority) selected=best;
             }
         }
         const bool preempt=selected && threads.at(*selected).priority<threads.at(*from).priority;
         if (preempt && (!allow_priority_handoff || !rt.cpu().pc || (rt.cpu().pc&3) || !rt.memory().contains(rt.cpu().pc,4))) return false;
         virtual_us+=elapsed;
-        if (due) {
-            auto &t=threads.at(*due); t.delay_until.reset(); t.ready=true;
-            ready_queue.push_back(*due); ready_id=ready_queue.front(); ++expired_delays;
+        for (const auto id:due) {
+            auto &t=threads.at(id); t.delay_until.reset(); t.ready=true;
+            if (t.vblank_wait) ++expired_vblank_waits; else ++expired_delays;
+            t.vblank_wait=false; t.timer_order=0;
+            ready_queue.push_back(id); ready_id=ready_queue.front();
         }
         if (preempt) {
             threads.at(*from).context=rt.cpu(); pending_handoff=Handoff{*from,*selected};
@@ -233,7 +270,7 @@ struct ThreadServices {
         if (parent==threads.end() || child==threads.end() || !parent->second.running || parent->second.ready ||
             parent->second.sleeping || parent->second.waiting_semaphore || parent->second.delay_until ||
             child->second.running || !child->second.ready || child->second.sleeping || child->second.waiting_semaphore || child->second.delay_until ||
-            (wait==WaitKind::delay && deadline<=virtual_us) ||
+            ((wait==WaitKind::delay || wait==WaitKind::vblank) && deadline<=virtual_us) ||
             (wait==WaitKind::none && child->second.priority>=parent->second.priority) ||
             !same_context(rt.cpu(),parent->second.context) ||
             std::count(ready_queue.begin(),ready_queue.end(),to)!=1 ||
@@ -247,7 +284,10 @@ struct ThreadServices {
         parent->second.running=false; parent->second.ready=wait==WaitKind::none;
         if (wait==WaitKind::semaphore) parent->second.waiting_semaphore=resource;
         if (wait==WaitKind::sleep) parent->second.sleeping=true;
-        if (wait==WaitKind::delay) parent->second.delay_until=deadline;
+        if (wait==WaitKind::delay || wait==WaitKind::vblank) {
+            parent->second.delay_until=deadline; parent->second.vblank_wait=wait==WaitKind::vblank;
+            parent->second.timer_order=++timer_serial;
+        }
         child->second.ready=false; child->second.running=true;
         if (ready_queue.empty()) ready_id.reset(); else ready_id=ready_queue.front();
         rt.cpu()=child->second.context;
