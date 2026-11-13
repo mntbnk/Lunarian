@@ -205,3 +205,9 @@ creates its own callback, and a separate mode registers it with a checked UMD
 callback registry. The next stop is unsupported `sceUmdCheckMedium`; no disc
 presence/readability or filesystem access is claimed. See
 [Disc startup review](docs/disc-start-review.md).
+
+`scripts/Build-MediaProbe.ps1 -IsoPath '<your ISO path>'` verifies and holds the
+reviewed dump read-only, then answers the real medium query from that backing
+image. The game reaches unsupported `sceUmdActivate(1, "disc0:")`; activation,
+readiness and guest filesystem reads remain absent. See
+[medium review](docs/umd-medium-review.md) for checks and limits.

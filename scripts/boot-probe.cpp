@@ -17,6 +17,9 @@
 #include "callback-wait-checks.hpp"
 #include "thread-attribute-services.hpp"
 #include "main-attribute-checks.hpp"
+#ifdef FF4_MEDIA_PROBE
+#include "umd-medium-checks.hpp"
+#endif
 #include "memstick-services.hpp"
 #include "system-callback-services.hpp"
 #include "semaphore-services.hpp"
@@ -39,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool umd_registration=argc==3 && std::string(argv[2])=="--umd-registration";
+    const bool umd_medium=argc==3 && std::string(argv[2])=="--umd-medium";
+    const bool umd_registration=umd_medium || (argc==3 && std::string(argv[2])=="--umd-registration");
     const bool disc_start=umd_registration || (argc==3 && std::string(argv[2])=="--disc-start");
     const bool main_attributes=disc_start || (argc==3 && std::string(argv[2])=="--main-attributes");
     const bool callback_wait=main_attributes || (argc==3 && std::string(argv[2])=="--callback-wait");
@@ -86,6 +90,7 @@ int main(int argc, char **argv) {
             return id;
         };
         ff4::CallbackServices callback_state;
+        ff4::UmdCallbackServices umd_state{callback_state};
         callback_state.current_thread=mutexes.current_thread;
         ff4::KernelMutexServices kernel_mutex_state;
         kernel_mutex_state.current_thread=mutexes.current_thread;
@@ -291,7 +296,13 @@ int main(int argc, char **argv) {
                                                               << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29]
                                                               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
                                                     ff4::advance_main_attribute_checkpoint(runtime,threads,attributes,callback_state,switch_history,
-                                                        paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration);
+                                                        paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
+#ifdef FF4_MEDIA_PROBE
+                                                    if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
+                                                        paused_contexts,paused_stacks,manager,size);
+#else
+                                                    if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");
+#endif
                                                 }
                                             }
                                             return 10;

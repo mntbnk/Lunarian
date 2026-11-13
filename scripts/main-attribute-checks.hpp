@@ -11,7 +11,8 @@ inline void advance_main_attribute_checkpoint(psprecomp::Runtime &rt,ThreadServi
     std::vector<ThreadServices::Handoff> &history,
     std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,
-    const psprecomp::AllegrexContext &main_initial,std::uint32_t manager,std::uint32_t size,bool disc_start=false,bool umd_registration=false) {
+    const psprecomp::AllegrexContext &main_initial,std::uint32_t manager,std::uint32_t size,bool disc_start=false,bool umd_registration=false,
+    UmdCallbackServices *umd_state=nullptr) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Main attribute/readiness checkpoint mismatch"); };
     check(attributes.requests.size()==1);
     const auto &request=attributes.requests.front();
@@ -69,7 +70,8 @@ inline void advance_main_attribute_checkpoint(psprecomp::Runtime &rt,ThreadServi
     std::cout << "MAIN ATTRIBUTE FINAL STOP: " << rt.stop_reason() << " uid=" << std::hex << psprecomp::runtime_thread_uid() << '\n';
     if (umd_registration) {
         const auto ready_before=threads.ready_queue;
-        auto expected=rt.cpu(); UmdCallbackServices umd{callbacks}; umd.bind(rt);
+        check(umd_state!=nullptr);
+        auto expected=rt.cpu(); auto &umd=*umd_state; umd.bind(rt);
         rt.run(rt.cpu().pc,10000);
         std::cout << "UMD REGISTRATION STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
                   << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29] << '\n';

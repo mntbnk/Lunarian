@@ -1172,3 +1172,21 @@ read the ISO or satisfy a drive wait. Four paused stacks/contexts, all pending
 waits, ready queue and zero virtual time remain checked. Readiness is still zero,
 and there is no rendered output/audio or interpreter/JIT fallback. Primary
 review, test coverage and next requirements: [Disc review](disc-start-review.md).
+
+### Verified dump-backed medium presence
+
+The separate --umd-medium binary binds sceUmdCheckMedium only after verifying
+the previous missing-query checkpoint and opening the user's actual reviewed
+ISO read-only. It streams and matches the entire pinned image hash through a
+held handle, checks size/primary-volume fields and returns inserted=1 from
+that backing image. Failed/unreviewed inputs stop, never masquerade as an empty
+drive or a successful insertion. The explicit-empty profile is unit-tested only.
+
+The real inserted branch reaches unbound sceUmdActivate(1, "disc0:") at
+PC 0x08A2F528 / RA 0x08902258. No readiness, activation success, notification,
+wait satisfaction or filesystem result is invented. The query changes only its
+return value and bounded host query count; preserved contexts/stacks, scheduling,
+zero time/expiry and heap remain checked. Windows read sharing prevents ordinary
+conflicting writes/delete/rename while held. Media identity verification reads
+the host ISO; recompiled game code has not read its asset files. Detailed source
+review, actual identity and test coverage: [medium review](umd-medium-review.md).

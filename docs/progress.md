@@ -1119,3 +1119,52 @@ Final Build-DiscProbe.ps1 run passes the complete preceding chain, service tests
 both new execution modes and UMD registration tests. Evidence:
 local/reports/disc-probe.log. Final review and whitespace checks pass; no game
 executables, dumps, modules or generated game code are tracked in Git.
+
+## 2026-11-14 — verified dump backs the actual medium query
+
+Inspected existing ISO inventory/hash handling and the framework hash helper.
+The latter materializes whole files; added a native Windows read-only reader
+with one-megabyte streaming CNG SHA-256 instead. It holds one shared-read handle
+from identity verification through the medium experiment, denying ordinary
+conflicting writes/delete/rename. The actual 880771072-byte user dump matches
+the previously reviewed full hash. Additional limited primary-volume/endian/
+root-extent checks pass. This is not yet a guest filesystem or full ISO parser.
+
+Reviewed PPSSPP's inserted/absent query, Microsoft handle/hash contracts and
+ECMA-119 primary-volume fields. No implementation source copied/linked. The
+separate media binary keeps the same 153 AOT game routines and adds only host
+media services; preceding builds retain their dependency setup. The user path
+is passed privately through the process environment and restored afterward.
+
+After verifying the exact previous missing-medium checkpoint, --umd-medium
+opens/verifies the real image and answers inserted=1 from that held backing.
+The actual game branch skips the absent-disc wait and requests
+sceUmdActivate(1, "disc0:"). It stops at that genuinely unbound import:
+PC 0x08A2F528, RA 0x08902258, SP 0x09FCB6A0, UID 0x103. No activation success,
+ready state, notification, wait completion or asset-file read is invented.
+Input/identity/format failures stop rather than being reported as absence or
+presence. Explicit-empty-drive behavior is tested separately, not used natively.
+
+Full CPU/branch effects, four paused stacks/contexts, ready queue, seven
+switches, four pending waits, zero time/expiry, zero Main readiness and
+101-block/57872-byte startup heap remain checked. Extended the UMD callback
+registry object's lifetime to the harness scope so its handler remains valid
+across the added media step. Synthetic fixtures test independent hash agreement,
+Windows sharing, handle release on failed validation, missing/wrong/invalid
+inputs, out-of-range root extents, backed/empty results and preservation/capacity
+refusal. Review strengthened the root-range fixture to corrupt both endian
+copies consistently, so it actually reaches the extent-bounds check.
+
+The targeted real-dump probe and final Build-MediaProbe.ps1 chain both pass,
+including all earlier modes/service tests, VFPU fixture, new media tests and
+the final exact unsupported activation checkpoint. Evidence:
+local/reports/umd-medium-check.log and local/reports/umd-medium-probe.log.
+Review/whitespace and tracked-game-file checks pass. No game files/assets/code
+or user dump paths were added to Git; nothing published.
+
+The host read the ISO for identity/header verification; recompiled code still
+has no activated/mounted disc0: or asset-file access. PSP hardware/service models
+are still required, and there is no interpreter/JIT fallback, rendered output,
+audio, title screen, gameplay or saves. Next: review the real activation and its
+timing/notification contract, then implement dump-backed filesystem operations
+as requested by executed game code. Details: umd-medium-review.md.
