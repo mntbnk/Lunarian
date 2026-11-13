@@ -37,7 +37,14 @@ inline void check_sound_pools(psprecomp::Runtime &rt,std::uint32_t manager,std::
     container(0x08ac9d8c,64);
     pool(mem.load32(0x08ac9d90),72,64,0);
     container(0x08ac9d94,128);
-    check(owned.size()==12 && heap.blocks.size()==72 && heap.used==49088);
+    pool(mem.load32(0x08ac9da0),4,448,0);
+    const auto root=mem.load32(0x08ac9da8); allocation(root,16);
+    pool(mem.load32(root+4),64,64,0);
+    const auto object=mem.load32(root); allocation(object,48);
+    check(mem.load32(object+12)==33 && mem.load32(object+32)==0x08af3370);
+    for (auto offset:{0u,4u,8u,16u,20u,36u,40u,44u}) check(mem.load32(object+offset)==0);
+    check(owned.size()==20 && heap.blocks.size()==80 && heap.used==55216);
     std::cout << "Native sound state, 64/128-node pools, 72-byte record pool, bitmaps and distinct allocations checks passed\n";
+    std::cout << "Native 448x4 and 64x64 pools, root/object pointers, serial ID and vtable checks passed\n";
 }
 }

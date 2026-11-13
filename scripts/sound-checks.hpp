@@ -40,7 +40,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
           mem.load32(object+0x8bd8)==0x3f333333 && mem.load32(object+0x8be0)==0x3f800000 &&
           mem.load8(object+0x8be4)==0 && mem.load8(object+0x8be5)==0);
     // No stream exists yet, so the real volume setter skips its stream-update calls.
-    check(mem.load32(0x08aca0b0)==0 && mem.load32(0x08aca1c8)==32);
+    check(mem.load32(0x08aca0b0)==0 && mem.load32(0x08aca1c8)==(thread_args?33u:32u));
     for (unsigned i=0;i<32;++i) {
         const auto record=object+0x430*i,slot=mem.load32(record+0x9e4);
         allocation(slot,80);
@@ -58,7 +58,7 @@ inline void check_sound_object(psprecomp::Runtime &rt,const LwMutexServices &mut
     }
     for (unsigned i=0;i<5;++i)
         check(mem.load32(object+0x1a8+8*i)==0x3f800000 && mem.load32(object+0x1ac+8*i)==0x3f800000);
-    check(owned.size()==37 && heap.blocks.size()==(thread_args?72u:58u) && heap.used==(thread_args?49088u:40800u));
+    check(owned.size()==37 && heap.blocks.size()==(thread_args?80u:58u) && heap.used==(thread_args?55216u:40800u));
     std::cout << "Native sound constructor: 32 distinct slots, buffer, mutexes and volume values remain intact\n";
 }
 

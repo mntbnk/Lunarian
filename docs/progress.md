@@ -677,3 +677,34 @@ initialization legitimately reuses it. Removed that expired-data expectation;
 both children's owned argument copies and startup-register checks remain
 required. Failure evidence: local/reports/boot-probe-sound-pools-stale-frame.log.
 All sixteen probe modes and existing service tests pass after that correction.
+
+## 2026-11-13 — two additional sound pools and object initialize
+
+Reviewed and translated initializer 0x08928930, pool setup 0x0892811C and
+object constructor 0x0892FE14 (133 routines). Native execution now completes
+this fresh-initialization path using existing manager, pool and base-object
+helpers. No host service or probe mode was added.
+
+Global 0x08AC9DA0 holds a 448-entry pool of four-byte records. Global 0x08AC9DA8
+holds a 16-byte allocation (eight requested) pointing to a 48-byte object and
+a 64-entry pool of 64-byte records. Both bitmaps are clear. The object has
+game-generated serial 33, final vtable 0x08AF3370 and cleared initialized
+link/state fields. The original 32 slots remain intact. Exact allocation,
+descriptor, bitmap, root/object link and serial/vtable checks cover eight new
+allocations, combined with the prior twelve pool allocations as twenty distinct
+blocks. Heap partition/accounting is 80 blocks/55216 used bytes (+6128 bytes).
+
+The next strict stop is untranslated 0x08927910, RA 0x08932DFC,
+SP 0x09FC3EB0, UID 0x106. Nine threads and the prior three transitions remain;
+Bgm0/Bgm1 are still ready and unexecuted. Two regular mutexes remain unlocked
+after two acquire/releases, while five lightweight mutexes have 81 balanced
+boot pairs. Earlier objects, paused stacks/contexts and callback state remain
+checked. The optional existing-pool cleanup branch has not executed and is not
+claimed supported.
+
+The exploratory run failed the prior exact-stop assertion as execution advanced:
+local/reports/boot-probe-sound-records-discovery.log. Validation evidence:
+local/reports/boot-probe-sound-records.log. Next: inspect/translate 0x08927910
+and its reachable helpers. No audio output, title screen, gameplay, saves,
+interpreter/JIT fallback or publishing claimed.
+All sixteen probe modes and existing service tests pass at this checkpoint.

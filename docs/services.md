@@ -812,3 +812,27 @@ callbacks and argument copies remain checked. Next: review 0x08928930 and its
 first helper 0x0892811C, which static inspection shows setting up another pool.
 That helper has not run. No renderer/title screen, gameplay, saves, interpreter
 or JIT fallback is claimed.
+
+The following increment translates 0x08928930, its pool helper 0x0892811C and
+object constructor 0x0892FE14 (133 routines). The same --thread-args mode now
+returns from this initializer using existing services. Global 0x08AC9DA0 holds
+a 448-entry pool of four-byte records. Global 0x08AC9DA8 points to an eight-byte
+root (16 aligned), containing a 48-byte object and a descriptor for a 64-entry
+pool of 64-byte records. Both new pool bitmaps are clear.
+
+The new object uses the existing base constructor: its game-generated serial
+ID is 33, its final vtable is 0x08AF3370, and its initialized link/state fields
+are zero. The original 32 slots retain their own IDs and vtables. Checks validate
+the exact eight new allocations, both descriptors/backing buffers/bitmaps,
+root/object links and initialized object fields, plus the prior twelve pool
+allocations as twenty distinct blocks. Used heap bytes increase by 6128 to
+55216; the complete partition now has 80 blocks. Lightweight mutexes have 81
+balanced boot lock/unlock pairs, with the regular mutexes still at two each.
+
+The next strict stop is untranslated 0x08927910, RA 0x08932DFC,
+SP 0x09FC3EB0, current UID 0x106. Bgm0/Bgm1 remain ready and unexecuted;
+their copied arguments and committed IDs remain checked. No new HLE, audio
+service, interpreter or JIT was introduced. This validates fresh initialization
+only: the optional existing-pool cleanup branch in 0x0892811C has not run and
+its cleanup target remains untranslated. Next: review 0x08927910 and its
+reachable constructor 0x08927680. No audio output or title screen is supported.

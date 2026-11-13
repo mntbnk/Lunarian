@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
                                                       << " locks=" << kernel_mutex_state.locks << " unlocks=" << kernel_mutex_state.unlocks << '\n';
                                             ff4::check_sound_subworker_constructed(runtime,threads,kernel_mutex_state,manager,size,thread_args);
                                         }
-                                        if (mutexes.creates!=5 || mutexes.locks!=(thread_args?73u:59u) || mutexes.unlocks!=(thread_args?73u:59u) ||
+                                        if (mutexes.creates!=5 || mutexes.locks!=(thread_args?81u:59u) || mutexes.unlocks!=(thread_args?81u:59u) ||
                                             constructors_entered.size()!=39 || stdio.output.size()!=8 || stdio.writes!=1 ||
                                             stdio.descriptor_queries!=1 || !interrupts.enabled || interrupts.suspends!=1 ||
                                             interrupts.resumes!=1 || manager!=0x08b0a010 || size!=0x013ffc00 ||
@@ -235,7 +235,7 @@ int main(int argc, char **argv) {
                                             return runtime.memory().load32(0x08ac9730)==0;
                                         };
                                         if (!pending_intact()) return 11;
-                                        ff4::check_startup_objects(runtime,manager,size,thread_args?72:58,thread_args?49088:40800);
+                                        ff4::check_startup_objects(runtime,manager,size,thread_args?80:58,thread_args?55216:40800);
                                         const auto root=runtime.memory().load32(0x08ac9720);
                                         if (!runtime.memory().contains(root,128)) return 11;
                                         ff4::check_device_setup(runtime,manager,size,runtime.memory().load32(root),0x3000,true);
