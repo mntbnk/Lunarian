@@ -1,0 +1,25 @@
+{
+  "framework": {
+    "url": "https://github.com/jessicanataliagta/PSPRecomp.git",
+    "commit": "f6e7d415c7f447b934cc3865a31eb725f353d659",
+    "directory": "external/framework-1",
+    "patch": "patches/framework-fixes.patch"
+  },
+  "decryptor": {
+    "url": "https://github.com/John-K/pspdecrypt.git",
+    "commit": "c156627db7634d395c380c0a9589130f603307fc",
+    "directory": "external/pspdecrypt"
+  },
+  "tools": [
+    {
+      "url": "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip",
+      "archive": "cmake.zip",
+      "sha256": "d163cd3ab4959b0a53fa8988f2ddbd2e6c501658201e6a154386bad9dbe4f836"
+    },
+    {
+      "url": "https://github.com/skeeto/w64devkit/releases/download/v2.5.0/w64devkit-x64-2.5.0.7z.exe",
+      "archive": "w64devkit.7z.exe",
+      "sha256": "7ac8f55befb93720f048f2c788704543fbc632c0164a8239ecbdefc9559481c5"
+    }
+  ]
+}

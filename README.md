@@ -1,0 +1,38 @@
+# FFIV PSP native Windows recompilation investigation
+
+Status, 2026-11-13: **feasibility investigation; no runnable game port or title screen**.
+The current native build is the framework's analyzer, generator and tests, not FFIV.
+
+This project targets Final Fantasy IV: The Complete Collection for PSP, initially
+USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
+save files or captures belong in Git. Put private work under `local/`; the original
+dump can remain outside this repository. Downloads belong under ignored `external/`
+and `tools/`. Do not use `git add -f` for these directories.
+
+Read [the assessment](docs/feasibility.md), [setup instructions](docs/setup.md),
+and [the investigation log](docs/progress.md).
+
+## Reproduce the current tooling milestone
+
+From PowerShell 7 in the project directory, with Git and 7-Zip on PATH:
+
+```powershell
+.\scripts\Bootstrap.ps1
+.\scripts\Build-Framework.ps1
+.\scripts\Build-Decryptor.ps1
+.\scripts\Inspect-Game.ps1 -IsoPath 'D:\your-own-copy.iso'
+.\scripts\Analyze-Game.ps1
+```
+
+The final command currently **fails explicitly for both bundled movie modules**:
+their compressed PSP relocations are unsupported. The main executable's report
+and 217 imports are written successfully to `local/reports/`. This failure is a
+recorded limitation, not an installation error to suppress.
+
+Dependencies are pinned in `dependencies.json`; our loader changes are in
+`patches/framework-fixes.patch`. The build checks the framework revision and exact
+patch before compiling. Archives have SHA-256 checks. This reproduces the tooling
+configuration; bit-identical Windows binaries have not been demonstrated.
+
+No GitHub repository or remote has been created. Publishing requires the owner's
+approval and a review of exactly which files would be uploaded.

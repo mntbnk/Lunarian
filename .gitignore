@@ -1,0 +1,29 @@
+# Private inputs, extracted assets, generated game code and captures
+/local/
+/game/
+/assets/
+/extracted/
+/generated/
+/analysis/
+/captures/
+/saves/
+*.iso
+*.cso
+*.chd
+*.pbp
+*.prx
+*.elf
+*.bin
+*.pmf
+*.at3
+*.sfo
+*.iso.*
+# Downloaded source and tools are reproduced from pinned manifests
+/external/
+/tools/
+/build/
+/out/
+*.log
+.vs/
+.vscode/
+*.user

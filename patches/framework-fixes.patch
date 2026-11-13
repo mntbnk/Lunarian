@@ -1,0 +1,51 @@
+diff --git a/src/elf32.cpp b/src/elf32.cpp
+index 92585ef..d86fc10 100644
+--- a/src/elf32.cpp
++++ b/src/elf32.cpp
+@@ -207,6 +207,13 @@ RelocationStats Elf32Image::apply_relocations(GuestMemory &memory, std::uint32_t
+     RelocationStats stats{};
+     if (!is_psp_prx()) return stats;
+ 
++    // Compressed PSP relocation streams are not implemented in this loader.
++    // Refuse them instead of silently reporting zero applied relocations.
++    for (const auto &segment : segments_) {
++        if (segment.type == 0x700000A1u && segment.file_size != 0u)
++            throw Error("Unsupported compressed PSP relocations (PT_PSPREL2 / 0x700000A1)");
++    }
++
+     const auto segment_addresses = segment_runtime_addresses(load_base);
+     for (const auto &section : sections_) {
+         if (section.type != kSectionTypePspRel) continue;
+@@ -326,8 +333,30 @@ std::optional<PspModuleInfo> Elf32Image::find_module_info(const GuestMemory &mem
+     const auto section_it = std::find_if(sections_.begin(), sections_.end(), [](const ElfSection &section) {
+         return section.name == ".rodata.sceModuleInfo" || section.name == ".sceModuleInfo";
+     });
+-    if (section_it == sections_.end() || section_it->size < sizeof(ModuleInfo32)) return std::nullopt;
+-    const std::uint32_t addr = section_runtime_address(*section_it, load_base);
++    std::uint32_t addr = 0u;
++    if (section_it != sections_.end() && section_it->size >= sizeof(ModuleInfo32)) {
++        addr = section_runtime_address(*section_it, load_base);
++    } else if (is_psp_prx() && !segments_.empty()) {
++        // Stripped PRXs identify module info by a file offset in the first
++        // program header's paddr. Translate that offset through a file-backed
++        // LOAD segment so we read relocated pointers, rather than raw bytes.
++        const std::uint32_t offset = segments_.front().paddr & 0x7FFFFFFFu;
++        bool found = false;
++        for (std::size_t i = 0; i < segments_.size(); ++i) {
++            const auto &segment = segments_[i];
++            if (segment.type != kPtLoad || offset < segment.offset) continue;
++            const std::uint64_t relative = static_cast<std::uint64_t>(offset) - segment.offset;
++            if (relative + sizeof(ModuleInfo32) > segment.file_size) continue;
++            const std::uint64_t address = static_cast<std::uint64_t>(segment_runtime_address(i, load_base)) + relative;
++            if (address > std::numeric_limits<std::uint32_t>::max()) return std::nullopt;
++            addr = static_cast<std::uint32_t>(address);
++            found = true;
++            break;
++        }
++        if (!found) return std::nullopt;
++    } else {
++        return std::nullopt;
++    }
+     if (!memory.contains(addr, sizeof(ModuleInfo32))) return std::nullopt;
+ 
+     char name[28]{};
