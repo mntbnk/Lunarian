@@ -1206,3 +1206,18 @@ thread waits, paused stacks/contexts, readiness, heap and zero time remain
 checked. The notification argument is distinct from an implemented drive-status
 query or completed filesystem activation. Source review, naming differences,
 tests and remaining requirements: [activation review](umd-activation-review.md).
+
+### Initial unsatisfied non-CB UMD drive wait
+
+The --umd-drive-wait mode supports only the actual pending-activation mask 0x20
+case. The import stages a deferred UMD handoff, saving Disc's continuation, and
+the scheduler commits the wait only after guest frames unwind. Disc retains a
+distinct waiting_umd mask and its pending notification; it neither returns past
+the wait nor delivers a callback. No drive readiness or completion is supplied.
+
+The eighth switch selects Decode UID 0x104; execution stops at its untranslated
+entry 0x08932BA4. All five full paused contexts/stacks, switch history, existing
+waits, notification, heap and zero time remain checked. Thread selection, status,
+restart/wakeup/timer guards recognize the new wait; unrelated wake mechanisms
+cannot release it. General/satisfied/CB/timeout waits and completion remain
+unsupported. Reference review and tests: [drive wait](umd-drive-wait-review.md).

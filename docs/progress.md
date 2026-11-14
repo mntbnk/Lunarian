@@ -1213,3 +1213,51 @@ with existing thread deadlines. Filesystem-backed completion and actual UMD
 callback execution remain required before claiming a readable drive. No guest
 asset reads, rendered output, audio, title screen, gameplay, saves, interpreter/
 JIT or publishing. Detailed semantics/limits: umd-activation-review.md.
+
+## 2026-11-14 — actual Disc drive wait selects Decode
+
+Reviewed the non-CB sceUmdWaitDriveStat contract in primary PPSSPP code. Added
+only the observed unsatisfied mask-0x20 case while the verified-image activation
+is pending at a future deadline. Invalid masks with no waitable bits return the
+reviewed error; other masks, satisfied/expired states, unsafe contexts, failed
+backend and idle scheduling remain explicit stops. No implementation copied.
+
+Added waiting_umd to thread state and a UMD handoff kind. Updated current/ready
+selection, status/start, semaphore/sleep wake guards, timer expiry and handoff
+validation so a UMD waiter cannot accidentally become running/ready or be
+released by another wait mechanism. The new field is appended to preserve older
+aggregate fixture layout. The wait stages its real continuation and unwinds
+before the existing scheduler commits the transition. Pending owner callbacks
+remain untouched by this non-CB service.
+
+In --umd-drive-wait, Disc UID 0x103 now genuinely blocks with mask 0x20, saved
+PC/RA 0x08902260, SP 0x09FCB6A0, v0=0. Its notification remains count 1/argument
+0x32; the callback body is still untranslated/unexecuted. The eighth switch
+(sixth blocking switch) selects Decode UID 0x104 and is appended to switch
+history. Exact final stop: No recompiled function registered at 0x08932BA4.
+Decode's full initial CPU is unchanged, proving none of its instructions ran.
+
+There are five blocked threads and five preserved full stacks/contexts: Disc's
+UMD wait plus SoundMain's delay and the three vblank waits. Ready queue is
+0x101/0x105/0x107/0x108. Activation stays pending at 4000 and activated is false;
+the existing thread timer serial remains 4 and virtual time is zero. No timer,
+activation, callback or filesystem completion occurs. The 101-block/57872-byte
+heap and real zero readiness state remain checked.
+
+Tests cover deferred enrollment/switching, complete CPU continuation, live
+thread status, restart/sleep/semaphore/timer isolation, contradictory wait/ready
+flags and refusals for masks, activation deadlines/state, dispatch/idle/backend,
+identity, continuation and capacity. Review added real conflicting semaphore
+and due-timer cases to prove they refuse before releasing a UMD waiter. These
+tests pass, as does targeted real-image execution. Final Build-MediaProbe.ps1
+passes the complete preceding chain, original media/activation modes and all
+new wait tests/execution checks. Evidence:
+local/reports/umd-drive-wait-check.log and local/reports/umd-drive-wait-probe.log.
+Review and whitespace checks pass.
+
+Inspected Decode's unexecuted 0x50-byte entry; its first call is 0x088FB818.
+Next: translate/review that actual startup path, then coordinate UMD completion
+with thread deadlines and a real filesystem backend. General masks/CB/timeout/
+cancellation and drive-wake support remain absent. No readable/mounted disc0:,
+game asset reads, rendered output, audio, title screen, gameplay, saves,
+interpreter/JIT or publishing. Details: umd-drive-wait-review.md.

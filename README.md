@@ -217,3 +217,9 @@ activation request, queues its reviewed protocol notification and records pendin
 completion. The next stop is unsupported `sceUmdWaitDriveStat(0x20)`.
 Activation has not completed and disc0: is not readable/mounted. See
 [activation review](docs/umd-activation-review.md).
+
+The media build also runs `--umd-drive-wait`: Disc genuinely blocks on its
+pending readable-state wait and preserves its callback notification. The eighth
+switch selects Decode, stopping at its untranslated entry. Five paused thread
+stacks/contexts remain checked; no activation completion or time advancement
+occurs. See [drive-wait review](docs/umd-drive-wait-review.md).
