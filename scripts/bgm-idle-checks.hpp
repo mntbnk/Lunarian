@@ -2,12 +2,13 @@
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
 #include "bgm-start-checks.hpp"
+#include "background-start-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false,bool background_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 sleep handoff checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==10);
@@ -50,12 +51,14 @@ inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activa
     const auto &bgm1=threads.threads.at(0x108); bytes[0x108].resize(bgm1.stack_size);
     rt.memory().copy_out(bgm1.stack_base,bytes[0x108]);
     const auto background=threads.threads.at(0x101).context;
-    check(background.pc==0x08932b1c && !rt.has_function(background.pc) && threads.complete_handoff(rt));
-    history.push_back(second); rt.run(rt.cpu().pc,10000);
+    check(background.pc==0x08932b1c && rt.has_function(background.pc)==background_start && threads.complete_handoff(rt));
+    history.push_back(second);
+    if (background_start) check_background_start(rt,activation,manager,size);
+    else rt.run(rt.cpu().pc,10000);
     std::cout << "BGM1 STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
-    check(rt.stop_reason()=="No recompiled function registered at 0x08932B1C" &&
-          ThreadServices::same_context(rt.cpu(),background) && threads.current_id()==0x101 && psprecomp::runtime_thread_uid()==0x101 &&
+    check(rt.stop_reason()==(background_start?"No recompiled function registered at 0x08931CD8":"No recompiled function registered at 0x08932B1C") &&
+          (background_start || ThreadServices::same_context(rt.cpu(),background)) && threads.current_id()==0x101 && psprecomp::runtime_thread_uid()==0x101 &&
           threads.completed_handoffs==12 && threads.completed_wait_switches==10 && history.size()==12 &&
           threads.ready_queue.empty() && !threads.ready_id && !threads.pending_handoff);
     for (const auto &[id,t]:threads.threads) {
@@ -78,7 +81,8 @@ inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activa
         std::vector<std::uint8_t> actual(before.size()); rt.memory().copy_out(t.stack_base,actual);
         check(ThreadServices::same_context(t.context,context) && actual==before);
     }
-    check_startup_objects(rt,manager,size,119,102272);
-    std::cout << "Actual Bgm1 sleep, twelfth switch to untranslated Background and nine paused-stack/context checks passed\n";
+    check_startup_objects(rt,manager,size,background_start?125:119,background_start?102560:102272);
+    std::cout << (background_start?"Actual Background startup and nine paused-stack/context/deadline checks passed\n":
+                                  "Actual Bgm1 sleep, twelfth switch to untranslated Background and nine paused-stack/context checks passed\n");
 }
 }

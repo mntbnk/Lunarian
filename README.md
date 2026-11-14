@@ -285,3 +285,9 @@ corpus to execute Bgm1's actual channel-one startup and sleep. The twelfth switc
 reaches untranslated Background entry 0x08932B1C. Nine blocked stacks/contexts,
 both workers' mutex state and unchanged heap remain checked. No audio has run.
 See [Bgm1 review](docs/bgm1-review.md).
+
+`scripts/Build-BackgroundStartProbe.ps1 -IsoPath '<your ISO path>'` adds a
+174-routine corpus. Background constructs its real root, eight-slot queue pool
+and mutex, then stops before untranslated processing at 0x08931CD8. Six new
+allocations add 288 used bytes; nine blocked stacks/deadlines remain checked.
+See [Background startup review](docs/background-start-review.md).

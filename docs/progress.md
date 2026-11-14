@@ -1650,3 +1650,46 @@ Build-Bgm1Probe.ps1 passes the complete preceding regression chain and the
 new exact Background-entry checkpoint, including those checks. Evidence:
 local/reports/bgm1-probe.log. Review/whitespace checks pass. Game files and
 generated bodies remain outside Git; nothing is published.
+
+## 2026-11-14 — Background constructs its root, queue pool and mutex
+
+Inspected entry 0x08932B1C/0x38 bytes, cold initializer 0x08931B10/0x94,
+constructor 0x08931A14/0xFC and getter 0x08931C84/0x0C. Added a separate
+174-routine --background-start corpus preserving the earlier exact entry stop.
+Existing manager, node-pool and mutex construction helpers handle its calls;
+no new HLE or host root/readiness/work result is added.
+
+The actual initializer cold-constructs and publishes root global 0x08ACA1E8.
+Six distinct allocations have aligned payloads 16/16/32/144/16/64 bytes: root,
+queue, descriptor, data, bitmap and mutex. This adds 288 used bytes and six
+manager blocks, giving 125 blocks/102560 used bytes. Pool stride is 16/count
+eight/span 128, bitmap word one, with slot zero an occupied sentinel and no
+queued job. Mutex UID 0x2007 has kind two/name 0x08A703B8/attributes 0x300,
+with unlocked guest work-area fields and matching host registry checked.
+All earlier used heap payloads remain byte-identical; manager mode is restored.
+
+The initializer returns, the actual getter returns its published pointer and
+Background calls untranslated processor 0x08931CD8. Stop: PC 0x08931CD8,
+RA 0x08932B3C, SP 0x09FD5EB0, UID 0x101. Tests check the remaining entry frame,
+callee-saved/GP/frame registers, FCR31 and all FPR/vector bits/controls. No full
+byte comparison of Background's residual stack frames is claimed. All nine
+blocked full stacks/contexts, exact deadlines/order and Disc wait mask remain
+checked, along with twelve switches, empty ready queue and pending media at
+zero virtual time. No processor instruction or Background sleep has run.
+
+The first build failed because the new diagnostic used a nonexistent vector
+bit-access method. Corrected it to compare bit-cast lane values using the
+existing context representation. The corrected targeted native execution
+passes: local/reports/background-start-check.log. Detailed scope and untested
+reuse/failure/processing branches: background-start-review.md.
+
+Next: inspect the complete processor and queue operations before translating
+its actual path. No mounted/readable disc0:, activation completion, guest asset
+read, audio, rendering, title screen, gameplay, saves, interpreter/JIT or
+publishing.
+
+Build-BackgroundStartProbe.ps1 passes the complete preceding regression chain
+and the new exact processor-entry checkpoint, including host/guest mutex
+registration. Evidence: local/reports/background-start-probe.log.
+Review/whitespace checks pass; game files and generated bodies remain outside
+Git. Nothing is published.

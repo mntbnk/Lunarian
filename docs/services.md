@@ -1354,3 +1354,14 @@ both mutexes unlocked. The twelfth switch reaches untranslated Background entry
 0x08932B1C before any of its instructions executes. Nine full blocked stacks/
 contexts, all used heap payloads and pending media/timers remain checked.
 No audio work is established. Details: [Bgm1](bgm1-review.md).
+
+### Actual Background initializer and queue
+
+The 174-routine --background-start mode executes Background's cold initializer,
+constructor and getter. Existing manager/pool/mutex helpers create six real
+allocations, an eight-slot pool with one occupied sentinel and lightweight mutex
+UID 0x2007. Guest state and host registration must agree; no service is added.
+The initializer returns and the getter passes the published root to untranslated
+processor 0x08931CD8, stopping before its body. Nine full blocked stacks/contexts,
+exact deadlines, prior heap payloads and pending media remain checked at time
+zero. Scope and limits: [Background startup](background-start-review.md).

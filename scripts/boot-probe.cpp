@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool bgm1=argc==3 && std::string(argv[2])=="--bgm1";
+    const bool background_start=argc==3 && std::string(argv[2])=="--background-start";
+    const bool bgm1=background_start || (argc==3 && std::string(argv[2])=="--bgm1");
     const bool bgm_idle=bgm1 || (argc==3 && std::string(argv[2])=="--bgm-idle");
     const bool bgm_process=bgm_idle || (argc==3 && std::string(argv[2])=="--bgm-process");
     const bool bgm_start=bgm_process || (argc==3 && std::string(argv[2])=="--bgm-start");
@@ -311,7 +312,7 @@ int main(int argc, char **argv) {
                                                         paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start);
                                                     if (bgm_process) {
                                                         if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm1?8u:(bgm_idle?5u:4u)) || kernel_mutex_state.unlocks!=(bgm1?8u:(bgm_idle?5u:4u)))
                                                             throw std::runtime_error("Bgm0 kernel mutex operation counts mismatch");
@@ -319,6 +320,16 @@ int main(int argc, char **argv) {
                                                             if (obj.count!=0 || obj.owner!=0xffffffff)
                                                                 throw std::runtime_error("Bgm0 left a kernel mutex locked");
                                                         std::cout << (bgm1?"Bgm0/Bgm1 six real kernel mutex pairs and final ownership checks passed\n":(bgm_idle?"Bgm0 three real kernel mutex lock/unlock pairs and final ownership checks passed\n":"Bgm0 two real kernel mutex lock/unlock pairs and final ownership checks passed\n"));
+                                                    }
+                                                    if (background_start) {
+                                                        const auto root=runtime.memory().load32(0x08aca1e8);
+                                                        const auto sync=runtime.memory().load32(root+4);
+                                                        const auto &object=mutexes.objects.at(0x2007);
+                                                        if (mutexes.creates!=8 || mutexes.objects.size()!=8 || mutexes.next_id!=0x2008 ||
+                                                            object.address!=sync+24 || object.attributes!=0x300 ||
+                                                            object.name!=runtime.memory().read_c_string(0x08a703b8,128).substr(0,31))
+                                                            throw std::runtime_error("Background lightweight mutex host/guest registration mismatch");
+                                                        std::cout << "Actual Background lightweight mutex host/guest registration checks passed\n";
                                                     }
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");
@@ -442,7 +453,7 @@ int main(int argc, char **argv) {
                                         threads.stack_top!=(workers?0x09fcb800u:0x09fd6000u)) return 11;
                                     if (workers) {
                                         if (cpu.gpr[4]!=0x102 || cpu.gpr[5]!=0 || cpu.gpr[6]!=0 || cpu.gpr[2]!=0x102) return 11;
-                                        ff4::check_worker_checkpoint(runtime,threads);
+                                        ff4::check_worker_checkpoint(runtime,threads,background_start);
                                     } else if (cpu.gpr[4]!=0x08a70518 || cpu.gpr[5]!=0x08932b1c || cpu.gpr[6]!=0x6f ||
                                                cpu.gpr[7]!=0x2800 || cpu.gpr[8]!=0 || cpu.gpr[9]!=0) return 11;
                                     for (unsigned i=0;i<16;++i)

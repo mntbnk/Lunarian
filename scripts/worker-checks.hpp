@@ -3,7 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 namespace ff4 {
-inline void check_worker_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads) {
+inline void check_worker_checkpoint(psprecomp::Runtime &rt,const ThreadServices &threads,bool background_translated=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Worker checkpoint state mismatch"); };
     check(threads.threads.size()==3 && threads.ready_queue==std::deque<std::uint32_t>{0x101} &&
           threads.ready_id==0x101 && threads.next_id==0x103);
@@ -26,7 +26,7 @@ inline void check_worker_checkpoint(psprecomp::Runtime &rt,const ThreadServices 
     check(ctx.pc==background.entry && ctx.gpr[26]==0x09fd5f00 && ctx.gpr[29]==0x09fd5ec0 &&
           ctx.gpr[30]==ctx.gpr[29] && ctx.gpr[31]==ctx.gpr[29] && ctx.gpr[28]==current.gp &&
           ctx.gpr[4]==0 && ctx.gpr[5]==0 && ctx.fcr31==0xe00 && rt.has_function(ctx.gpr[31]) &&
-          !rt.has_function(background.entry));
+          rt.has_function(background.entry)==background_translated);
     // The first start returned to native code, which committed its thread ID.
     // The priority-refused start has not returned; its table ID is still -1.
     check(rt.memory().load32(0x08aca4b0)==0x101 && rt.memory().load32(0x08aca2b0)==0xffffffff);
