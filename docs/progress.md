@@ -1471,3 +1471,34 @@ Review/whitespace checks pass. Next: inspect/translate Data's processing entry
 and follow its actual requirements. No mounted/readable disc0:, activation
 completion, game asset read, rendering, audio, title screen, gameplay, saves,
 interpreter/JIT or publishing.
+
+## 2026-11-14 — Data empty-list processing sleeps; Bgm0 selected
+
+Inspected Data processing entry 0x088FB1F0 through its final return/delay slot
+(0x158 bytes), excluding the separate loop at 0x088FB348. Added a separate
+166-routine corpus and --data-idle mode; earlier checkpoints remain intact.
+
+Actual game code takes its empty-list branch, locks Data's existing mutex,
+stores the no-progress boolean at root+16, unlocks and calls the existing
+SleepThreadCB wrapper. It obtains UID 0x105 and sets the corresponding game
+table flag at 0x08ACA32C. Native checks validate the unlocked mutex, three
+live frames and saved registers/returns, heap/pools and all prior payloads.
+No allocation is added: 119 blocks/102272 used bytes remain.
+
+After native frames unwind, the tenth switch (eighth blocking switch) commits
+Data's sleep and selects Bgm0 UID 0x107. Execution stops immediately at its
+untranslated entry 0x08932EB8 with its entire initial CPU unchanged. Seven
+paused full stacks/contexts are preserved; Background and Bgm1 remain ready.
+Virtual time stays zero, with the earlier delay/vblank/Disc waits, queued UMD
+notification and uncompleted activation record unchanged.
+
+Targeted native execution and the complete Build-DataIdleProbe.ps1 regression
+chain pass. Logs: local/reports/data-idle-check.log and
+local/reports/data-idle-probe.log. Review and whitespace checks pass; no game
+files or generated bodies are tracked. Details: data-idle-review.md.
+
+Only the empty-list branch has run. Populated-record handling and its callees
+remain untested/unsupported where untranslated. No new HLE service or invented
+work result was added. Next: inspect Bgm0's actual entry and startup calls.
+No readable/mounted disc0:, activation completion, guest asset read, rendered
+output, audio, title screen, gameplay, saves, interpreter/JIT or publishing.

@@ -1295,3 +1295,16 @@ prior payloads and six paused full contexts/stacks remain checked. Main and
 media waits remain untouched at time zero. No host readiness, new HLE success,
 processing or filesystem result is invented. Details and limitations:
 [Data pools](data-pools-review.md).
+
+### Actual Data empty-list mutex/idle sleep
+
+The 166-routine --data-idle mode executes the Data processing routine's real
+empty-list branch. It locks/unlocks its existing mutex, records no progress,
+sets its own UID-bearing row's sleep flag and reaches established SleepThreadCB.
+No record, filesystem result or HLE idle-success replacement is fabricated.
+
+The tenth switch commits Data's sleep and selects Bgm0 UID 0x107, stopping at
+untranslated entry 0x08932EB8 before it executes. Seven full paused stacks/
+contexts, heap/pool/mutex invariants, switch history and pending media state
+remain checked at time zero. Record-processing branches and audio remain
+untested. Source inspection and limits: [Data idle](data-idle-review.md).

@@ -255,3 +255,9 @@ actual readiness/getter code reaches untranslated processing entry 0x088FB1F0.
 Pool/heap invariants, prior payloads and six paused contexts remain checked.
 No Data processing or asset access is established. See
 [Data pools review](docs/data-pools-review.md).
+
+`scripts/Build-DataIdleProbe.ps1 -IsoPath '<your ISO path>'` adds a 166-routine
+corpus. Data's real empty-list path locks/unlocks its mutex and sleeps. The
+tenth switch selects Bgm0, stopping at its untranslated entry. Seven paused
+contexts remain checked; no asset reads or audio are established. See
+[Data idle review](docs/data-idle-review.md).
