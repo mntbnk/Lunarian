@@ -1482,3 +1482,15 @@ Execution stops before untranslated helper 0x088FBBE8. The object is still
 unpublished, with no file handle/asset read or readiness result. Nine blocked
 contexts/deadlines and pending UMD callback remain checked at time 4000. There
 is no interpreter/JIT fallback. Scope: [Disc buffers](disc-buffer-review.md).
+### Disc constructor return and object publication
+
+The 185-routine --disc-finish mode adds the complete helper at 0x088FBBE8.
+On the observed zero-argument path it writes a field and returns without a PSP
+service call. Real constructor/initializer code clears final flags, restores
+its caller's registers/stack and publishes the constructed object at 08AC96F0.
+Existing object graph, buffers, mutex and manager checks remain in force.
+
+Execution stops at untranslated existence test 0x088FC08C, before file IO or
+virtual processing. Other helper paths can call missing device control and
+are untested. This step adds no host service or fallback; PSP service models
+remain necessary. Scope: [Disc completion](disc-finish-review.md).

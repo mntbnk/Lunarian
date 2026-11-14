@@ -341,3 +341,10 @@ aligned pointers in two initialized records and links those records to the
 still-unpublished object. It stops at untranslated helper 0x088FBBE8. No guest
 file operation or title screen is available yet. See
 [Disc buffer review](docs/disc-buffer-review.md).
+
+`scripts/Build-DiscFinishProbe.ps1 -IsoPath '<your ISO path>'` adds a 185-routine
+corpus. The real Disc constructor finishes, restores its caller's registers and
+stack, and its initializer publishes the object pointer. Both buffers and the
+final fields remain checked. Execution stops at untranslated object-existence
+check 0x088FC08C; file operations and the title screen remain unavailable. See
+[Disc completion review](docs/disc-finish-review.md).

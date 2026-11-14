@@ -2047,3 +2047,35 @@ after the build script and all assertions had completed. The build script
 already accepts 10 explicitly. A focused repeat with the corrected outer guard
 confirms the expected native status: local/reports/disc-buffer-exit-check.log.
 Review/whitespace checks pass; no game files or generated bodies are tracked.
+### Disc constructor finishes and publishes its object — 2026-11-15
+
+Added the complete inspected helper 0x088FBBE8 (size 0xF4) in a separate
+185-routine --disc-finish corpus. Its actual zero-argument path writes root+248
+zero without device control. The constructor then initializes its final flags,
+returns, and the initializer publishes the actual root at 08AC96F0. Both frames
+unwind; return value, restored callee registers/stack and Disc's saved return
+word match the inspected instructions. Final fields, existing two records and
+192 KiB buffers, alignment markers, mutex host/guest identity and complete
+manager partition pass. Heap stays 131 blocks/496368 used bytes; all earlier
+used payloads and nine paused full contexts/stacks/deadlines stay intact.
+
+Focused native test passes: local/reports/disc-finish-check.log. Exact next
+missing call: 0x088FC08C, RA 0x08932C14, SP 0x09FCB6B0, UID 0x103. Time remains
+4000; SoundMain deadline 4200/order 23 and pending UMD callback remain intact.
+No new PSP service, fake constructor return, readiness result or asset data.
+Other helper inputs can reach missing device control and remain untested.
+
+Initial inspection of 0x088FC08C shows a nonzero-global existence test, and
+0x088FC0A8 returns that global. Next: translate those complete small routines,
+inspect the actual vtable processing target and advance to the next real stop.
+Constructed/published does not establish media readiness, file IO or usability.
+There is still no interpreter/JIT, guest asset IO, audio, rendering, title
+screen, gameplay or saves. Scope: docs/disc-finish-review.md. Nothing published.
+The complete Build-DiscFinishProbe.ps1 regression chain passed, including the
+old 183/184-routine stops and new constructor publication/return assertions.
+Evidence: local/reports/disc-finish-probe.log. The outer launcher checks script
+success rather than mistaking native milestone exit 10 for failure. No build
+or execution failure occurred in this step. Full body/table inspection also
+identified the future virtual target 088FD5AC, size 0x440, and both tables'
+aligned in-body targets; it has not been seeded or executed. Review and
+whitespace checks pass. Game files/generated bodies remain excluded from Git.
