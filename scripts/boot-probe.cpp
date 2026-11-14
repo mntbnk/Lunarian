@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool background_idle=argc==3 && std::string(argv[2])=="--background-idle";
+    const bool idle_resume=argc==3 && std::string(argv[2])=="--idle-resume";
+    const bool background_idle=idle_resume || (argc==3 && std::string(argv[2])=="--background-idle");
     const bool background_start=background_idle || (argc==3 && std::string(argv[2])=="--background-start");
     const bool bgm1=background_start || (argc==3 && std::string(argv[2])=="--bgm1");
     const bool bgm_idle=bgm1 || (argc==3 && std::string(argv[2])=="--bgm-idle");
@@ -313,7 +314,7 @@ int main(int argc, char **argv) {
                                                         paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume);
                                                     if (bgm_process) {
                                                         if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm1?8u:(bgm_idle?5u:4u)) || kernel_mutex_state.unlocks!=(bgm1?8u:(bgm_idle?5u:4u)))
                                                             throw std::runtime_error("Bgm0 kernel mutex operation counts mismatch");

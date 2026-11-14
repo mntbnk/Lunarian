@@ -1379,3 +1379,22 @@ success return. The earlier nine blocked contexts/stacks and exact deadlines,
 queue/mutex/heap invariants and pending media remain checked at time zero.
 Automatic idle parking/time advancement is the next missing service behavior,
 not established by this checkpoint. Details: [Background idle](background-idle-review.md).
+
+### Opt-in last-thread sleep and earliest-timer resume
+
+The --idle-resume mode enables a staged SleepThreadCB idle transition. After
+native frames unwind, the new bounded commit API parks the last runnable thread,
+expires only the earliest timer group and restores the priority/FIFO-selected
+full context. Earlier modes retain their refusal. This is project-owned PSP
+service emulation; no game function, interpreter or JIT is substituted.
+
+An external-event horizon prevents advancing past or coinciding with unhandled
+media events. Invalid stops/contexts/timers, callbacks, missing deadlines and
+interrupt-disabled state refuse before committing. Independent tests cover
+those boundaries, CPU preservation and expiry ordering.
+
+Actual Background sleep now leads to SoundMain's existing 210-us delay expiry,
+the thirteenth switch and real recompiled continuation, stopping at untranslated
+state-two routine 0x0892C46C. Vblank waits and 4000-us UMD activation remain
+pending. General idle event delivery and last-thread delay/vblank remain
+incomplete. Scope and evidence: [Idle resume](idle-resume-review.md).

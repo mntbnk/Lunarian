@@ -3,12 +3,13 @@
 #include "manager-checks.hpp"
 #include "bgm-start-checks.hpp"
 #include "background-start-checks.hpp"
+#include "idle-resume-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false,bool background_start=false,bool background_idle=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 sleep handoff checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==10);
@@ -84,5 +85,6 @@ inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activa
     check_startup_objects(rt,manager,size,background_start?125:119,background_start?102560:102272);
     std::cout << (background_start?"Actual Background startup and nine paused-stack/context/deadline checks passed\n":
                                   "Actual Bgm1 sleep, twelfth switch to untranslated Background and nine paused-stack/context checks passed\n");
+    if (idle_resume) check_idle_resume(rt,activation,history,saved,bytes,manager,size);
 }
 }

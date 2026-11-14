@@ -297,3 +297,10 @@ See [Background startup review](docs/background-start-review.md).
 requests sleep, then stops at the unsupported last-runnable-thread scheduler
 case. Background has not slept; nine earlier blocked contexts/deadlines remain
 checked, and time has not advanced. See [Background idle review](docs/background-idle-review.md).
+
+`scripts/Build-IdleResumeProbe.ps1 -IsoPath '<your ISO path>'` uses the same
+178-routine corpus and tests opt-in last-thread sleep. Background now sleeps;
+the earliest existing SoundMain delay expires at 210 us, and its recompiled
+continuation reaches untranslated state-two routine 0x0892C46C. Nine blocked
+contexts, unchanged heap and later media/vblank events remain checked. See
+[Idle resume review](docs/idle-resume-review.md).

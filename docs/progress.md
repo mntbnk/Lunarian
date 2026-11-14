@@ -1733,3 +1733,51 @@ and the exact unsupported idle boundary, including the explicit valid-switch/
 no-best-ready checks. Evidence: local/reports/background-idle-probe.log.
 Review/whitespace checks pass; game files and generated bodies remain outside
 Git. Nothing is published.
+
+## 2026-11-14 — last-thread sleep expires first timer and resumes real SoundMain code
+
+Added opt-in idle sleep staging and resume_idle_at_next_timer to the project's
+PSP thread model. SleepThreadCB stores the real successful continuation but
+leaves thread states/time unchanged until native frames unwind. The explicit
+commit validates all state, parks the parent, expires the earliest timer group
+and selects priority/FIFO order. Later high-priority timers do not expire early.
+A supplied external-event horizon refuses crossings and ties. Unknown stops,
+callbacks, invalid contexts/timers/PCs, missing timers and disabled interrupts
+refuse before committing. Earlier modes keep the feature disabled.
+
+Added independent tests for native unwinding, full CPU/NaN preservation,
+earliest and simultaneous expiry, priority/FIFO, opt-in/external horizon and
+refusal/duplicate-commit cases. The first test build rejected a capturing
+lambda where the runtime requires a function pointer; corrected the synthetic
+test function to use a noncapturing callback. The corrected tests pass.
+An investigative native run then exposed the exact SoundMain state-two stop;
+the final probe asserts it rather than treating inspection as success.
+
+--idle-resume uses the same 178-routine corpus. After validating the old
+Background refusal, it enables the service and retries only the refused sleep
+import. Queue code and its flag store are not rerun. After unwinding, it commits
+Background's sleep and expires SoundMain's existing 210-us timer, before the
+4000-us UMD horizon. The thirteenth switch (eleventh blocking switch) restores
+SoundMain's exact saved CPU at 0x0892D978. Actual recompiled code returns from
+the delay/processor and dispatches state two, stopping before untranslated
+0x0892C46C: RA 0x0892D910, SP 0x09FC3EA0, real sound object argument/state two.
+
+Nine blocked full stacks/contexts remain, with Background replacing SoundMain.
+Vblank deadlines 16684/order, Disc wait 0x20, sleepers, UMD activation and queued
+notification remain checked. One delay/no vblank expires, virtual_us becomes
+210 and timer serial stays four. Every used heap payload is unchanged across
+the resumed Sound execution; manager accounting stays 125 blocks/102560 bytes.
+Focused native execution passes: local/reports/idle-resume-check.log.
+Details and limitations: idle-resume-review.md.
+
+This is bounded PSP scheduling/time emulation, not a general idle event loop.
+Last-thread delay/vblank, later media/event delivery and CPU-cycle timing remain
+incomplete. Next: inspect state-two routine 0x0892C46C and its actual helpers.
+No new game body, interpreter/JIT, mounted/readable disc0:, activation
+completion, guest asset read, audio, rendering, title screen, gameplay, saves or
+publishing.
+
+Build-IdleResumeProbe.ps1 passes the complete preceding regression chain,
+independent idle-scheduler tests and the exact resumed state-two-entry stop.
+Evidence: local/reports/idle-resume-probe.log. Review/whitespace checks pass.
+Game files and generated bodies remain outside Git; nothing is published.
