@@ -223,3 +223,10 @@ pending readable-state wait and preserves its callback notification. The eighth
 switch selects Decode, stopping at its untranslated entry. Five paused thread
 stacks/contexts remain checked; no activation completion or time advancement
 occurs. See [drive-wait review](docs/umd-drive-wait-review.md).
+
+`scripts/Build-DecodeProbe.ps1 -IsoPath '<your ISO path>'` adds a separate
+156-routine corpus. Actual Decode startup constructs an object and eight-record
+pool, then stops at untranslated routine 0x0892FF50. Heap accounting, every
+previous allocation's payload and all five paused stacks/contexts are checked.
+No decoding work or game output is established. See
+[Decode startup review](docs/decode-start-review.md).

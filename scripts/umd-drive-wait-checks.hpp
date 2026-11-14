@@ -1,12 +1,13 @@
 #pragma once
 #include "umd-drive-wait-services.hpp"
 #include "manager-checks.hpp"
+#include "decode-start-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void check_umd_drive_wait(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool decode_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native UMD drive wait checkpoint mismatch"); };
     auto &threads=activation.threads; auto &callbacks=activation.callbacks;
     UmdDriveWaitServices wait{activation}; wait.bind(rt);
@@ -23,12 +24,12 @@ inline void check_umd_drive_wait(psprecomp::Runtime &rt,UmdActivationServices &a
     const auto &disc=threads.threads.at(0x103); auto &bytes=stacks_after[0x103]; bytes.resize(disc.stack_size);
     rt.memory().copy_out(disc.stack_base,bytes);
     const auto decode=threads.threads.at(0x104).context;
-    check(decode.pc==0x08932ba4 && !rt.has_function(decode.pc) && threads.complete_handoff(rt));
+    check(decode.pc==0x08932ba4 && rt.has_function(decode.pc)==decode_start && threads.complete_handoff(rt));
     history.push_back(event);
-    rt.run(rt.cpu().pc,10000);
+    if (!decode_start) rt.run(rt.cpu().pc,10000);
     std::cout << "UMD DRIVE WAIT STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
-    check(rt.stop_reason()=="No recompiled function registered at 0x08932BA4" &&
+    check(rt.stop_reason()==(decode_start?"Thread wait switch pending":"No recompiled function registered at 0x08932BA4") &&
           ThreadServices::same_context(decode,rt.cpu()) && threads.current_id()==0x104 &&
           psprecomp::runtime_thread_uid()==0x104 && threads.completed_handoffs==8 &&
           threads.completed_wait_switches==6 && history.size()==8 && history.back().from==0x103 &&
@@ -54,6 +55,8 @@ inline void check_umd_drive_wait(psprecomp::Runtime &rt,UmdActivationServices &a
         check(ThreadServices::same_context(t.context,saved) && actual==before);
     }
     check_startup_objects(rt,manager,size,101,57872);
-    std::cout << "Actual non-CB Disc wait, preserved UMD notification, eighth switch to untranslated Decode entry and five paused-stack/context checks passed\n";
+    std::cout << (decode_start?"Actual Disc wait and eighth switch to translated Decode entry validated before execution\n":
+                              "Actual non-CB Disc wait, preserved UMD notification, eighth switch to untranslated Decode entry and five paused-stack/context checks passed\n");
+    if (decode_start) check_decode_start(rt,activation,paused_after,stacks_after,manager,size);
 }
 }

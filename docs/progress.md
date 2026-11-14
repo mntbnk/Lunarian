@@ -1261,3 +1261,50 @@ with thread deadlines and a real filesystem backend. General masks/CB/timeout/
 cancellation and drive-wake support remain absent. No readable/mounted disc0:,
 game asset reads, rendered output, audio, title screen, gameplay, saves,
 interpreter/JIT or publishing. Details: umd-drive-wait-review.md.
+
+## 2026-11-14 — actual Decode object and eight-record pool
+
+Inspected the complete Decode entry 0x08932BA4/0x50, initializer
+0x088FB818/0xA0 and constructor 0x088FB76C/0xAC. Added a separate 156-routine
+corpus and --decode-start mode after the preceding regression chain. No PSP
+service implementation was added: these actual game routines reuse already
+translated manager, base-object/link and pool helpers. Diagnostic labels do
+not establish a particular codec/media pipeline or recovered debug symbols.
+
+The real entry constructs its object and pool, assigns a vtable/new serial ID,
+stores the pointer at 0x08AC96D8 and copies the source field at 0x08AC96DC.
+Four new allocations have payload sizes 64, 32, 34192 and 16 bytes: the object,
+descriptor, eight 0x10B0-byte record slots plus allocation padding, and bitmap.
+The bitmap is zero; no record slot is checked out. Used payload grows by 34304
+from 57872 to 92176, and manager blocks grow from 101 to 105.
+
+The actual initializer then calls untranslated 0x0892FF50. Exact stop:
+No recompiled function registered at 0x0892FF50, RA 0x088FB8A0,
+SP 0x09FC8EA0, UID 0x104. Inspection suggests shared-root initialization/object
+insertion, so its registration role is an inference. It has not executed and
+the shared root remains unchanged. Constructor completion is not completed
+registration or functional Decode processing.
+
+Checks validate all new pointers/sizes/fields, span/stride/count, bitmap, serial
+increment, vtable, saved frames, argument/callee/vector state and restored
+allocation-mode flag. Every prior used allocation's payload is captured before
+execution and compared byte-for-byte afterward, alongside the full manager
+partition/list/accounting checks. Existing heap headers may legitimately change;
+all old payloads remain intact. All five full paused stacks/contexts and thread
+states/deadlines, eight switches, pending Disc wait/notification/activation,
+virtual time zero and Main readiness zero remain checked.
+
+The exploratory targeted run reached the unknown registration body and failed
+the deliberately unreviewed guard. After inspection, targeted construction
+checks passed. Final Build-DecodeProbe.ps1 also passes the complete earlier
+chain and new execution checkpoint; its final executable was rebuilt after the
+reviewed checks. Evidence: local/reports/decode-start-check-discovery.log,
+local/reports/decode-start-check.log and local/reports/decode-start-discovery.log.
+Review and whitespace checks pass. Earlier 153-routine modes retain their
+original exact untranslated-Decode endpoint.
+
+Next: translate the inspected registration body and validate its root/link
+changes and any new allocations, then follow the actual worker startup.
+There is still no Decode processing, readable/mounted disc0:, activation
+completion, game asset read, audio, rendered output, title screen, gameplay,
+saves, interpreter/JIT or publishing. Details: decode-start-review.md.

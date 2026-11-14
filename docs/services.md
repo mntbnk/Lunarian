@@ -1221,3 +1221,19 @@ waits, notification, heap and zero time remain checked. Thread selection, status
 restart/wakeup/timer guards recognize the new wait; unrelated wake mechanisms
 cannot release it. General/satisfied/CB/timeout waits and completion remain
 unsupported. Reference review and tests: [drive wait](umd-drive-wait-review.md).
+
+### Actual Decode object and pool construction
+
+A separate 156-routine corpus adds Decode entry/initialization/construction.
+The game allocates its real object and eight-record pool through previously
+translated helpers, commits its pointer and calls untranslated 0x0892FF50.
+No new HLE success, fabricated object or readiness result is supplied. The
+routine's registration role is inferred from inspected root/link operations.
+
+Manager accounting now verifies 105 blocks/92176 used bytes, the four distinct
+new allocations and every previous used allocation's unchanged payload. Native
+checks validate object/descriptor/bitmap/serial/vtable fields, live frames,
+paused contexts/stacks and unchanged scheduling, Disc wait/notification and
+pending activation. No Decode processing or completed registration is claimed.
+Existing PSP service models remain; execution has no interpreter/JIT fallback.
+Detailed inspection, limits and next step: [Decode review](decode-start-review.md).
