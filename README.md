@@ -279,3 +279,9 @@ corpus. Bgm0's real idle handler releases its mutex and sleeps. The eleventh
 switch selects Bgm1, pausing before its already translated entry executes.
 Eight paused stacks/contexts remain checked; no audio has run. See
 [Bgm0 idle review](docs/bgm-idle-review.md).
+
+`scripts/Build-Bgm1Probe.ps1 -IsoPath '<your ISO path>'` uses the same 170-routine
+corpus to execute Bgm1's actual channel-one startup and sleep. The twelfth switch
+reaches untranslated Background entry 0x08932B1C. Nine blocked stacks/contexts,
+both workers' mutex state and unchanged heap remain checked. No audio has run.
+See [Bgm1 review](docs/bgm1-review.md).

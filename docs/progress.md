@@ -1611,3 +1611,42 @@ Build-BgmIdleProbe.ps1 passes the complete preceding regression chain and the
 new exact sleep/handoff checkpoint. Evidence: local/reports/bgm-idle-probe.log.
 Review/whitespace checks pass; game files and generated bodies remain outside
 Git. Nothing is published.
+
+## 2026-11-14 — Bgm1 channel-one startup sleeps; Background selected
+
+Added --bgm1 and a reproducible Build-Bgm1Probe.ps1 using the same 170-routine
+corpus. No new game body or HLE is added. The shared Bgm checker now accepts
+channel zero or one; channel-one coverage is restricted to the full actual
+processing/idle path. Earlier channel-zero checkpoints retain their assertions.
+
+Bgm1's real entry reads channel one from its independent argument, obtains its
+separate 224-byte worker through global 0x08ACA06C, performs three mutex pairs,
+follows the state-zero idle path and sleeps. The actual wrapper obtains UID
+0x108, finds row 0x08ACA3D0 and changes byte 0x08ACA3EC from zero to one.
+Continuation PC/RA is 0x089327C8, SP initial minus 96 (0x09FB3E50). The entire
+live CPU, full Bgm1 stack including channel-dependent saves/residual helper
+frames, stored wait context and all used heap payloads are checked.
+Heap accounting stays 119 blocks/102272 used bytes. Total kernel mutex counts
+are eight locks/eight unlocks, including two startup pairs and three per Bgm
+worker; both objects end unlocked with owner 0xFFFFFFFF.
+
+After native frames unwind, the twelfth switch (tenth blocking switch) commits
+Bgm1's sleep and selects Background UID 0x101. Execution stops immediately at
+untranslated entry 0x08932B1C with Background's full initial CPU unchanged.
+Nine blocked full stacks/contexts remain intact and the ready queue is empty.
+Virtual time remains zero, with no timer expiry, activation completion or
+notification delivery. Targeted execution passes: local/reports/bgm1-check.log.
+Detailed scope and limitations: bgm1-review.md.
+
+Inspected Background's complete 0x38-byte entry; its first call is 0x08931B10.
+Next: inspect that helper and translate Background's startup path. Queued work,
+state-3 flags, post-wake behavior and Background execution remain untested.
+No mounted/readable disc0:, activation completion, guest asset read, audio,
+rendering, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+Review strengthened the final checkpoint with exact SoundMain/vblank deadlines
+and timer ordering, Disc's 0x20 wait mask and the empty ready-queue marker.
+Build-Bgm1Probe.ps1 passes the complete preceding regression chain and the
+new exact Background-entry checkpoint, including those checks. Evidence:
+local/reports/bgm1-probe.log. Review/whitespace checks pass. Game files and
+generated bodies remain outside Git; nothing is published.

@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool bgm_idle=argc==3 && std::string(argv[2])=="--bgm-idle";
+    const bool bgm1=argc==3 && std::string(argv[2])=="--bgm1";
+    const bool bgm_idle=bgm1 || (argc==3 && std::string(argv[2])=="--bgm-idle");
     const bool bgm_process=bgm_idle || (argc==3 && std::string(argv[2])=="--bgm-process");
     const bool bgm_start=bgm_process || (argc==3 && std::string(argv[2])=="--bgm-start");
     const bool data_idle=bgm_start || (argc==3 && std::string(argv[2])=="--data-idle");
@@ -310,14 +311,14 @@ int main(int argc, char **argv) {
                                                         paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1);
                                                     if (bgm_process) {
-                                                        if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm_idle?5u:4u) || kernel_mutex_state.unlocks!=(bgm_idle?5u:4u))
+                                                        if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm1?8u:(bgm_idle?5u:4u)) || kernel_mutex_state.unlocks!=(bgm1?8u:(bgm_idle?5u:4u)))
                                                             throw std::runtime_error("Bgm0 kernel mutex operation counts mismatch");
                                                         for (const auto &[id,obj]:kernel_mutex_state.objects)
                                                             if (obj.count!=0 || obj.owner!=0xffffffff)
                                                                 throw std::runtime_error("Bgm0 left a kernel mutex locked");
-                                                        std::cout << (bgm_idle?"Bgm0 three real kernel mutex lock/unlock pairs and final ownership checks passed\n":"Bgm0 two real kernel mutex lock/unlock pairs and final ownership checks passed\n");
+                                                        std::cout << (bgm1?"Bgm0/Bgm1 six real kernel mutex pairs and final ownership checks passed\n":(bgm_idle?"Bgm0 three real kernel mutex lock/unlock pairs and final ownership checks passed\n":"Bgm0 two real kernel mutex lock/unlock pairs and final ownership checks passed\n"));
                                                     }
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");

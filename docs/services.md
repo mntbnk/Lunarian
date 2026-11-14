@@ -1343,3 +1343,14 @@ checkpoint ends before Bgm1's already translated entry executes. Eight full
 paused stacks/contexts, full live CPU/stack effects, unchanged heap payloads,
 mutex counters/ownership and pending media/timers remain checked. No audio is
 established. Scope and untested branches: [Bgm0 idle](bgm-idle-review.md).
+
+### Actual Bgm1 channel-one startup and sleep
+
+The --bgm1 mode uses the same 170-routine corpus to run Bgm1 through its actual
+copied channel-one argument, separate worker/mutex, initial empty-work branch
+and real SleepThreadCB path. No new HLE or translated routine is added.
+Three additional lock/unlock pairs bring kernel counts to eight of each with
+both mutexes unlocked. The twelfth switch reaches untranslated Background entry
+0x08932B1C before any of its instructions executes. Nine full blocked stacks/
+contexts, all used heap payloads and pending media/timers remain checked.
+No audio work is established. Details: [Bgm1](bgm1-review.md).

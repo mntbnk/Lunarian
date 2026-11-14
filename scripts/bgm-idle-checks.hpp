@@ -1,12 +1,13 @@
 #pragma once
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "bgm-start-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 sleep handoff checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==10);
@@ -39,5 +40,45 @@ inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activa
     }
     check_startup_objects(rt,manager,size,119,102272);
     std::cout << "Actual Bgm0 sleep, eleventh switch to translated but unexecuted Bgm1 and eight paused-stack/context checks passed\n";
+    if (!run_bgm1) return;
+    check_bgm_start(rt,activation,manager,size,true,true,1);
+    check(threads.pending_handoff && history.size()==11);
+    const auto second=*threads.pending_handoff;
+    check(second.from==0x108 && second.to==0x101 && second.wait==ThreadServices::WaitKind::sleep &&
+          second.resource==0 && second.deadline==0);
+    saved[0x108]=rt.cpu();
+    const auto &bgm1=threads.threads.at(0x108); bytes[0x108].resize(bgm1.stack_size);
+    rt.memory().copy_out(bgm1.stack_base,bytes[0x108]);
+    const auto background=threads.threads.at(0x101).context;
+    check(background.pc==0x08932b1c && !rt.has_function(background.pc) && threads.complete_handoff(rt));
+    history.push_back(second); rt.run(rt.cpu().pc,10000);
+    std::cout << "BGM1 STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
+              << " uid=" << psprecomp::runtime_thread_uid() << '\n';
+    check(rt.stop_reason()=="No recompiled function registered at 0x08932B1C" &&
+          ThreadServices::same_context(rt.cpu(),background) && threads.current_id()==0x101 && psprecomp::runtime_thread_uid()==0x101 &&
+          threads.completed_handoffs==12 && threads.completed_wait_switches==10 && history.size()==12 &&
+          threads.ready_queue.empty() && !threads.ready_id && !threads.pending_handoff);
+    for (const auto &[id,t]:threads.threads) {
+        check(t.running==(id==0x101) && !t.ready &&
+              t.sleeping==(id==0x104 || id==0x105 || id==0x107 || id==0x108) &&
+              t.waiting_umd.has_value()==(id==0x103) && !t.waiting_semaphore);
+        const bool vblank=id==0x100 || id==0x102 || id==0x109;
+        check(t.vblank_wait==vblank && t.delay_until.has_value()==(vblank || id==0x106));
+        if (t.delay_until) check(*t.delay_until==(id==0x106?210u:16684u) &&
+            t.timer_order==(id==0x106?1u:(id==0x102?2u:(id==0x100?3u:4u))));
+        if (t.waiting_umd) check(*t.waiting_umd==0x20);
+    }
+    check(saved.size()==9 && threads.threads.at(0x108).context.pc==0x089327c8 &&
+          !threads.threads.at(0x108).delay_until && rt.memory().load8(0x08aca3ec)==1 &&
+          !activation.activated && activation.activation_deadline==4000 && threads.virtual_us==0 && threads.timer_serial==4 &&
+          threads.expired_delays==0 && threads.expired_vblank_waits==0 &&
+          activation.callbacks.objects.at(0x3003).notify_count==1 && activation.callbacks.objects.at(0x3003).notify_argument==0x32);
+    for (const auto &[id,context]:saved) {
+        const auto &t=threads.threads.at(id); const auto &before=bytes.at(id);
+        std::vector<std::uint8_t> actual(before.size()); rt.memory().copy_out(t.stack_base,actual);
+        check(ThreadServices::same_context(t.context,context) && actual==before);
+    }
+    check_startup_objects(rt,manager,size,119,102272);
+    std::cout << "Actual Bgm1 sleep, twelfth switch to untranslated Background and nine paused-stack/context checks passed\n";
 }
 }
