@@ -2124,3 +2124,68 @@ PSPSDK and PPSSPP thread reference inspection confirm callback-enabled sleep
 and the need to preserve sleep/wake-credit semantics after callback return.
 No reference code was copied/linked. Review, whitespace and tracked-game-file
 audits pass. Nothing published; game files/generated bodies remain excluded.
+### Real UMD callback delivery, continued sleep and next timer — 2026-11-15
+
+Added complete leaf callback 08902140/0x94 in a separate 189-routine
+--umd-callback-sleep corpus. Its recompiled instructions consume the queued
+owner-103 notification (count one, argument 32, common zero), write game
+97B4=32 and bytes 97B8/97B9=1, then return zero. The host does not set game
+readiness flags. The existing callback dispatcher restores the full CPU;
+callback registration/ownership survive and its delivered notification clears.
+
+New CallbackSleepContinuation arms only at the unwound running-owner CB sleep
+stop, without wake credits or a ready competitor. It checks full CPU/identity,
+time and no pending callback before retrying the actual import wrapper.
+The existing service stages sleep at time 4000 without returning game code.
+The scheduler then parks Disc and expires SoundMain at 4200: handoff 15,
+blocking switch 13, expired delay 20. Actual SoundMain polling reaches its next
+4410/order-24 delay, still staged with timer serial 23 and 64 semaphore pairs.
+No request completion or asset IO is supplied.
+
+Focused native and continuation tests passed on their first runs. Native
+record: local/reports/umd-callback-sleep-check.log. Full stacks for all ten
+threads, prior heap payloads, complete manager partition (131 blocks/496368
+used bytes), restored owner context, other paused contexts/deadlines, callback
+ownership and wake credits remain checked. Native final PC 0892D978,
+SP 09FC3EA0, UID 106, stop Idle delay pending at virtual time 4200.
+
+Synthetic continuation tests execute a fixture callback through the actual
+dispatcher and sleep handler. They cover wait staging/one-shot behavior and
+ten read-only refusal cases, wrong import and wake-credit arming. An additional
+unexpected-reentry failure case is included in the full regression script.
+No game code is replaced by a fixture. PSPSDK/PPSSPP references were reviewed
+for callback-enabled sleep and wake-credit semantics; no code copied/linked.
+
+This is a bounded explicit continuation after native unwind, not a general
+asynchronous CB-wait engine. Nested/elapsed callbacks, already-sleeping owners,
+nonzero callback-return deletion and this continuation's wake-credit/ready-
+competitor cases remain unsupported. Existing service failures stay explicit.
+Next: real SoundMain timers toward the first vblank at 16684, then inspect the
+selected DevModule continuation. No interpreter/JIT, guest asset IO, output
+audio, rendering, title screen, gameplay, saves or publishing. Scope:
+docs/umd-callback-sleep-review.md. Private game/generated files stay excluded.
+Extended the same checked native path through 59 additional real SoundMain
+polls (4410 through 16590), then the scheduler's first vblank expiry at 16684.
+All three due vblank waits expire; DevModule UID 102 is selected at PC 08932CFC
+with its exact saved CPU, and user_main 100/MyThread-Main 109 are ready in
+order. SoundMain remains delayed to 16800/order 83; Disc remains asleep.
+Final counters: 16 handoffs/14 blocking switches, 79 expired delays/three
+vblank expiries, timer serial 83 and 241 matched semaphore pairs. All ten
+stacks, stored contexts (with the checked new Disc continuation), old heap
+payloads and callback effects remain intact. Focused extension passed on its
+first run: local/reports/umd-callback-vblank-check.log.
+
+Final stop is an explicit diagnostic boundary: First vblank selected;
+DevModule continuation not executed. It is a timer/scheduling milestone,
+not a rendered frame or title screen. Next: execute the selected DevModule
+continuation after inspection. Its branch at 08932CFC loops to 08932CE4 and
+calls 0891D510 then 0891D784 before another vblank wait; queued device-request
+handling must be tested from the actual state, never marked complete by host.
+The complete Build-UmdCallbackSleepProbe.ps1 regression chain passed, including
+all previous stops, expanded continuation/refusal tests and the final first-
+vblank checkpoint: local/reports/umd-callback-sleep-probe.log. The unexpected
+wait-reentry failure test also passes while preserving its explicit failure.
+No compilation or native execution failure occurred in this step. Final code
+review/whitespace and tracked-game-file audits pass. The checkpoint is selected
+DevModule code before execution, never a claim of rendered title-screen output.
+No interpreter/JIT or publishing; game/generated artifacts remain ignored.

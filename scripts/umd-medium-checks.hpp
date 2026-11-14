@@ -14,7 +14,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,
     const UmdCallbackServices &registry,const VersionServices &versions,std::vector<ThreadServices::Handoff> &history,
     bool activate=false,bool drive_wait=false,bool decode_start=false,bool decode_registration=false,bool decode_idle=false,bool data_start=false,bool data_pools=false,
-    bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false,bool disc_process=false) {
+    bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false,bool disc_process=false,bool umd_delivery=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Dump-backed UMD medium checkpoint mismatch"); };
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdCheckMedium");
     const auto path=_wgetenv(L"FF4_ISO_PATH");
@@ -66,7 +66,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
         const auto &request=activation.requests.front(); const auto &cb=callbacks.objects.at(0x3003);
         check(request.owner==0x103 && request.mode==1 && request.name==0x08a6b018 && request.callback==0x3003 &&
               request.notification==0x32 && request.at==0 && request.deadline==4000 &&
-              cb.owner==0x103 && cb.notify_count==1 && cb.notify_argument==0x32 && !rt.has_function(cb.entry) &&
+              cb.owner==0x103 && cb.notify_count==1 && cb.notify_argument==0x32 && rt.has_function(cb.entry)==umd_delivery &&
               rt.memory().load32(0x08ac97b4)==0 && rt.memory().load8(0x08ac97b8)==0 &&
               threads.current_id()==0x103 && threads.virtual_us==0 && threads.timer_serial==4 &&
               threads.completed_handoffs==7 && threads.ready_queue==ready && !threads.pending_handoff &&
@@ -78,7 +78,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
         }
         check_startup_objects(rt,manager,size,101,57872);
         std::cout << "Actual activation request, queued owner-specific notification, unexpired 4000us record and exact unsupported drive wait checks passed\n";
-        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish,disc_process);
+        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish,disc_process,umd_delivery);
     }
 }
 }

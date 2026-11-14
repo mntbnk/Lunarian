@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool disc_process=argc==3 && std::string(argv[2])=="--disc-process";
+    const bool umd_delivery=argc==3 && std::string(argv[2])=="--umd-callback-sleep";
+    const bool disc_process=umd_delivery || (argc==3 && std::string(argv[2])=="--disc-process");
     const bool disc_finish=disc_process || (argc==3 && std::string(argv[2])=="--disc-finish");
     const bool disc_buffer=disc_finish || (argc==3 && std::string(argv[2])=="--disc-buffer");
     const bool disc_ctor=disc_buffer || (argc==3 && std::string(argv[2])=="--disc-ctor");
@@ -319,10 +320,10 @@ int main(int argc, char **argv) {
                                                               << " ra=" << cpu.gpr[31] << " sp=" << cpu.gpr[29]
                                                               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
                                                     ff4::advance_main_attribute_checkpoint(runtime,threads,attributes,callback_state,switch_history,
-                                                        paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
+                                                        paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state,umd_delivery);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish,disc_process);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish,disc_process,umd_delivery);
                                                     if (bgm_process) {
                                                         if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm1?8u:(bgm_idle?5u:4u)) || kernel_mutex_state.unlocks!=(bgm1?8u:(bgm_idle?5u:4u)))
                                                             throw std::runtime_error("Bgm0 kernel mutex operation counts mismatch");
@@ -351,13 +352,13 @@ int main(int argc, char **argv) {
                                                     }
                                                     if (sound_state2) {
                                                         const auto &semaphore=semaphore_state.objects.at(0x4000);
-                                                        if (semaphore_state.creates!=1 || semaphore_state.acquires!=(idle_delay?61u:7u) || semaphore_state.signals!=(idle_delay?61u:7u) ||
+                                                        if (semaphore_state.creates!=1 || semaphore_state.acquires!=(umd_delivery?241u:(idle_delay?61u:7u)) || semaphore_state.signals!=(umd_delivery?241u:(idle_delay?61u:7u)) ||
                                                             semaphore_state.blocks!=0 || semaphore_state.wakes!=0 || semaphore.count!=1 || !semaphore.waiters.empty())
                                                             throw std::runtime_error("Sound state-two device semaphore polling mismatch");
-                                                        std::cout << (idle_delay?"Actual repeated state-two polling, 61 semaphore pairs and no request completion checks passed\n":"Actual state-two three semaphore acquire/release pairs and no request completion checks passed\n");
+                                                        std::cout << (umd_delivery?"Actual post-callback state-two polling, 241 semaphore pairs and no request completion checks passed\n":(idle_delay?"Actual repeated state-two polling, 61 semaphore pairs and no request completion checks passed\n":"Actual state-two three semaphore acquire/release pairs and no request completion checks passed\n"));
                                                     }
-                                                    if (umd_event && (threads.virtual_us!=4000 || threads.current_id()!=0x103 ||
-                                                        threads.completed_handoffs!=14 || runtime.stop_reason()!=(disc_process?"SleepThreadCB callback delivery unimplemented":(disc_finish?"No recompiled function registered at 0x088FC08C":(disc_buffer?"No recompiled function registered at 0x088FBBE8":(disc_ctor?"No recompiled function registered at 0x08930D4C":(umd_prohibit?"No recompiled function registered at 0x088FBCDC":"Missing HLE import sceUmdUser::0x87533940")))))))
+                                                    if (umd_event && (threads.virtual_us!=(umd_delivery?16684u:4000u) || threads.current_id()!=(umd_delivery?0x102u:0x103u) ||
+                                                        threads.completed_handoffs!=(umd_delivery?16u:14u) || runtime.stop_reason()!=(umd_delivery?"First vblank selected; DevModule continuation not executed":(disc_process?"SleepThreadCB callback delivery unimplemented":(disc_finish?"No recompiled function registered at 0x088FC08C":(disc_buffer?"No recompiled function registered at 0x088FBBE8":(disc_ctor?"No recompiled function registered at 0x08930D4C":(umd_prohibit?"No recompiled function registered at 0x088FBCDC":"Missing HLE import sceUmdUser::0x87533940"))))))))
                                                         throw std::runtime_error("UMD event mode did not reach its required final checkpoint");
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");

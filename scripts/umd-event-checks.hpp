@@ -5,7 +5,7 @@
 namespace ff4 {
 inline void check_umd_event(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false,bool disc_process=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false,bool disc_process=false,bool umd_delivery=false) {
     auto check=[&rt](bool b){if(!b)throw std::runtime_error("Native UMD activation event mismatch: "+rt.stop_reason());};
     auto &threads=activation.threads;
     check(threads.virtual_us==3990 && threads.pending_idle_delay && activation.activation_deadline==4000);
@@ -50,8 +50,8 @@ inline void check_umd_event(psprecomp::Runtime &rt,UmdActivationServices &activa
           activation.activated && threads.threads.at(0x106).delay_until==4200 && threads.timer_serial==23 &&
           threads.expired_delays==19 && threads.expired_vblank_waits==0 &&
           rt.memory().load32(0x08ac97b4)==0 && rt.memory().load32(0x08ac97b8)==0 &&
-          !rt.has_function(activation.callbacks.objects.at(0x3003).entry));
+          rt.has_function(activation.callbacks.objects.at(0x3003).entry)==umd_delivery);
     std::cout << "Actual backed UMD activation at 4000, non-CB Disc wake, fourteenth switch, real continuation and nine preserved contexts passed; replacement-prohibit import remains missing\n";
-    if (prohibit) check_umd_prohibit(rt,activation,saved,bytes,manager,size,disc_ctor,disc_buffer,disc_finish,disc_process);
+    if (prohibit) check_umd_prohibit(rt,activation,saved,bytes,manager,size,disc_ctor,disc_buffer,disc_finish,disc_process,umd_delivery);
 }
 }

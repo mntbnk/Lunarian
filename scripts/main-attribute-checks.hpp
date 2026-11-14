@@ -12,7 +12,7 @@ inline void advance_main_attribute_checkpoint(psprecomp::Runtime &rt,ThreadServi
     std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,
     const psprecomp::AllegrexContext &main_initial,std::uint32_t manager,std::uint32_t size,bool disc_start=false,bool umd_registration=false,
-    UmdCallbackServices *umd_state=nullptr) {
+    UmdCallbackServices *umd_state=nullptr,bool umd_delivery=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Main attribute/readiness checkpoint mismatch"); };
     check(attributes.requests.size()==1);
     const auto &request=attributes.requests.front();
@@ -37,7 +37,7 @@ inline void advance_main_attribute_checkpoint(psprecomp::Runtime &rt,ThreadServi
     check(rt.has_function(disc_initial.pc)==disc_start && disc_initial.pc==0x08932bf4 && threads.complete_handoff(rt));
     history.push_back(event);
     rt.run(rt.cpu().pc,10000);
-    if (disc_start) check_disc_start(rt,callbacks,disc_initial);
+    if (disc_start) check_disc_start(rt,callbacks,disc_initial,umd_delivery);
     else check(rt.stop_reason()=="No recompiled function registered at 0x08932BF4" && ThreadServices::same_context(rt.cpu(),disc_initial));
     check(threads.current_id()==0x103 &&
           psprecomp::runtime_thread_uid()==0x103 && history.size()==7 &&

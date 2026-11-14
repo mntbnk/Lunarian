@@ -1506,3 +1506,23 @@ contexts and timers remain intact; scheduler resume refuses this stop.
 No service was faked or relaxed. Game UMD flags stay zero until the callback
 actually executes. Next: implement and test callback-enabled sleep delivery
 and continuation. Scope: [Disc processing](disc-process-review.md).
+### UMD callback and bounded SleepThreadCB continuation
+
+The 189-routine --umd-callback-sleep mode adds the real UMD callback body and
+an explicit unwound running-owner continuation. Existing dispatch executes the
+callback with its actual count/argument/common values; recompiled code sets
+the game media flags. Full CPU restoration precedes retrying the real sleep
+import. Disc then stays sleeping while the scheduler selects SoundMain at
+4200; its real polling reaches the next staged 4410 delay.
+
+This adds a bounded callback/wait integration path, not a replacement for game
+code or a general asynchronous callback scheduler. Nested/elapsed callbacks,
+already-sleeping owners, nonzero-return deletion and wake-credit/ready-competitor
+continuations remain unsupported. No guest asset IO or audio completion is
+claimed. Tests/scope: [UMD callback sleep](umd-callback-sleep-review.md).
+The same mode then performs 59 more real SoundMain polling cycles and selects
+DevModule's saved continuation at the first 16684-us vblank timer boundary.
+Three vblank waits expire; user_main and MyThread-Main become ready, SoundMain
+stays delayed to 16800 and Disc stays asleep. No next DevModule instruction or
+rendered frame is claimed. Final checks cover 241 semaphore pairs, all stacks,
+CPU contexts and the unchanged heap before an explicit diagnostic stop.

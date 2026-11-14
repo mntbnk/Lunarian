@@ -355,3 +355,11 @@ routine's empty-state path, then reaches callback-enabled sleep. Execution
 stops because delivery of the pending UMD callback from that wait remains
 unimplemented. The callback is preserved; no sleep, asset read or title-screen
 success is fabricated. See [Disc processing review](docs/disc-process-review.md).
+
+`scripts/Build-UmdCallbackSleepProbe.ps1 -IsoPath '<your ISO path>'` adds a
+189-routine corpus. The real UMD callback executes, updates the game's media
+flags, and restores Disc's context. A bounded host continuation re-enters its
+sleep service; Disc stays asleep while SoundMain polls through its real timers
+to the first vblank at 16684 us. DevModule's context is selected before further
+execution. General callback waits, guest asset IO and the
+title screen remain incomplete. See [UMD callback sleep review](docs/umd-callback-sleep-review.md).

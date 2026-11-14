@@ -2,11 +2,12 @@
 #include "umd-activation-services.hpp"
 #include "umd-replacement-services.hpp"
 #include "manager-checks.hpp"
+#include "umd-callback-sleep-checks.hpp"
 #include <source_location>
 namespace ff4 {
 inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false,bool buffer=false,bool finish=false,bool process=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false,bool buffer=false,bool finish=false,bool process=false,bool delivery=false) {
     auto check=[&rt](bool b,std::source_location where=std::source_location::current()) {
         if(!b)throw std::runtime_error("Native UMD prohibit mismatch at line "+std::to_string(where.line())+": "+rt.stop_reason());
     };
@@ -100,7 +101,7 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
               mem.load32(cpu.gpr[29])==object && mem.load32(cpu.gpr[29]+4)==0x088fd990 &&
               mem.load32(frame+28)==0x08932c3c && mem.load32(frame+32)==0x09fcb6c0);
         for(unsigned i=16;i<=20;++i)check(mem.load32(frame+8+4*(i-16))==initial.gpr[i]);
-        check(!threads.pending_idle_sleep && !threads.threads.at(0x103).sleeping && !rt.has_function(0x08902140) &&
+        check(!threads.pending_idle_sleep && !threads.threads.at(0x103).sleeping && rt.has_function(0x08902140)==delivery &&
               threads.threads.at(0x103).running && threads.has_pending_callbacks && threads.has_pending_callbacks(0x103));
     }
     for(unsigned i=process?21:19;i<=23;++i)check(cpu.gpr[i]==initial.gpr[i]);
@@ -136,5 +137,6 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
     else if(buffer)std::cout << "Two actual Disc buffers, alignment markers, separate records and exact next missing constructor helper checks passed\n";
     if(!buffer)std::cout << (ctor?"Actual Disc constructor fields, unlocked mutex, first initialized record and exact missing aligned-buffer allocator checks passed\n":
                        "Actual prohibit policy, zero readiness getter, UMD initializer return and Disc allocation before untranslated constructor checks passed\n");
+    if(delivery)check_umd_callback_sleep(rt,activation,manager,size);
 }
 }
