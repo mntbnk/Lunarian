@@ -291,3 +291,9 @@ See [Bgm1 review](docs/bgm1-review.md).
 and mutex, then stops before untranslated processing at 0x08931CD8. Six new
 allocations add 288 used bytes; nine blocked stacks/deadlines remain checked.
 See [Background startup review](docs/background-start-review.md).
+
+`scripts/Build-BackgroundIdleProbe.ps1 -IsoPath '<your ISO path>'` adds a
+178-routine corpus. Background's real empty-queue path releases its mutex and
+requests sleep, then stops at the unsupported last-runnable-thread scheduler
+case. Background has not slept; nine earlier blocked contexts/deadlines remain
+checked, and time has not advanced. See [Background idle review](docs/background-idle-review.md).

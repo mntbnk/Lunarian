@@ -1365,3 +1365,17 @@ The initializer returns and the getter passes the published root to untranslated
 processor 0x08931CD8, stopping before its body. Nine full blocked stacks/contexts,
 exact deadlines, prior heap payloads and pending media remain checked at time
 zero. Scope and limits: [Background startup](background-start-review.md).
+
+### Actual Background empty queue and unsupported last-thread sleep
+
+The 178-routine --background-idle mode executes queue cleanup and index-zero
+lookup on the real empty sentinel list. Actual game code obtains no job,
+releases its mutex, sets its own thread-row flag and requests SleepThreadCB.
+The existing scheduler refuses because there is no ready thread to switch to;
+tests require other switch prerequisites valid. No HLE behavior is added.
+
+Background remains running at the refused import, with no staged handoff or
+success return. The earlier nine blocked contexts/stacks and exact deadlines,
+queue/mutex/heap invariants and pending media remain checked at time zero.
+Automatic idle parking/time advancement is the next missing service behavior,
+not established by this checkpoint. Details: [Background idle](background-idle-review.md).

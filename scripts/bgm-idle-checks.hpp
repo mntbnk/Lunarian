@@ -8,7 +8,7 @@ namespace ff4 {
 inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false,bool background_start=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool run_bgm1=false,bool background_start=false,bool background_idle=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 sleep handoff checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==10);
@@ -53,11 +53,11 @@ inline void finish_bgm_idle(psprecomp::Runtime &rt,UmdActivationServices &activa
     const auto background=threads.threads.at(0x101).context;
     check(background.pc==0x08932b1c && rt.has_function(background.pc)==background_start && threads.complete_handoff(rt));
     history.push_back(second);
-    if (background_start) check_background_start(rt,activation,manager,size);
+    if (background_start) check_background_start(rt,activation,manager,size,background_idle);
     else rt.run(rt.cpu().pc,10000);
     std::cout << "BGM1 STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
-    check(rt.stop_reason()==(background_start?"No recompiled function registered at 0x08931CD8":"No recompiled function registered at 0x08932B1C") &&
+    check(rt.stop_reason()==(background_idle?"Unsupported wait scheduling state/idle/interrupts":(background_start?"No recompiled function registered at 0x08931CD8":"No recompiled function registered at 0x08932B1C")) &&
           (background_start || ThreadServices::same_context(rt.cpu(),background)) && threads.current_id()==0x101 && psprecomp::runtime_thread_uid()==0x101 &&
           threads.completed_handoffs==12 && threads.completed_wait_switches==10 && history.size()==12 &&
           threads.ready_queue.empty() && !threads.ready_id && !threads.pending_handoff);

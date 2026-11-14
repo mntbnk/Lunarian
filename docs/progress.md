@@ -1693,3 +1693,43 @@ and the new exact processor-entry checkpoint, including host/guest mutex
 registration. Evidence: local/reports/background-start-probe.log.
 Review/whitespace checks pass; game files and generated bodies remain outside
 Git. Nothing is published.
+
+## 2026-11-14 — empty Background queue reaches last-runnable-thread sleep refusal
+
+Inspected processor 0x08931CD8/0x70 bytes, cleanup 0x08A28848/0xC8,
+value lookup 0x08A2D350/0x2C and node lookup 0x08A2D2FC/0x54. Added a separate
+178-routine --background-idle corpus, retaining the prior exact entry stop.
+Actual game code locks its existing mutex, traverses the empty sentinel list,
+returns from cleanup, requests index zero, gets a real zero job result and
+releases the mutex. It skips the indirect job call and enters the sleep wrapper.
+No host queue result, new HLE success or synthetic event is supplied.
+
+The wrapper obtains UID 0x101, finds row 0x08ACA4B0 and sets byte 0x08ACA4CC
+from zero to one. SleepThreadCB stops with Unsupported wait scheduling
+state/idle/interrupts: PC 0x08A2F820, RA 0x089327C8, SP 0x09FD5E90. Tests
+require wait switching enabled, valid switch prerequisites/interrupt state,
+and no best-ready thread. This isolates missing last-runnable-thread parking.
+Background has NOT slept: no handoff is staged, it remains running, stored
+initial context is unchanged and live v0 still contains GetThreadId's 0x101.
+Its earlier guest flag store is visible; this is a halted incomplete boundary.
+
+Live entry/processor/sleep frames, callee/vector state and UID/row arguments,
+queue/pool/mutex invariants, all pre-Background heap payloads, nine blocked full
+stacks/contexts, exact deadlines/order, Disc wait mask and twelve switches
+remain checked. Heap stays 125 blocks/102560 used bytes. Virtual time is zero;
+no timer, activation, queued notification or guest file operation completes.
+Targeted native execution passes: local/reports/background-idle-check.log.
+Detailed scope and untested populated/free/job branches: background-idle-review.md.
+
+Next: implement and independently test last-thread parking and real pending
+virtual-event advancement after native frames unwind, without advancing time
+on unknown-code failures or faking media completion. Current timer-test support
+is not an automatic idle engine. No mounted/readable disc0:, activation
+completion, guest asset read, audio, rendering, title screen, gameplay, saves,
+interpreter/JIT or publishing.
+
+Build-BackgroundIdleProbe.ps1 passes the complete preceding regression chain
+and the exact unsupported idle boundary, including the explicit valid-switch/
+no-best-ready checks. Evidence: local/reports/background-idle-probe.log.
+Review/whitespace checks pass; game files and generated bodies remain outside
+Git. Nothing is published.
