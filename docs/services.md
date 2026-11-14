@@ -1190,3 +1190,19 @@ zero time/expiry and heap remain checked. Windows read sharing prevents ordinary
 conflicting writes/delete/rename while held. Media identity verification reads
 the host ISO; recompiled game code has not read its asset files. Detailed source
 review, actual identity and test coverage: [medium review](umd-medium-review.md).
+
+### Pending verified-image activation request
+
+The --umd-activate mode validates mode/name, owner, compiled SDK, backing image,
+callback and capacity before accepting the actual mode-1 "disc0:" request.
+It queues one owner-0x103 notification (callback 0x3003, argument 0x32), records
+an unexpired 4000-us activation deadline and returns request acceptance. Mode 2,
+completion, mounting and general drive readiness remain unsupported. The
+deadline is not yet integrated into global timer delivery; activated stays false.
+
+The game next calls unbound sceUmdWaitDriveStat(0x20) at PC 0x08A2F510 /
+RA 0x08902260. No new wait enrolls or completes, and no callback runs. Existing
+thread waits, paused stacks/contexts, readiness, heap and zero time remain
+checked. The notification argument is distinct from an implemented drive-status
+query or completed filesystem activation. Source review, naming differences,
+tests and remaining requirements: [activation review](umd-activation-review.md).

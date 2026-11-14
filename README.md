@@ -211,3 +211,9 @@ reviewed dump read-only, then answers the real medium query from that backing
 image. The game reaches unsupported `sceUmdActivate(1, "disc0:")`; activation,
 readiness and guest filesystem reads remain absent. See
 [medium review](docs/umd-medium-review.md) for checks and limits.
+
+The media build also tests `--umd-activate`: it accepts the verified-image
+activation request, queues its reviewed protocol notification and records pending
+completion. The next stop is unsupported `sceUmdWaitDriveStat(0x20)`.
+Activation has not completed and disc0: is not readable/mounted. See
+[activation review](docs/umd-activation-review.md).

@@ -1168,3 +1168,48 @@ are still required, and there is no interpreter/JIT fallback, rendered output,
 audio, title screen, gameplay or saves. Next: review the real activation and its
 timing/notification contract, then implement dump-backed filesystem operations
 as requested by executed game code. Details: umd-medium-review.md.
+
+## 2026-11-14 — accept pending activation, stop at the real drive wait
+
+Reviewed the primary PPSSPP activation/notification path, status bit definitions
+and PSPSDK UMD interface. Distinguished asynchronous request acceptance from
+completed activation/readability and noted differing names for bit 0x20.
+No implementation source copied/linked. Added only the verified-image mode-1
+request profile, with exact user-space disc0: name, owner/start/identity, SDK,
+backend, callback, capacity and deadline validation. Invalid arguments return
+their reviewed error; unsupported states stop without request/result mutation.
+
+The new --umd-activate mode keeps the same 153 AOT game routines and verifies
+all preceding checkpoints/full locked-image hash first. The real game request
+records owner 0x103, callback 0x3003, time 0 and pending activation at 4000 us.
+It queues one owner-specific callback notification with argument 0x32 from the
+known nonzero SDK profile, then returns request acceptance. activated remains
+false. The callback body is still untranslated/unexecuted, and game-side UMD
+status fields remain zero. No mounting, completed activation or ready/readable
+drive result is supplied.
+
+The actual game return path calls sceUmdWaitDriveStat(0x20), which is genuinely
+unbound. Exact new stop: PC 0x08A2F510, RA 0x08902260, SP 0x09FCB6A0, UID 0x103.
+No new thread wait has enrolled. All four prior full paused stacks/contexts,
+ready queue, seven switches, four prior waits, zero time/expiry, zero Main
+readiness and 101-block/57872-byte startup heap remain checked. The activation
+deadline is only a pending diagnostic record; it is not yet in a unified global
+event coordinator and no completion handler exists.
+
+Tests cover accepted/repeated scheduling, SDK-zero argument 0x22, no registered
+callback, invalid modes/names/pointers, unsupported mode 2, unknown SDK/owner,
+unstarted or mismatched owner, missing/failed backend, pending handoff, invalid
+callback lifecycle, notification/trace capacity and deadline overflow. Refused
+requests preserve CPU/vector/NaN state, notification counts, request records,
+deadline and clock; backend errors retain their actual reason. The targeted
+real-image activation probe passes. The final Build-MediaProbe.ps1 run passes
+the complete earlier chain, original medium mode, media/activation tests and
+new exact execution checkpoint. Evidence:
+local/reports/umd-activation-check.log and local/reports/umd-activation-probe.log.
+Review and whitespace checks pass.
+
+Next: enroll the actual non-CB UMD drive wait and coordinate readiness/completion
+with existing thread deadlines. Filesystem-backed completion and actual UMD
+callback execution remain required before claiming a readable drive. No guest
+asset reads, rendered output, audio, title screen, gameplay, saves, interpreter/
+JIT or publishing. Detailed semantics/limits: umd-activation-review.md.

@@ -14,9 +14,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Media probe compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Media test compilation failed' }
 & "$out/test-umd-medium.exe" $out
 if ($LASTEXITCODE -ne 0) { throw 'Media tests failed' }
+& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-umd-activation.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-umd-activation.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Activation test compilation failed' }
+& "$out/test-umd-activation.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Activation tests failed' }
 $previousIsoPath=$env:FF4_ISO_PATH
 try {
     $env:FF4_ISO_PATH=(Resolve-Path -LiteralPath $IsoPath).Path
     & "$out/media-probe.exe" $elf --umd-medium
     if ($LASTEXITCODE -ne 10) { throw 'Dump-backed medium execution probe failed' }
+    & "$out/media-probe.exe" $elf --umd-activate
+    if ($LASTEXITCODE -ne 10) { throw 'Dump-backed activation execution probe failed' }
 } finally { $env:FF4_ISO_PATH=$previousIsoPath }

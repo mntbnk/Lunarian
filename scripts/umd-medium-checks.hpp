@@ -1,14 +1,16 @@
 #pragma once
 #include "umd-medium-services.hpp"
+#include "umd-activation-services.hpp"
 #include "thread-services.hpp"
 #include "callback-services.hpp"
 #include "manager-checks.hpp"
 #include <cstdlib>
 #include <iostream>
 namespace ff4 {
-inline void check_umd_medium(psprecomp::Runtime &rt,const ThreadServices &threads,const CallbackServices &callbacks,
+inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,CallbackServices &callbacks,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,
+    const UmdCallbackServices &registry,const VersionServices &versions,bool activate=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Dump-backed UMD medium checkpoint mismatch"); };
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdCheckMedium");
     const auto path=_wgetenv(L"FF4_ISO_PATH");
@@ -38,5 +40,31 @@ inline void check_umd_medium(psprecomp::Runtime &rt,const ThreadServices &thread
     }
     check_startup_objects(rt,manager,size,101,57872);
     std::cout << "Verified dump-backed inserted result and real activation request, exact CPU and preserved paused-state checks passed\n";
+    if (activate) {
+        UmdActivationServices activation{threads,callbacks,registry,versions};
+        activation.media_present=[&image]{return image.present();}; activation.bind(rt);
+        rt.run(rt.cpu().pc,10000);
+        std::cout << "UMD ACTIVATION STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
+                  << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29] << '\n';
+        expected.pc=0x08a2f510; expected.gpr[31]=0x08902260; expected.gpr[2]=0; expected.gpr[4]=0x20;
+        check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdWaitDriveStat" &&
+              ThreadServices::same_context(expected,rt.cpu()) && activation.requests.size()==1 &&
+              activation.activation_deadline==4000 && !activation.activated && medium.queries==1);
+        const auto &request=activation.requests.front(); const auto &cb=callbacks.objects.at(0x3003);
+        check(request.owner==0x103 && request.mode==1 && request.name==0x08a6b018 && request.callback==0x3003 &&
+              request.notification==0x32 && request.at==0 && request.deadline==4000 &&
+              cb.owner==0x103 && cb.notify_count==1 && cb.notify_argument==0x32 && !rt.has_function(cb.entry) &&
+              rt.memory().load32(0x08ac97b4)==0 && rt.memory().load8(0x08ac97b8)==0 &&
+              threads.current_id()==0x103 && threads.virtual_us==0 && threads.timer_serial==4 &&
+              threads.completed_handoffs==7 && threads.ready_queue==ready && !threads.pending_handoff &&
+              threads.expired_delays==0 && threads.expired_vblank_waits==0 && rt.memory().load32(0x08ac96c8)==0);
+        for (const auto &[id,saved]:paused) {
+            const auto &t=threads.threads.at(id); const auto &before=stacks.at(id);
+            std::vector<std::uint8_t> actual(before.size()); rt.memory().copy_out(t.stack_base,actual);
+            check(ThreadServices::same_context(t.context,saved) && actual==before);
+        }
+        check_startup_objects(rt,manager,size,101,57872);
+        std::cout << "Actual activation request, queued owner-specific notification, unexpired 4000us record and exact unsupported drive wait checks passed\n";
+    }
 }
 }
