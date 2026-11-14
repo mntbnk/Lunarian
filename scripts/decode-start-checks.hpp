@@ -5,7 +5,7 @@
 namespace ff4 {
 inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool registration=false) {
     const auto initial=rt.cpu(); const auto heap_before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
     for (const auto &block:heap_before.blocks) if (block.used) {
@@ -25,8 +25,9 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
               << " used=" << inspect_manager(rt,manager,size).used << '\n';
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Decode construction checkpoint mismatch"); };
     auto &mem=rt.memory(); const auto &cpu=rt.cpu(); auto &threads=activation.threads;
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892FF50" &&
-          cpu.pc==0x0892ff50 && cpu.gpr[31]==0x088fb8a0 && cpu.gpr[29]==initial.gpr[29]-32 &&
+    check(rt.stop_reason()==(registration?"No recompiled function registered at 0x088FB8D8":"No recompiled function registered at 0x0892FF50") &&
+          cpu.pc==(registration?0x088fb8d8u:0x0892ff50u) && cpu.gpr[31]==(registration?0x08932bbcu:0x088fb8a0u) &&
+          cpu.gpr[29]==initial.gpr[29]-(registration?16u:32u) &&
           threads.current_id()==0x104 && psprecomp::runtime_thread_uid()==0x104 && !rt.has_function(cpu.pc));
     const auto heap=inspect_manager(rt,manager,size); std::set<std::uint32_t> created;
     auto allocation=[&](std::uint32_t pointer,std::uint32_t length) {
@@ -41,15 +42,26 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
     allocation(data,34192); allocation(bitmap,16);
     check(mem.load32(descriptor+4)==34176 && mem.load32(descriptor+12)==0x10b0 &&
           mem.load32(descriptor+16)==8 && mem.load32(bitmap)==0 &&
-          mem.load32(object+12)==serial+1 && mem.load32(0x08aca1c8)==serial+1 &&
+          mem.load32(object+12)==serial+1 && mem.load32(0x08aca1c8)==serial+(registration?2u:1u) &&
           mem.load32(object+32)==0x08af1fcc && mem.load32(object+44)==source);
-    for (auto offset:{0u,4u,8u,16u,20u,36u,40u}) check(mem.load32(object+offset)==0);
-    check(cpu.gpr[2]==object && cpu.gpr[4]==object && cpu.gpr[5]==object && cpu.gpr[6]==source &&
-          cpu.gpr[16]==0x08ad0000 && cpu.gpr[17]==(flags&1) && mem.load32(manager+20)==flags &&
-          mem.load32(0x08ac96dc)==source && mem.load32(0x08aca1d0)==group);
-    check(mem.load32(cpu.gpr[29])==0 && mem.load32(cpu.gpr[29]+4)==initial.gpr[16] &&
-          mem.load32(cpu.gpr[29]+8)==initial.gpr[17] && mem.load32(cpu.gpr[29]+12)==0x08932bb4 &&
-          mem.load32(cpu.gpr[29]+16)==initial.gpr[31]);
+    for (auto offset:{4u,8u,16u,20u,36u,40u}) check(mem.load32(object+offset)==0);
+    check(cpu.gpr[2]==object && cpu.gpr[4]==object && mem.load32(manager+20)==flags && mem.load32(0x08ac96dc)==source);
+    if (registration) {
+        const auto root=mem.load32(0x08aca1d0); allocation(root,48);
+        std::cout << "Decode registered root=" << std::hex << root << " prev=" << mem.load32(object)
+                  << " child=" << mem.load32(root+4) << std::dec << '\n';
+        check(group==0 && root!=0 && mem.load32(root)==0 && mem.load32(root+4)==object &&
+              mem.load32(object)==root && mem.load32(root+12)==serial+2 && mem.load32(root+32)==0x08af2574);
+        for (auto offset:{8u,16u,20u}) check(mem.load32(root+offset)==0);
+        check(cpu.gpr[5]==root && cpu.gpr[6]==0 && cpu.gpr[16]==initial.gpr[16] && cpu.gpr[17]==initial.gpr[17] &&
+              mem.load32(cpu.gpr[29])==initial.gpr[31]);
+    } else {
+        check(mem.load32(object)==0 && mem.load32(0x08aca1d0)==group &&
+              cpu.gpr[5]==object && cpu.gpr[6]==source && cpu.gpr[16]==0x08ad0000 && cpu.gpr[17]==(flags&1));
+        check(mem.load32(cpu.gpr[29])==0 && mem.load32(cpu.gpr[29]+4)==initial.gpr[16] &&
+              mem.load32(cpu.gpr[29]+8)==initial.gpr[17] && mem.load32(cpu.gpr[29]+12)==0x08932bb4 &&
+              mem.load32(cpu.gpr[29]+16)==initial.gpr[31]);
+    }
     for (unsigned i=18;i<29;++i) if (i<24 || i>=26) check(cpu.gpr[i]==initial.gpr[i]);
     check(cpu.gpr[30]==initial.gpr[30] && cpu.fcr31==initial.fcr31 && cpu.vfpu_ctrl==initial.vfpu_ctrl);
     for (unsigned i=0;i<32;++i) check(cpu.fpr_bits(i)==initial.fpr_bits(i));
@@ -57,8 +69,8 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
     for (const auto &[pointer,before]:payloads) {
         std::vector<std::uint8_t> actual(before.size()); mem.copy_out(pointer,actual); check(actual==before);
     }
-    check(heap.blocks.size()==heap_before.blocks.size()+4 && heap.used==heap_before.used+34304 &&
-          created.size()==4 && paused.size()==5 && stacks.size()==5);
+    check(heap.blocks.size()==heap_before.blocks.size()+(registration?5u:4u) && heap.used==heap_before.used+(registration?34352u:34304u) &&
+          created.size()==(registration?5u:4u) && paused.size()==5 && stacks.size()==5);
     for (const auto &[id,saved]:paused) {
         const auto &t=threads.threads.at(id); const auto &before=stacks.at(id);
         std::vector<std::uint8_t> actual(before.size()); mem.copy_out(t.stack_base,actual);
@@ -75,8 +87,9 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
           threads.expired_delays==0 && threads.expired_vblank_waits==0 && !activation.activated &&
           activation.activation_deadline==4000 && activation.callbacks.objects.at(0x3003).notify_count==1 &&
           activation.callbacks.objects.at(0x3003).notify_argument==0x32 && mem.load32(0x08ac96c8)==0);
-    check_startup_objects(rt,manager,size,105,92176);
+    check_startup_objects(rt,manager,size,registration?106:105,registration?92224:92176);
     std::cout << "Actual Decode object, eight-record pool, serial/vtable/frame and all previous heap payload checks passed\n";
-    std::cout << "Five paused stacks/contexts, pending Disc activation/notification and exact untranslated registration checks passed\n";
+    std::cout << (registration?"Actual shared-root registration, Decode initializer return and exact untranslated readiness checks passed\n":
+                              "Five paused stacks/contexts, pending Disc activation/notification and exact untranslated registration checks passed\n");
 }
 }

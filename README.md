@@ -230,3 +230,9 @@ pool, then stops at untranslated routine 0x0892FF50. Heap accounting, every
 previous allocation's payload and all five paused stacks/contexts are checked.
 No decoding work or game output is established. See
 [Decode startup review](docs/decode-start-review.md).
+
+`scripts/Build-DecodeRegistrationProbe.ps1 -IsoPath '<your ISO path>'` adds a
+157-routine corpus. Actual registration creates a shared root, links Decode's
+object and returns through its initializer. The next stop is untranslated
+readiness helper 0x088FB8D8. Links, heap accounting, old payloads and paused
+contexts remain checked. See [registration review](docs/decode-registration-review.md).

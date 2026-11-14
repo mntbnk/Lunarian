@@ -1237,3 +1237,17 @@ paused contexts/stacks and unchanged scheduling, Disc wait/notification and
 pending activation. No Decode processing or completed registration is claimed.
 Existing PSP service models remain; execution has no interpreter/JIT fallback.
 Detailed inspection, limits and next step: [Decode review](decode-start-review.md).
+
+### Actual Decode shared-root registration
+
+The 157-routine --decode-register corpus adds the inspected registration body.
+Game code allocates/constructs a shared root, links the Decode object through
+the existing AOT helper and returns from initialization. No host replacement or
+synthetic readiness is supplied. The next stop is untranslated 0x088FB8D8.
+
+Native checks verify forward/back links, distinct 48-byte root allocation,
+serial/vtable/frame effects, 106 manager blocks/92224 used bytes, prior payloads
+and all five paused full stacks/contexts. The nonempty-root branch is compiled
+but unexercised. Existing PSP service models and pending activation remain;
+no processing or game compatibility is claimed. Details:
+[registration review](decode-registration-review.md).

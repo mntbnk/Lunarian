@@ -1308,3 +1308,42 @@ changes and any new allocations, then follow the actual worker startup.
 There is still no Decode processing, readable/mounted disc0:, activation
 completion, game asset read, audio, rendered output, title screen, gameplay,
 saves, interpreter/JIT or publishing. Details: decode-start-review.md.
+
+## 2026-11-14 — actual shared-root registration returns
+
+Inspected the complete 0xBC-byte body at 0x0892FF50 through its return. Added a
+separate 157-routine corpus and --decode-register mode after the complete older
+regression chain. The original 156-routine checkpoint remains strict and stops
+at untranslated registration. No HLE replacement or synthetic return was added.
+
+The real registration finds the shared root empty, allocates 0x24 requested
+bytes (48 payload bytes), constructs its base object and inserts Decode's object
+using the existing AOT link helper. Direct checks verify the new global root,
+root->child and child->root links, terminated next link, distinct allocation,
+both serial IDs and preserved vtables/pool fields. The root takes the next
+serial after Decode's object. The full manager partition/list/accounting now
+contains 106 blocks/92224 used bytes; every payload that existed before Decode
+startup remains byte-for-byte intact.
+
+Registration and the actual initializer return. Decode calls readiness helper
+0x088FB8D8, which remains genuinely untranslated. Exact new stop:
+No recompiled function registered at 0x088FB8D8, RA 0x08932BBC,
+SP 0x09FC8EB0, UID 0x104. The initializer frame has unwound, callee registers
+are restored and the entry's saved return address remains checked. No readiness
+value is fabricated and no Decode processing has started.
+
+All five paused full stacks/contexts, thread states/deadlines, ready queue,
+eight switches, pending Disc wait/notification/activation, virtual time zero
+and Main readiness zero remain checked. The nonempty-root/multiple-child and
+cleanup branches are translated but unexercised; this checkpoint validates only
+the actual first insertion into an empty root.
+
+Targeted native execution and final Build-DecodeRegistrationProbe.ps1 both pass.
+The latter runs the complete preceding service/probe chain and validates the
+new graph, heap and exact missing-readiness endpoint. Evidence:
+local/reports/decode-registration-check.log and local/reports/decode-registration-probe.log.
+Review/whitespace checks pass. No game files or assets added to Git; nothing
+published. Next: execute the real readiness helper and inspect the worker's
+next actual processing requirement. No mounted/readable disc0:, activation
+completion, game asset read, rendering, audio, title screen, gameplay, saves
+or interpreter/JIT. Details: decode-registration-review.md.
