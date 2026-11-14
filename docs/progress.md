@@ -1390,3 +1390,46 @@ are untested, with untranslated callees remaining explicit stops. No records
 decoded, readable/mounted disc0:, activation completion, game asset read,
 rendering, audio, title screen, gameplay, saves, interpreter/JIT or publishing.
 Details: decode-idle-review.md.
+
+## 2026-11-14 — actual Data constructor commits Main's first readiness pointer
+
+Inspected complete Data entry 0x08932B54/0x50, initializer 0x088FAB1C/0x8C
+and constructor 0x088FA958/0x1C4. Added a separate 163-routine corpus and
+--data-start mode after the entire preceding regression chain. The original
+160-routine mode retains its strict untranslated-Data endpoint. No new HLE
+implementation or synthetic readiness was added.
+
+Actual game code allocates its root, mutex, two base records and 64-record
+pool through existing AOT helpers and the established lightweight-mutex model.
+Seven new payloads are 32/64/48/48/32/6416/16 bytes, adding 6656 used bytes.
+The independently traversed manager now has 113 blocks/98880 used bytes.
+Checks require distinct new allocations, root links, two serial increments,
+base-record vtables/empty fields, mutex name/kind/work-area/attributes/UID
+0x2006 and pool span 6400/stride 100/count 64 with three zero bitmap words.
+All earlier payloads, including Decode's new state, remain byte-for-byte intact.
+
+The real initializer commits the root at 0x08AC96C8, the pointer Main's first
+readiness helper tests. Main is still blocked and has not rechecked it. Data
+then calls untranslated 0x088F8F80 and stops before its body executes:
+No recompiled function registered at 0x088F8F80, RA 0x088FAB90,
+SP 0x09FC66A0, UID 0x105. Global 0x08AC96C0 remains unchanged. Data's initializer
+has not returned, and the new pointer does not establish usable file access.
+
+Native checks validate live frames, arguments/callee/vector state, restored
+allocator flags, all six full paused stacks/contexts and unchanged thread
+states/deadlines/ready queue. Nine switches, zero virtual time/expiry and the
+pending Disc wait/notification/activation remain intact. Data has not reached
+its own idle path; its game-owned sleep flag remains zero.
+
+The exploratory targeted run reached this helper and failed the deliberate
+unreviewed-frontier guard. Reviewed construction checks then passed. Final
+Build-DataProbe.ps1 passes the complete earlier service/probe chain and new
+Data execution checkpoint. Evidence: local/reports/data-start-discovery.log,
+local/reports/data-start-check.log and local/reports/data-start-probe.log.
+Review and whitespace checks pass; nothing published or added from game assets.
+
+Next: inspect/translate the actual 0x088F8F80 helper and validate its state and
+allocations before following the initializer further. No record processing,
+mounted/readable disc0:, activation completion, asset reads, rendered output,
+audio, title screen, gameplay, saves or interpreter/JIT. Details:
+data-start-review.md.

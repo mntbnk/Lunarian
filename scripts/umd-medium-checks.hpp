@@ -12,7 +12,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,
     const UmdCallbackServices &registry,const VersionServices &versions,std::vector<ThreadServices::Handoff> &history,
-    bool activate=false,bool drive_wait=false,bool decode_start=false,bool decode_registration=false,bool decode_idle=false) {
+    bool activate=false,bool drive_wait=false,bool decode_start=false,bool decode_registration=false,bool decode_idle=false,bool data_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Dump-backed UMD medium checkpoint mismatch"); };
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdCheckMedium");
     const auto path=_wgetenv(L"FF4_ISO_PATH");
@@ -67,7 +67,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
         }
         check_startup_objects(rt,manager,size,101,57872);
         std::cout << "Actual activation request, queued owner-specific notification, unexpired 4000us record and exact unsupported drive wait checks passed\n";
-        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle);
+        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle,data_start);
     }
 }
 }

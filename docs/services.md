@@ -1266,3 +1266,18 @@ six paused full stacks/contexts, unchanged heap/links/payloads and pending Disc
 wait/notification/activation. The populated-record branches and actual decoding
 remain untested. Existing PSP service models and all media limitations remain;
 there is no interpreter/JIT fallback. Details: [idle review](decode-idle-review.md).
+
+### Actual Data state construction
+
+The separate 163-routine --data-start corpus executes Data's real constructor
+through existing AOT helpers and the established lightweight-mutex service.
+Its root, mutex, two base records and 64-slot pool add seven allocations. Native
+checks require 113 manager blocks/98880 used bytes, object/bitmap/serial/mutex
+fields and byte-for-byte preservation of all prior allocation payloads.
+
+Game code commits the root pointer at 0x08AC96C8, then reaches untranslated
+0x088F8F80. Main's previous vblank wait remains; no host readiness result or
+resumption is forced. The six paused full contexts/stacks, pending media state,
+ready queue and zero time remain checked. Data initialization/file access is
+still incomplete, with no new HLE/fallback added. Details:
+[Data startup](data-start-review.md).

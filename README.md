@@ -242,3 +242,9 @@ corpus. The real Decode readiness/getter and empty-list work path reach sleep;
 the ninth switch selects Data and stops at its untranslated entry. Six paused
 stacks/contexts remain checked. No records have been decoded. See
 [Decode idle review](docs/decode-idle-review.md).
+
+`scripts/Build-DataProbe.ps1 -IsoPath '<your ISO path>'` adds a 163-routine
+corpus. Data constructs its mutex, two base records and 64-record pool, then
+writes the pointer used by Main's first readiness check. Initialization stops
+at untranslated helper 0x088F8F80; Main has not resumed. Existing payloads and
+six paused contexts remain checked. See [Data startup review](docs/data-start-review.md).

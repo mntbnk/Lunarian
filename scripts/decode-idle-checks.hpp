@@ -1,12 +1,13 @@
 #pragma once
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "data-start-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void finish_decode_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool data_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Decode idle checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==8);
@@ -16,11 +17,11 @@ inline void finish_decode_idle(psprecomp::Runtime &rt,UmdActivationServices &act
     const auto &decode=threads.threads.at(0x104); bytes[0x104].resize(decode.stack_size);
     rt.memory().copy_out(decode.stack_base,bytes[0x104]);
     const auto data=threads.threads.at(0x105).context;
-    check(data.pc==0x08932b54 && !rt.has_function(data.pc) && threads.complete_handoff(rt));
-    history.push_back(event); rt.run(rt.cpu().pc,10000);
+    check(data.pc==0x08932b54 && rt.has_function(data.pc)==data_start && threads.complete_handoff(rt));
+    history.push_back(event); if (!data_start) rt.run(rt.cpu().pc,10000);
     std::cout << "DECODE IDLE STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " uid=" << psprecomp::runtime_thread_uid() << '\n';
-    check(rt.stop_reason()=="No recompiled function registered at 0x08932B54" &&
+    check(rt.stop_reason()==(data_start?"Thread wait switch pending":"No recompiled function registered at 0x08932B54") &&
           ThreadServices::same_context(rt.cpu(),data) && threads.current_id()==0x105 && psprecomp::runtime_thread_uid()==0x105 &&
           threads.completed_handoffs==9 && threads.completed_wait_switches==7 && history.size()==9 &&
           threads.ready_queue==std::deque<std::uint32_t>{0x101,0x107,0x108} && !threads.pending_handoff);
@@ -40,6 +41,8 @@ inline void finish_decode_idle(psprecomp::Runtime &rt,UmdActivationServices &act
         check(ThreadServices::same_context(t.context,context) && actual==before);
     }
     check_startup_objects(rt,manager,size,106,92224);
-    std::cout << "Actual Decode empty-list sleep, ninth switch to untranslated Data and six preserved paused-stack/context checks passed\n";
+    std::cout << (data_start?"Actual Decode sleep and ninth switch to translated Data validated before execution\n":
+                            "Actual Decode empty-list sleep, ninth switch to untranslated Data and six preserved paused-stack/context checks passed\n");
+    if (data_start) check_data_start(rt,activation,saved,bytes,manager,size);
 }
 }
