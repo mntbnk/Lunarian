@@ -1571,3 +1571,43 @@ Build-BgmProcessProbe.ps1 passes the complete preceding regression chain and
 the new exact indirect-handler checkpoint. Evidence:
 local/reports/bgm-process-probe.log. Review/whitespace checks pass. No game
 files or generated bodies are tracked; nothing is published.
+
+## 2026-11-14 — Bgm0 idle handler sleeps; Bgm1 selected before execution
+
+Inspected the complete 0x64-byte idle handler at 0x08929E1C. Added a separate
+170-routine --bgm-idle corpus, preserving the 169-routine missing-handler stop.
+Actual game code acquires its existing mutex, skips the state-3 flag branch
+because worker+32 is zero, releases the mutex and calls the worker sleep wrapper.
+Bgm0 now performs three real lock/unlock pairs; total kernel counts are five
+of each including startup. Both mutex objects end unlocked, owner 0xFFFFFFFF.
+
+The actual sleep wrapper obtains UID 0x107, matches row 0x08ACA3B0 and changes
+byte 0x08ACA3CC from zero to one. SleepThreadCB stages continuation PC/RA
+0x089327C8, SP initial Bgm0 SP minus 96 (0x09FBBE50). Tests compare the whole
+live CPU, entire Bgm0 stack including four live frames/residual mutex saves,
+unchanged heap payloads and the stored wait context. Heap accounting remains
+119 blocks/102272 used bytes. No new HLE or synthetic idle result is added.
+
+After native frames unwind, the eleventh switch (ninth blocking switch) commits
+Bgm0's sleep and selects Bgm1 UID 0x108. All eight paused full stacks/contexts
+remain checked. Only Background 0x101 remains ready. No earlier wait, media
+activation or notification completes, and virtual time remains zero.
+
+This diagnostic checkpoint deliberately ends after the handoff, before Bgm1
+executes its already translated entry 0x08932EB8. Its full CPU is still its
+initial context and its independent argument still contains channel one. The
+runtime retains the preceding wait-stop reason until another run begins;
+there is no missing-function claim at this boundary. Expected incomplete
+milestone exit remains 10. Targeted native execution passes; evidence:
+local/reports/bgm-idle-check.log. Details: bgm-idle-review.md.
+
+Next: run the actual Bgm1 channel-one entry and follow any differing behavior.
+State-3 flag handling, queued work, post-wake continuation and Bgm1 execution
+remain untested. No mounted/readable disc0:, activation completion, guest asset
+read, audio, rendering, title screen, gameplay, saves, interpreter/JIT or
+publishing.
+
+Build-BgmIdleProbe.ps1 passes the complete preceding regression chain and the
+new exact sleep/handoff checkpoint. Evidence: local/reports/bgm-idle-probe.log.
+Review/whitespace checks pass; game files and generated bodies remain outside
+Git. Nothing is published.

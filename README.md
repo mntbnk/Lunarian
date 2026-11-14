@@ -273,3 +273,9 @@ corpus. Bgm0's empty-work processing performs two mutex lock/unlock pairs and
 selects idle handler 0x08929E1C through the real table, stopping before it runs.
 Full CPU/stack, unchanged heap and seven paused contexts remain checked.
 See [Bgm0 processing review](docs/bgm-process-review.md).
+
+`scripts/Build-BgmIdleProbe.ps1 -IsoPath '<your ISO path>'` adds a 170-routine
+corpus. Bgm0's real idle handler releases its mutex and sleeps. The eleventh
+switch selects Bgm1, pausing before its already translated entry executes.
+Eight paused stacks/contexts remain checked; no audio has run. See
+[Bgm0 idle review](docs/bgm-idle-review.md).

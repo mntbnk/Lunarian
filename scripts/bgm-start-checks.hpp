@@ -4,7 +4,7 @@
 #include <iostream>
 namespace ff4 {
 inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
-                            std::uint32_t manager,std::uint32_t size,bool process=false) {
+                            std::uint32_t manager,std::uint32_t size,bool process=false,bool idle=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 entry/lookup checkpoint mismatch"); };
     auto &threads=activation.threads; auto &mem=rt.memory();
     const auto initial=rt.cpu(); const auto &thread=threads.threads.at(0x107);
@@ -26,7 +26,7 @@ inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activa
     };
     stack_word(sp,initial.gpr[16]); stack_word(sp+4,initial.gpr[31]);
     if (process) {
-        check(!rt.has_function(0x08929e1c) && mem.load16(0x08aca074)==0 &&
+        check(rt.has_function(0x08929e1c)==idle && mem.load16(0x08aca074)==0 &&
               mem.load16(0x08aca076)==0 && mem.load32(0x08aca078)==0x08929e1c &&
               mem.load8(object+196)==0 && mem.load32(object+36)==0);
         const auto frame=sp-48;
@@ -36,6 +36,12 @@ inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activa
         stack_word(frame+32,0x08932ee4);
         stack_word(frame-16,0x0892a910);
         stack_word(frame-32,0); stack_word(frame-28,0x08932018);
+        if (idle) {
+            check(mem.load32(object+32)==0 && mem.load32(0x08aca3b0)==0x107 && mem.load8(0x08aca3cc)==0);
+            stack_word(frame-16,0); stack_word(frame-12,0x0892a960);
+            stack_word(frame-32,object); stack_word(frame-28,0x08929e70);
+            stack_word(frame-48,object); stack_word(frame-44,0x08932018);
+        }
     }
     rt.run(initial.pc,10000);
     auto expected=initial;
@@ -48,15 +54,24 @@ inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activa
         expected.gpr[20]=1; expected.gpr[21]=object; expected.gpr[22]=0;
         expected.gpr[29]=sp-48; expected.gpr[31]=0x0892a960;
     }
-    check(rt.stop_reason()==(process?"No recompiled function registered at 0x08929E1C":"No recompiled function registered at 0x0892A78C") &&
-          ThreadServices::same_context(rt.cpu(),expected) && ThreadServices::same_context(thread.context,initial) &&
+    if (idle) {
+        expected.pc=0x089327c8; expected.gpr[4]=1; expected.gpr[5]=10;
+        expected.gpr[6]=0x107; expected.gpr[7]=0x107; expected.gpr[16]=0x08aca3b0;
+        expected.gpr[29]=sp-80; expected.gpr[31]=0x089327c8;
+        check(threads.pending_handoff && threads.pending_handoff->from==0x107 && threads.pending_handoff->to==0x108 &&
+              threads.pending_handoff->wait==ThreadServices::WaitKind::sleep && threads.pending_handoff->resource==0 &&
+              threads.pending_handoff->deadline==0 && mem.load8(0x08aca3cc)==1);
+    }
+    check(rt.stop_reason()==(idle?"Thread wait switch pending":(process?"No recompiled function registered at 0x08929E1C":"No recompiled function registered at 0x0892A78C")) &&
+          ThreadServices::same_context(rt.cpu(),expected) && ThreadServices::same_context(thread.context,idle?expected:initial) &&
           mem.load32(0x08aca068)==object && mem.load32(initial.gpr[5])==0);
     std::vector<std::uint8_t> actual(stack.size()); mem.copy_out(thread.stack_base,actual); check(actual==stack);
     for (const auto &[pointer,bytes]:payloads) {
         actual.resize(bytes.size()); mem.copy_out(pointer,actual); check(actual==bytes);
     }
     check_startup_objects(rt,manager,size,119,102272);
-    std::cout << (process?"Actual Bgm0 empty-work processing, mutex pairs, indirect idle target, full CPU/stack and unchanged heap checks passed\n":
-                         "Actual Bgm0 copied channel argument, object lookup, full CPU/frame and unchanged heap checks passed\n");
+    std::cout << (idle?"Actual Bgm0 idle handler, mutex release, own sleep row, full CPU/stack and unchanged heap checks passed\n":
+                 (process?"Actual Bgm0 empty-work processing, mutex pairs, indirect idle target, full CPU/stack and unchanged heap checks passed\n":
+                          "Actual Bgm0 copied channel argument, object lookup, full CPU/frame and unchanged heap checks passed\n"));
 }
 }

@@ -1330,3 +1330,16 @@ untranslated handler executes. There is no replacement indirect-call result.
 Full CPU/stack effects, unchanged heap payloads, kernel mutex counters and final
 ownership, seven paused contexts and pending media/timers remain checked.
 No new HLE service or audio work is added. Scope: [Bgm0 processing](bgm-process-review.md).
+
+### Actual Bgm0 idle handler and sleep
+
+The 170-routine --bgm-idle mode executes the real idle handler through the
+existing indirect call. It uses the established kernel mutex model for a third
+lock/unlock pair, then sets its own thread row's sleep flag through the actual
+worker wrapper and calls SleepThreadCB. No new service is implemented.
+
+The eleventh switch commits Bgm0's sleep and selects Bgm1 0x108. The diagnostic
+checkpoint ends before Bgm1's already translated entry executes. Eight full
+paused stacks/contexts, full live CPU/stack effects, unchanged heap payloads,
+mutex counters/ownership and pending media/timers remain checked. No audio is
+established. Scope and untested branches: [Bgm0 idle](bgm-idle-review.md).
