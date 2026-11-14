@@ -4,13 +4,13 @@
 #include <iostream>
 namespace ff4 {
 inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
-                            std::uint32_t manager,std::uint32_t size) {
+                            std::uint32_t manager,std::uint32_t size,bool process=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Bgm0 entry/lookup checkpoint mismatch"); };
     auto &threads=activation.threads; auto &mem=rt.memory();
     const auto initial=rt.cpu(); const auto &thread=threads.threads.at(0x107);
     check(initial.pc==0x08932eb8 && initial.gpr[4]==4 && initial.gpr[5]!=0 &&
           mem.load32(initial.gpr[5])==0 && threads.current_id()==0x107 &&
-          rt.has_function(initial.pc) && rt.has_function(0x08929088) && !rt.has_function(0x0892a78c));
+          rt.has_function(initial.pc) && rt.has_function(0x08929088) && rt.has_function(0x0892a78c)==process);
     const auto object=mem.load32(0x08aca068);
     const auto before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
@@ -25,11 +25,30 @@ inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activa
         for (unsigned i=0;i<4;++i) stack.at(address-thread.stack_base+i)=static_cast<std::uint8_t>(value>>(8*i));
     };
     stack_word(sp,initial.gpr[16]); stack_word(sp+4,initial.gpr[31]);
+    if (process) {
+        check(!rt.has_function(0x08929e1c) && mem.load16(0x08aca074)==0 &&
+              mem.load16(0x08aca076)==0 && mem.load32(0x08aca078)==0x08929e1c &&
+              mem.load8(object+196)==0 && mem.load32(object+36)==0);
+        const auto frame=sp-48;
+        check(frame>=thread.stack_base+32);
+        stack_word(frame,0);
+        for (unsigned i=17;i<=23;++i) stack_word(frame+4*(i-16),initial.gpr[i]);
+        stack_word(frame+32,0x08932ee4);
+        stack_word(frame-16,0x0892a910);
+        stack_word(frame-32,0); stack_word(frame-28,0x08932018);
+    }
     rt.run(initial.pc,10000);
     auto expected=initial;
     expected.pc=0x0892a78c; expected.gpr[2]=object; expected.gpr[4]=object;
     expected.gpr[5]=0x08aca068; expected.gpr[16]=0; expected.gpr[29]=sp; expected.gpr[31]=0x08932ee4;
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892A78C" &&
+    if (process) {
+        expected.pc=0x08929e1c; expected.gpr[2]=0; expected.gpr[5]=0x08929e1c;
+        expected.gpr[6]=mem.load32(object+4); expected.gpr[7]=0x08aca270;
+        expected.gpr[17]=1; expected.gpr[18]=6; expected.gpr[19]=object;
+        expected.gpr[20]=1; expected.gpr[21]=object; expected.gpr[22]=0;
+        expected.gpr[29]=sp-48; expected.gpr[31]=0x0892a960;
+    }
+    check(rt.stop_reason()==(process?"No recompiled function registered at 0x08929E1C":"No recompiled function registered at 0x0892A78C") &&
           ThreadServices::same_context(rt.cpu(),expected) && ThreadServices::same_context(thread.context,initial) &&
           mem.load32(0x08aca068)==object && mem.load32(initial.gpr[5])==0);
     std::vector<std::uint8_t> actual(stack.size()); mem.copy_out(thread.stack_base,actual); check(actual==stack);
@@ -37,6 +56,7 @@ inline void check_bgm_start(psprecomp::Runtime &rt,UmdActivationServices &activa
         actual.resize(bytes.size()); mem.copy_out(pointer,actual); check(actual==bytes);
     }
     check_startup_objects(rt,manager,size,119,102272);
-    std::cout << "Actual Bgm0 copied channel argument, object lookup, full CPU/frame and unchanged heap checks passed\n";
+    std::cout << (process?"Actual Bgm0 empty-work processing, mutex pairs, indirect idle target, full CPU/stack and unchanged heap checks passed\n":
+                         "Actual Bgm0 copied channel argument, object lookup, full CPU/frame and unchanged heap checks passed\n");
 }
 }

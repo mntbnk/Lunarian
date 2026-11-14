@@ -1535,3 +1535,39 @@ which uses a table-driven indirect call. No replacement success is added.
 Null-argument return, processing loop, exit helper and Bgm1 execution remain
 untested. No mounted/readable disc0:, activation completion, guest asset read,
 rendering, audio, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+## 2026-11-14 — Bgm0 empty-work processing reaches its indirect idle handler
+
+Inspected the complete 0x34C-byte processor at 0x0892A78C through its return
+delay slot at 0x0892AAD4. Confirmed both synchronization dispatchers and their
+kernel mutex wrappers were already in the corpus. Added only the processor
+to a separate 169-routine --bgm-process mode, preserving earlier checkpoints.
+
+Actual game code performs two mutex lock/unlock pairs, reads the initial zero
+work flag and selects the first descriptor at 0x08ACA074. Its zero adjustment/
+index and target 0x08929E1C are checked before execution. The real indirect call
+reaches that untranslated target with the original worker pointer and stops:
+PC 0x08929E1C, RA 0x0892A960, SP initial Bgm0 SP minus 64, UID 0x107.
+
+The first investigative run intentionally stopped for checkpoint inspection;
+it exposed the indirect target without a replacement result. Completed tests
+then verified the entire live CPU, entire Bgm0 stack including residual helper
+frames, unchanged stored initial context and every existing used heap payload.
+Heap accounting remains 119 blocks/102272 used bytes. Kernel mutex counters
+rise from two startup pairs to four total pairs; both objects end unlocked with
+owner 0xFFFFFFFF. Seven paused full contexts/stacks and all pending waits/media
+state remain checked at time zero. Targeted native execution passes:
+local/reports/bgm-process-check.log. Detailed scope: bgm-process-review.md.
+
+The selected idle handler's 0x64-byte body was inspected: it contains mutex-
+protected conditional flag handling followed by the existing sleep wrapper.
+It is not translated in this corpus and has not run. Next: translate it and
+validate the actual sleep path before another switch. Populated-work branches,
+later waits/loops and Bgm1 remain untested. No new HLE, invented work result,
+mounted/readable disc0:, activation completion, guest asset read, rendering,
+audio, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+Build-BgmProcessProbe.ps1 passes the complete preceding regression chain and
+the new exact indirect-handler checkpoint. Evidence:
+local/reports/bgm-process-probe.log. Review/whitespace checks pass. No game
+files or generated bodies are tracked; nothing is published.

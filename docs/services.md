@@ -1318,3 +1318,15 @@ processing routine 0x0892A78C. No audio operation or HLE service is added.
 Full live CPU/stack effects, all prior heap payloads, seven paused contexts,
 thread queues and pending media/timers remain checked. Virtual time stays zero.
 Details and limits: [Bgm0 startup](bgm-start-review.md).
+
+### Actual Bgm0 empty-work processing
+
+The 169-routine --bgm-process mode executes Bgm0's actual processing body on
+the initial empty-work state. Existing translated synchronization helpers and
+the uncontended kernel mutex model handle two real lock/unlock pairs. The game
+then computes idle handler 0x08929E1C through its table and stops before that
+untranslated handler executes. There is no replacement indirect-call result.
+
+Full CPU/stack effects, unchanged heap payloads, kernel mutex counters and final
+ownership, seven paused contexts and pending media/timers remain checked.
+No new HLE service or audio work is added. Scope: [Bgm0 processing](bgm-process-review.md).

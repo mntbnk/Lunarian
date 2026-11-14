@@ -8,7 +8,7 @@ namespace ff4 {
 inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool registration=false,
-    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool data_start=false,bool data_pools=false,bool data_idle=false,bool bgm_start=false) {
+    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool data_start=false,bool data_pools=false,bool data_idle=false,bool bgm_start=false,bool bgm_process=false) {
     const auto initial=rt.cpu(); const auto heap_before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
     for (const auto &block:heap_before.blocks) if (block.used) {
@@ -112,6 +112,6 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
     std::cout << (idle?"Actual Decode readiness, empty-list idle call and real SleepThreadCB continuation checks passed\n":
                  (registration?"Actual shared-root registration, Decode initializer return and exact untranslated readiness checks passed\n":
                                "Five paused stacks/contexts, pending Disc activation/notification and exact untranslated registration checks passed\n"));
-    if (idle) { check(history!=nullptr); finish_decode_idle(rt,activation,*history,paused,stacks,manager,size,data_start,data_pools,data_idle,bgm_start); }
+    if (idle) { check(history!=nullptr); finish_decode_idle(rt,activation,*history,paused,stacks,manager,size,data_start,data_pools,data_idle,bgm_start,bgm_process); }
 }
 }

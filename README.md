@@ -267,3 +267,9 @@ corpus. Bgm0's actual entry reads its copied channel argument and looks up its
 existing worker object, then stops before untranslated processing at 0x0892A78C.
 Full CPU/frame, unchanged heap and seven paused contexts remain checked.
 No audio has run. See [Bgm0 startup review](docs/bgm-start-review.md).
+
+`scripts/Build-BgmProcessProbe.ps1 -IsoPath '<your ISO path>'` adds a 169-routine
+corpus. Bgm0's empty-work processing performs two mutex lock/unlock pairs and
+selects idle handler 0x08929E1C through the real table, stopping before it runs.
+Full CPU/stack, unchanged heap and seven paused contexts remain checked.
+See [Bgm0 processing review](docs/bgm-process-review.md).
