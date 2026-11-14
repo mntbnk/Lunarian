@@ -94,5 +94,11 @@ public:
     }
     const std::string &digest() const { return digest_; }
     std::uint64_t size() const { return size_; }
+    std::vector<std::uint8_t> read_at(std::uint64_t offset,std::size_t length) {
+        if (length>1024*1024 || offset>size_ || length>size_-offset) throw std::runtime_error("ISO read outside bounded image range");
+        present(); std::vector<std::uint8_t> bytes(length); seek(offset);
+        if (length) read(bytes.data(),static_cast<DWORD>(length));
+        return bytes;
+    }
 };
 }

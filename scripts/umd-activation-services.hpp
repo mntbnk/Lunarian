@@ -3,18 +3,37 @@
 #include "umd-callback-services.hpp"
 #include "version-services.hpp"
 namespace ff4 {
-// Accept only the verified-image mode-1 request. Completion/filesystem mounting
-// remain unimplemented; the notification is distinct from current drive state.
+// Verified-image mode-1 request and bounded completion of its non-CB readable wait.
 struct UmdActivationServices {
     ThreadServices &threads;
     CallbackServices &callbacks;
     const UmdCallbackServices &registry;
     const VersionServices &versions;
     std::function<bool()> media_present;
+    std::function<bool()> readable_backend;
     struct Request { std::uint32_t owner,mode,name,callback,notification; std::uint64_t at,deadline; };
     std::vector<Request> requests;
     std::optional<std::uint64_t> activation_deadline;
     bool activated=false;
+    unsigned completions=0;
+    std::optional<ThreadServices::Handoff> complete_idle_event(psprecomp::Runtime &rt) {
+        if (activated || !activation_deadline || requests.empty() || completions ||
+            requests.back().mode!=1 || requests.back().deadline!=*activation_deadline ||
+            !media_present || !readable_backend) return {};
+        const auto owner=threads.threads.find(requests.back().owner);
+        if (owner==threads.threads.end() || !owner->second.started || owner->second.waiting_umd!=0x20 ||
+            requests.back().at>threads.virtual_us || requests.back().at>UINT64_MAX-4000 ||
+            requests.back().deadline!=requests.back().at+4000) return {};
+        try {
+            if (!media_present() || !readable_backend()) return {};
+        } catch (const std::exception &error) { rt.stop(error.what()); return {}; }
+        const auto event=threads.resume_idle_at_umd_event(rt,*activation_deadline);
+        if (!event) return {};
+        activated=true; activation_deadline.reset(); ++completions;
+        // The request queued its notification. Completion wakes the non-CB wait
+        // without delivering or manufacturing another callback notification.
+        return event;
+    }
     void bind(psprecomp::Runtime &runtime) {
         runtime.register_hle("sceUmdUser",0xc6183d47,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu) {

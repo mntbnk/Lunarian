@@ -316,3 +316,9 @@ and no second delay commits. See [Sound state-two review](docs/sound-state2-revi
 resumes eighteen more times through state-two polling, reaching time 3990 us.
 The next delay at 4200 is held because the unhandled UMD event at 4000 comes
 first. No request or media completion is fabricated. See [Idle delay review](docs/idle-delay-review.md).
+
+`scripts/Build-UmdEventProbe.ps1 -IsoPath '<your ISO path>'` uses the same
+180-routine corpus. Real read-only ISO lookup/metadata reads back the UMD event
+at 4000 us; Disc wakes and executes its continuation, stopping at the missing
+sceUmdReplaceProhibit import. Its queued callback remains pending. Guest file
+IO and the title screen are still unavailable. See [UMD event review](docs/umd-event-review.md).

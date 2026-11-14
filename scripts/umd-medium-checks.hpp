@@ -5,6 +5,7 @@
 #include "thread-services.hpp"
 #include "callback-services.hpp"
 #include "manager-checks.hpp"
+#include "iso-volume.hpp"
 #include <cstdlib>
 #include <iostream>
 namespace ff4 {
@@ -13,7 +14,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,
     const UmdCallbackServices &registry,const VersionServices &versions,std::vector<ThreadServices::Handoff> &history,
     bool activate=false,bool drive_wait=false,bool decode_start=false,bool decode_registration=false,bool decode_idle=false,bool data_start=false,bool data_pools=false,
-    bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false) {
+    bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Dump-backed UMD medium checkpoint mismatch"); };
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdCheckMedium");
     const auto path=_wgetenv(L"FF4_ISO_PATH");
@@ -45,6 +46,15 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     std::cout << "Verified dump-backed inserted result and real activation request, exact CPU and preserved paused-state checks passed\n";
     if (activate) {
         UmdActivationServices activation{threads,callbacks,registry,versions};
+        if (umd_event) activation.readable_backend=[&image] {
+            IsoVolume volume{image.size(),[&image](auto offset,auto count){return image.read_at(offset,count);}};
+            const auto header=volume.read_file(volume.find("PSP_GAME/PARAM.SFO"),0,20);
+            const auto id=volume.read_file(volume.find("UMD_DATA.BIN"),0,10);
+            if (header[0]!=0 || header[1]!='P' || header[2]!='S' || header[3]!='F' ||
+                std::string(id.begin(),id.end())!="ULUS-10560") throw std::runtime_error("ISO metadata does not match reviewed PSP volume");
+            std::cout << "Actual locked-ISO filesystem lookup and metadata reads validated before UMD readiness\n";
+            return true;
+        };
         activation.media_present=[&image]{return image.present();}; activation.bind(rt);
         rt.run(rt.cpu().pc,10000);
         std::cout << "UMD ACTIVATION STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
@@ -68,7 +78,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
         }
         check_startup_objects(rt,manager,size,101,57872);
         std::cout << "Actual activation request, queued owner-specific notification, unexpired 4000us record and exact unsupported drive wait checks passed\n";
-        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay);
+        if (drive_wait) check_umd_drive_wait(rt,activation,history,paused,stacks,manager,size,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event);
     }
 }
 }

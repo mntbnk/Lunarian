@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool idle_delay=argc==3 && std::string(argv[2])=="--idle-delay";
+    const bool umd_event=argc==3 && std::string(argv[2])=="--umd-event";
+    const bool idle_delay=umd_event || (argc==3 && std::string(argv[2])=="--idle-delay");
     const bool sound_state2=idle_delay || (argc==3 && std::string(argv[2])=="--sound-state2");
     const bool idle_resume=sound_state2 || (argc==3 && std::string(argv[2])=="--idle-resume");
     const bool background_idle=idle_resume || (argc==3 && std::string(argv[2])=="--background-idle");
@@ -316,7 +317,7 @@ int main(int argc, char **argv) {
                                                         paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event);
                                                     if (bgm_process) {
                                                         if (kernel_mutex_state.creates!=2 || kernel_mutex_state.locks!=(bgm1?8u:(bgm_idle?5u:4u)) || kernel_mutex_state.unlocks!=(bgm1?8u:(bgm_idle?5u:4u)))
                                                             throw std::runtime_error("Bgm0 kernel mutex operation counts mismatch");
@@ -342,6 +343,9 @@ int main(int argc, char **argv) {
                                                             throw std::runtime_error("Sound state-two device semaphore polling mismatch");
                                                         std::cout << (idle_delay?"Actual repeated state-two polling, 61 semaphore pairs and no request completion checks passed\n":"Actual state-two three semaphore acquire/release pairs and no request completion checks passed\n");
                                                     }
+                                                    if (umd_event && (threads.virtual_us!=4000 || threads.current_id()!=0x103 ||
+                                                        threads.completed_handoffs!=14 || runtime.stop_reason()!="Missing HLE import sceUmdUser::0x87533940"))
+                                                        throw std::runtime_error("UMD event mode did not reach its required final checkpoint");
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");
 #endif

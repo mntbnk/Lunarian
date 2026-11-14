@@ -1873,3 +1873,56 @@ passes the complete preceding regression chain, independent timed-idle tests
 and the exact 3990/4000/4200 event-order boundary. Evidence:
 local/reports/idle-delay-probe.log. Review/whitespace checks pass. Game files
 and generated bodies remain outside Git; nothing is published.
+
+## 2026-11-14 — backed UMD activation event wakes real Disc continuation
+
+Rechecked PPSSPP's mode-one activation/state-change/wait code and status bits.
+The existing 4000-us profile wakes matching waits at completion; the earlier
+request, not the event, queues the callback notification. No reference code
+was copied or linked. Added an observed single non-CB readable-wait event commit
+that parks SoundMain's staged 4200 timer, advances to 4000 and wakes Disc.
+Other/equal thread events, invalid states and missing backing refuse.
+
+Added bounded reads from the same held/full-hash-verified ISO and a restricted
+read-only ISO9660 lookup/read backend. Native completion requires real lookup
+and reads of PSP_GAME/PARAM.SFO and UMD_DATA.BIN, verifying parameter magic and
+the reviewed USA identifier. Independent synthetic tests cover traversal, endian,
+extent, record/layout/root and range refusal. This supplies actual filesystem-
+backed readiness, not guest IO handles or a mounted guest disc0: namespace.
+
+Service tests verify event order, full CPU preservation, non-CB notification
+preservation, duplicate/refusal/backend-error paths and no timer expiry at the
+activation event. Existing timed/sleep-idle tests pass too. The first native
+inspection exposed a missing forwarding argument and only reached the old
+3990 checkpoint. Corrected that wiring and added an independent top-level final
+checkpoint assertion. A later investigative run located the real next import;
+its final probe asserts that exact stop instead of accepting inspection output.
+
+--umd-event uses the same 180-routine corpus. After real backing checks, the
+fourteenth guest-thread handoff (twelfth blocking) selects Disc at 4000. Sound
+waits until 4200/order 23; delays committed 20, expired 19, idle resumes 20.
+Disc's exact saved CPU at 0x08902260 is restored. Its real next call stops at
+missing sceUmdUser::0x87533940: PC 0x08A2F508, RA 0x08902268, SP 0x09FCB6A0.
+The reference identifies this as sceUmdReplaceProhibit, not GetDriveStat. No
+return value for that missing import is supplied.
+
+Activation is true and its deadline cleared; callback 0x3003 remains queued
+count one/argument 0x32, untranslated/unexecuted, and game UMD status globals
+remain zero. Nine other blocked full stacks/contexts remain, with SoundMain
+replacing Disc. Vblank deadlines/order and sleepers, every used heap payload
+and previous mutex/semaphore registries remain checked. Accounting stays
+125 blocks/102560 bytes. Focused native execution passes:
+local/reports/umd-event-check.log. Sources and limits: umd-event-review.md.
+
+Next: inspect replacement-prohibit and the subsequent actual Disc calls.
+General UMD lifecycle, guest filesystem services, callback delivery and later
+idle/vblank integration remain incomplete. No guest asset read, audio,
+rendering, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+Review strengthened root-record, owner/earlier-deadline/wait-return refusal,
+full resumed Disc CPU/stack and untouched game-status/callback checks. Backend
+errors retain their original stop reason. Build-UmdEventProbe.ps1 passes the
+complete preceding regression chain, independent ISO/event tests and the new
+exact import checkpoint. Evidence: local/reports/umd-event-probe.log.
+Review/whitespace checks pass; game files and generated bodies stay outside
+Git. Nothing is published.

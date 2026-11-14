@@ -1428,3 +1428,18 @@ past the earlier UMD event at 4000. Activation and requests remain pending.
 Full SoundMain stack/CPU, nine blocked contexts, heap and prior service checks
 remain validated. External-event delivery and last-thread vblank are still
 incomplete. Scope and counts: [Idle delay](idle-delay-review.md).
+
+### Backed activation event and non-CB drive-wait wake
+
+The --umd-event mode validates real ISO9660 lookup/metadata reads from the same
+locked hashed image before completing the scheduled 4000-us activation event.
+The new scheduler commit installs SoundMain's 4200 timer and wakes the observed
+single non-CB readable waiter, Disc, without another notification or callback
+delivery. No earlier/tied timer or backend failure is skipped.
+
+Disc's actual continuation reaches missing sceUmdUser::0x87533940
+(sceUmdReplaceProhibit). Full CPU/stack, nine other blocked contexts/deadlines,
+heap and prior registry checks remain validated. Callback 0x3003 and game UMD
+status globals stay untouched. The filesystem backend is a bounded host-side
+read-only subset; guest IO handles, disc0: mounting and other UMD operations
+remain incomplete. Sources/tests/limits: [UMD event](umd-event-review.md).

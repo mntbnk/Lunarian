@@ -57,3 +57,8 @@ Do not mature the activation record or return a readable drive state without
 those semantics. There is still no mounted/readable guest disc0:, asset-file
 access, audio, rendered output, title screen, gameplay, saves or interpreter/JIT
 fallback. The host services continue to model PSP behavior around AOT game code.
+
+Later checkpoint: [UMD event review](umd-event-review.md) adds real bounded
+ISO9660 lookup/reads before releasing the observed activation wait. It preserves
+the pending notification and explicitly leaves guest file IO/mounting and other
+UMD operations incomplete; the historical checkpoint above remains reproducible.

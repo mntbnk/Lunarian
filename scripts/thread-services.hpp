@@ -364,6 +364,38 @@ struct ThreadServices {
         if (*from!=selected) { ++completed_handoffs; ++completed_wait_switches; }
         return Handoff{*from,selected,delay?WaitKind::delay:WaitKind::sleep,0,deadline};
     }
+    // Observed external UMD event while a last-thread delay is staged. No CB wait.
+    std::optional<Handoff> resume_idle_at_umd_event(psprecomp::Runtime &rt,std::uint64_t at) {
+        const auto from=current_id();
+        if (!allow_idle_delay || !allow_wait_switches || !from || !pending_idle_delay || pending_idle_sleep || pending_handoff ||
+            pending_idle_delay->from!=*from || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
+            !can_handoff || !can_handoff() || !has_pending_callbacks || has_pending_callbacks(*from) ||
+            !ready_queue.empty() || ready_id || !same_context(rt.cpu(),threads.at(*from).context) ||
+            at<=virtual_us || pending_idle_delay->deadline<=at || timer_serial==UINT64_MAX ||
+            pending_idle_delay->order!=timer_serial+1) return {};
+        std::vector<std::uint32_t> waiters; std::set<std::uint64_t> orders;
+        orders.insert(pending_idle_delay->order);
+        for (const auto &[id,t]:threads) {
+            const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.delay_until.has_value());
+            if (t.ready || active>1 || (t.running && id!=*from) || (t.vblank_wait && !t.delay_until)) return {};
+            if (t.delay_until && (*t.delay_until<=at || !t.timer_order || !orders.insert(t.timer_order).second)) return {};
+            if (t.waiting_umd) {
+                if (*t.waiting_umd!=0x20 || !t.started || t.context.gpr[2]!=0) return {};
+                waiters.push_back(id);
+            }
+        }
+        if (waiters.size()!=1 || !allow_multiple_timers) return {};
+        const auto to=waiters.front(),pc=threads.at(to).context.pc;
+        if (!pc || (pc&3) || !rt.memory().contains(pc,4)) return {};
+        const auto deadline=pending_idle_delay->deadline;
+        auto &parent=threads.at(*from); parent.running=false; parent.delay_until=deadline;
+        parent.timer_order=++timer_serial; ++delays; virtual_us=at;
+        auto &child=threads.at(to); child.waiting_umd.reset(); child.running=true;
+        rt.cpu()=child.context; psprecomp::set_runtime_thread_identity(static_cast<std::int32_t>(to),child.name);
+        pending_idle_delay.reset(); ++idle_resumes; ++completed_handoffs; ++completed_wait_switches;
+        return Handoff{*from,to,WaitKind::delay,0,deadline};
+    }
     // Only call AFTER Runtime::run returns and all native guest frames unwind.
     // Handles validated priority and blocking transitions, not general yields.
     bool complete_handoff(psprecomp::Runtime &rt) {

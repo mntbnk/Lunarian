@@ -1,12 +1,13 @@
 #pragma once
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "umd-event-checks.hpp"
 #include <source_location>
 namespace ff4 {
 inline void check_idle_delay(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool umd_event=false) {
     auto check=[](bool b,std::source_location where=std::source_location::current()) {
         if (!b) throw std::runtime_error("Native idle delay mismatch at line "+std::to_string(where.line()));
     };
@@ -68,5 +69,6 @@ inline void check_idle_delay(psprecomp::Runtime &rt,UmdActivationServices &activ
           rt.memory().load32(rt.memory().load32(0x08aca178)+8)==2);
     check_startup_objects(rt,manager,size,125,102560);
     std::cout << "Actual 18 SoundMain timed self-resumes, unchanged CPU/stack/heap and nine blocked contexts passed; time=3990, next delay=4200, unhandled UMD event=4000\n";
+    if (umd_event) check_umd_event(rt,activation,paused,stacks,manager,size);
 }
 }
