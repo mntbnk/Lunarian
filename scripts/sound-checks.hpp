@@ -87,7 +87,7 @@ inline void check_sound_subworker_request(psprecomp::Runtime &rt,std::uint32_t m
 }
 
 inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const ThreadServices &threads,
-    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size,bool started=false,bool wakeups=false) {
+    const KernelMutexServices &mutexes,std::uint32_t manager,std::uint32_t size,bool started=false,bool wakeups=false,bool bgm_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native kernel mutex/subworker checkpoint mismatch"); };
     auto &mem=rt.memory(); const auto &cpu=rt.cpu(); const auto sp=cpu.gpr[29];
     const auto heap=inspect_manager(rt,manager,size);
@@ -130,7 +130,7 @@ inline void check_sound_subworker_constructed(psprecomp::Runtime &rt,const Threa
             check(child.name=="MyThread-Sound-Bgm"+std::to_string(i) && child.entry==0x08932eb8 && child.priority==0x21 &&
                   child.attributes==0 && child.stack_base==0x09fb4000-0x8000*i && child.stack_size==0x8000 &&
                   child.gp==threads.threads.at(0x106).gp && child.ready && !child.running && !child.sleeping &&
-                  !child.waiting_semaphore && !rt.has_function(child.entry) && ctx.pc==child.entry &&
+                  !child.waiting_semaphore && rt.has_function(child.entry)==bgm_start && ctx.pc==child.entry &&
                   ctx.gpr[4]==4 && ctx.gpr[5]==k0-16 && mem.load32(ctx.gpr[5])==i && ctx.gpr[26]==k0 &&
                   ctx.gpr[28]==child.gp && ctx.gpr[29]==k0-80 && ctx.gpr[30]==ctx.gpr[29] &&
                   ctx.gpr[31]==ctx.gpr[29] && ctx.fcr31==0xe00 && rt.has_function(ctx.gpr[31]) &&

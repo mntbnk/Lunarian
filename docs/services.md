@@ -1308,3 +1308,13 @@ untranslated entry 0x08932EB8 before it executes. Seven full paused stacks/
 contexts, heap/pool/mutex invariants, switch history and pending media state
 remain checked at time zero. Record-processing branches and audio remain
 untested. Source inspection and limits: [Data idle](data-idle-review.md).
+
+### Actual Bgm0 entry and channel lookup
+
+The 168-routine --bgm-start mode executes the actual Bgm0 thread entry and
+channel-table lookup. It reads channel zero from its owned argument copy,
+obtains the existing sound-worker object and passes it to untranslated
+processing routine 0x0892A78C. No audio operation or HLE service is added.
+Full live CPU/stack effects, all prior heap payloads, seven paused contexts,
+thread queues and pending media/timers remain checked. Virtual time stays zero.
+Details and limits: [Bgm0 startup](bgm-start-review.md).

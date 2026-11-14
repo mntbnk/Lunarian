@@ -8,7 +8,7 @@ inline void check_umd_drive_wait(psprecomp::Runtime &rt,UmdActivationServices &a
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool decode_start=false,
-    bool decode_registration=false,bool decode_idle=false,bool data_start=false,bool data_pools=false,bool data_idle=false) {
+    bool decode_registration=false,bool decode_idle=false,bool data_start=false,bool data_pools=false,bool data_idle=false,bool bgm_start=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native UMD drive wait checkpoint mismatch"); };
     auto &threads=activation.threads; auto &callbacks=activation.callbacks;
     UmdDriveWaitServices wait{activation}; wait.bind(rt);
@@ -58,6 +58,6 @@ inline void check_umd_drive_wait(psprecomp::Runtime &rt,UmdActivationServices &a
     check_startup_objects(rt,manager,size,101,57872);
     std::cout << (decode_start?"Actual Disc wait and eighth switch to translated Decode entry validated before execution\n":
                               "Actual non-CB Disc wait, preserved UMD notification, eighth switch to untranslated Decode entry and five paused-stack/context checks passed\n");
-    if (decode_start) check_decode_start(rt,activation,paused_after,stacks_after,manager,size,decode_registration,decode_idle,&history,data_start,data_pools,data_idle);
+    if (decode_start) check_decode_start(rt,activation,paused_after,stacks_after,manager,size,decode_registration,decode_idle,&history,data_start,data_pools,data_idle,bgm_start);
 }
 }

@@ -1502,3 +1502,36 @@ remain untested/unsupported where untranslated. No new HLE service or invented
 work result was added. Next: inspect Bgm0's actual entry and startup calls.
 No readable/mounted disc0:, activation completion, guest asset read, rendered
 output, audio, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+## 2026-11-14 — Bgm0 entry reads channel zero and looks up its worker
+
+Inspected the complete thread entry at 0x08932EB8 (0x50 bytes) and the lookup
+at 0x08929088 (0x18 bytes). Added a separate 168-routine --bgm-start corpus,
+retaining the earlier untranslated-entry checkpoint. The shared Bgm entry's
+presence is now explicitly checked against the selected mode during earlier
+thread creation checks; this does not execute either worker prematurely.
+
+Actual game code reads channel zero from Bgm0's owned StartThread argument
+copy, loads its existing 224-byte worker through global 0x08ACA068, then calls
+untranslated processor 0x0892A78C. The stop is before that processor executes:
+PC 0x0892A78C, RA 0x08932EE4, SP initial minus 16, UID 0x107. Tests compare
+the entire live CPU, the entire Bgm0 stack with only its two saved words changed,
+the unchanged stored initial context and all earlier used heap payloads.
+The heap remains 119 blocks/102272 used bytes.
+
+Seven paused full stacks/contexts, ten switches/eight blocking switches,
+ready queue, zero virtual time and pending media/timers remain checked.
+No audio or scheduling service is invoked by this new segment. Targeted
+native execution passes; evidence: local/reports/bgm-start-check.log.
+Detailed scope and untested branches: bgm-start-review.md.
+
+Build-BgmStartProbe.ps1 passes the complete preceding regression chain and
+the new exact processing-entry checkpoint; evidence:
+local/reports/bgm-start-probe.log. Review/whitespace checks pass. Game files
+and generated bodies remain untracked; nothing is published.
+
+Next: inspect the complete processing routine and its first helper 0x08931F54,
+which uses a table-driven indirect call. No replacement success is added.
+Null-argument return, processing loop, exit helper and Bgm1 execution remain
+untested. No mounted/readable disc0:, activation completion, guest asset read,
+rendering, audio, title screen, gameplay, saves, interpreter/JIT or publishing.

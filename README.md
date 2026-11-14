@@ -261,3 +261,9 @@ corpus. Data's real empty-list path locks/unlocks its mutex and sleeps. The
 tenth switch selects Bgm0, stopping at its untranslated entry. Seven paused
 contexts remain checked; no asset reads or audio are established. See
 [Data idle review](docs/data-idle-review.md).
+
+`scripts/Build-BgmStartProbe.ps1 -IsoPath '<your ISO path>'` adds a 168-routine
+corpus. Bgm0's actual entry reads its copied channel argument and looks up its
+existing worker object, then stops before untranslated processing at 0x0892A78C.
+Full CPU/frame, unchanged heap and seven paused contexts remain checked.
+No audio has run. See [Bgm0 startup review](docs/bgm-start-review.md).
