@@ -248,3 +248,10 @@ corpus. Data constructs its mutex, two base records and 64-record pool, then
 writes the pointer used by Main's first readiness check. Initialization stops
 at untranslated helper 0x088F8F80; Main has not resumed. Existing payloads and
 six paused contexts remain checked. See [Data startup review](docs/data-start-review.md).
+
+`scripts/Build-DataPoolsProbe.ps1 -IsoPath '<your ISO path>'` adds a 165-routine
+corpus. The auxiliary pools are constructed and Data's initializer returns;
+actual readiness/getter code reaches untranslated processing entry 0x088FB1F0.
+Pool/heap invariants, prior payloads and six paused contexts remain checked.
+No Data processing or asset access is established. See
+[Data pools review](docs/data-pools-review.md).

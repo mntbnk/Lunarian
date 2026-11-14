@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     if (argc!=2 && argc!=3) return 2;
     const bool baseline=argc==3 && std::string(argv[2])=="--baseline";
     const bool with_threads=argc==3 && std::string(argv[2])=="--threads";
-    const bool data_start=argc==3 && std::string(argv[2])=="--data-start";
+    const bool data_pools=argc==3 && std::string(argv[2])=="--data-pools";
+    const bool data_start=data_pools || (argc==3 && std::string(argv[2])=="--data-start");
     const bool decode_idle=data_start || (argc==3 && std::string(argv[2])=="--decode-idle");
     const bool decode_registration=decode_idle || (argc==3 && std::string(argv[2])=="--decode-register");
     const bool decode_start=decode_registration || (argc==3 && std::string(argv[2])=="--decode-start");
@@ -305,7 +306,7 @@ int main(int argc, char **argv) {
                                                         paused_contexts,paused_stacks,main_initial,manager,size,disc_start,umd_registration,&umd_state);
 #ifdef FF4_MEDIA_PROBE
                                                     if (umd_medium) ff4::check_umd_medium(runtime,threads,callback_state,
-                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start);
+                                                        paused_contexts,paused_stacks,manager,size,umd_state,versions,switch_history,umd_activate,umd_drive_wait,decode_start,decode_registration,decode_idle,data_start,data_pools);
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");
 #endif

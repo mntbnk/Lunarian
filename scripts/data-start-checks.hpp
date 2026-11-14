@@ -6,7 +6,7 @@
 namespace ff4 {
 inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool pools=false) {
     const auto initial=rt.cpu(); const auto before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
     for (const auto &block:before.blocks) if (block.used) {
@@ -16,6 +16,7 @@ inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activ
     const auto next_state=rt.memory().load32(0x08ac96c0);
     const auto thread_snapshot=activation.threads.threads; const auto ready=activation.threads.ready_queue;
     if (rt.memory().load32(0x08ac96c8)!=0) throw std::runtime_error("Data pointer initialized before actual startup");
+    if (pools && (next_state!=0 || rt.memory().load32(0x08ac96c4)!=0)) throw std::runtime_error("Auxiliary pools already initialized before startup");
     rt.run(initial.pc,10000);
     const auto heap=inspect_manager(rt,manager,size);
     std::cout << "DATA START STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
@@ -26,8 +27,9 @@ inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activ
         if (!b) throw std::runtime_error("Native Data startup checkpoint mismatch at line "+std::to_string(where.line()));
     };
     auto &mem=rt.memory(); const auto &cpu=rt.cpu(); auto &threads=activation.threads;
-    check(rt.stop_reason()=="No recompiled function registered at 0x088F8F80" &&
-          cpu.pc==0x088f8f80 && cpu.gpr[31]==0x088fab90 && cpu.gpr[29]==initial.gpr[29]-32 &&
+    check(rt.stop_reason()==(pools?"No recompiled function registered at 0x088FB1F0":"No recompiled function registered at 0x088F8F80") &&
+          cpu.pc==(pools?0x088fb1f0u:0x088f8f80u) && cpu.gpr[31]==(pools?0x08932b84u:0x088fab90u) &&
+          cpu.gpr[29]==initial.gpr[29]-(pools?16u:32u) &&
           threads.current_id()==0x105 && psprecomp::runtime_thread_uid()==0x105 && !rt.has_function(cpu.pc));
     std::set<std::uint32_t> created;
     auto allocation=[&](std::uint32_t pointer,std::uint32_t length) {
@@ -52,12 +54,26 @@ inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activ
     allocation(data,6416); allocation(bitmap,16);
     check(mem.load32(descriptor+4)==6400 && mem.load32(descriptor+12)==100 && mem.load32(descriptor+16)==64);
     for (unsigned i=0;i<3;++i) check(mem.load32(bitmap+4*i)==0);
-    check(created.size()==7 && heap.blocks.size()==before.blocks.size()+7 && heap.used==before.used+6656 &&
-          mem.load32(0x08aca1c8)==serial+2 && mem.load32(manager+20)==flags && mem.load32(0x08ac96c0)==next_state &&
-          cpu.gpr[2]==root && cpu.gpr[4]==root && cpu.gpr[16]==0x08ad0000 && cpu.gpr[17]==(flags&1));
-    check(mem.load32(cpu.gpr[29])==0 && mem.load32(cpu.gpr[29]+4)==initial.gpr[16] &&
-          mem.load32(cpu.gpr[29]+8)==initial.gpr[17] && mem.load32(cpu.gpr[29]+12)==0x08932b64 &&
-          mem.load32(cpu.gpr[29]+16)==initial.gpr[31]);
+    if (pools) {
+        auto pool=[&](std::uint32_t address,std::uint32_t stride,std::uint32_t count,std::uint32_t payload) {
+            const auto descriptor=mem.load32(address); allocation(descriptor,32);
+            const auto data=mem.load32(descriptor),bitmap=mem.load32(descriptor+8);
+            allocation(data,payload); allocation(bitmap,16);
+            check(mem.load32(descriptor+4)==stride*count && mem.load32(descriptor+12)==stride && mem.load32(descriptor+16)==count);
+            for (unsigned i=0;i<count/32+1;++i) check(mem.load32(bitmap+4*i)==0);
+        };
+        pool(0x08ac96c0,40,80,3216); pool(0x08ac96c4,1,64,80);
+        check(rt.has_function(0x088f8f80) && rt.has_function(0x088facf0) &&
+              cpu.gpr[16]==initial.gpr[16] && cpu.gpr[17]==initial.gpr[17] && mem.load32(cpu.gpr[29])==initial.gpr[31]);
+    } else {
+        check(mem.load32(0x08ac96c0)==next_state && cpu.gpr[16]==0x08ad0000 && cpu.gpr[17]==(flags&1));
+        check(mem.load32(cpu.gpr[29])==0 && mem.load32(cpu.gpr[29]+4)==initial.gpr[16] &&
+              mem.load32(cpu.gpr[29]+8)==initial.gpr[17] && mem.load32(cpu.gpr[29]+12)==0x08932b64 &&
+              mem.load32(cpu.gpr[29]+16)==initial.gpr[31]);
+    }
+    check(created.size()==(pools?13u:7u) && heap.blocks.size()==before.blocks.size()+(pools?13u:7u) &&
+          heap.used==before.used+(pools?10048u:6656u) && mem.load32(0x08aca1c8)==serial+2 &&
+          mem.load32(manager+20)==flags && cpu.gpr[2]==root && cpu.gpr[4]==root);
     for (unsigned i=18;i<29;++i) if (i<24 || i>=26) check(cpu.gpr[i]==initial.gpr[i]);
     check(cpu.gpr[30]==initial.gpr[30] && cpu.fcr31==initial.fcr31 && cpu.vfpu_ctrl==initial.vfpu_ctrl);
     for (unsigned i=0;i<32;++i) check(cpu.fpr_bits(i)==initial.fpr_bits(i));
@@ -82,8 +98,9 @@ inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activ
           threads.expired_delays==0 && threads.expired_vblank_waits==0 && !activation.activated &&
           activation.activation_deadline==4000 && activation.callbacks.objects.at(0x3003).notify_count==1 &&
           activation.callbacks.objects.at(0x3003).notify_argument==0x32 && mem.load8(0x08aca32c)==0);
-    check_startup_objects(rt,manager,size,113,98880);
+    check_startup_objects(rt,manager,size,pools?119:113,pools?102272:98880);
     std::cout << "Actual Data root/pointer, two records, mutex and 64-slot pool plus all previous heap payload checks passed\n";
-    std::cout << "Six paused stacks/contexts and pending media state preserved; Data initializer remains at an untranslated next helper\n";
+    std::cout << (pools?"Actual auxiliary pools, Data initializer/readiness/getter return and exact untranslated processing-entry checks passed\n":
+                       "Six paused stacks/contexts and pending media state preserved; Data initializer remains at an untranslated next helper\n");
 }
 }

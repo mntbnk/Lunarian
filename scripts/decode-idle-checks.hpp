@@ -7,7 +7,7 @@ namespace ff4 {
 inline void finish_decode_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool data_start=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool data_start=false,bool data_pools=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Decode idle checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==8);
@@ -43,6 +43,6 @@ inline void finish_decode_idle(psprecomp::Runtime &rt,UmdActivationServices &act
     check_startup_objects(rt,manager,size,106,92224);
     std::cout << (data_start?"Actual Decode sleep and ninth switch to translated Data validated before execution\n":
                             "Actual Decode empty-list sleep, ninth switch to untranslated Data and six preserved paused-stack/context checks passed\n");
-    if (data_start) check_data_start(rt,activation,saved,bytes,manager,size);
+    if (data_start) check_data_start(rt,activation,saved,bytes,manager,size,data_pools);
 }
 }

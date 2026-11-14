@@ -1281,3 +1281,17 @@ resumption is forced. The six paused full contexts/stacks, pending media state,
 ready queue and zero time remain checked. Data initialization/file access is
 still incomplete, with no new HLE/fallback added. Details:
 [Data startup](data-start-review.md).
+
+### Data auxiliary pools and real initialization return
+
+The 165-routine --data-pools corpus adds the actual two-pool initialization
+helper and Data getter. Native game code builds 80-by-40-byte and 64-by-1-byte
+pools, returns from initialization, executes the real pointer-based readiness
+test/getter and calls untranslated processing entry 0x088FB1F0.
+
+Six additional allocations bring manager totals to 119 blocks/102272 used
+bytes. Descriptor/data/bitmap sizes, empty bitmaps, distinct allocations, all
+prior payloads and six paused full contexts/stacks remain checked. Main and
+media waits remain untouched at time zero. No host readiness, new HLE success,
+processing or filesystem result is invented. Details and limitations:
+[Data pools](data-pools-review.md).

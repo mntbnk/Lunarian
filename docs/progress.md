@@ -1433,3 +1433,41 @@ allocations before following the initializer further. No record processing,
 mounted/readable disc0:, activation completion, asset reads, rendered output,
 audio, title screen, gameplay, saves or interpreter/JIT. Details:
 data-start-review.md.
+
+## 2026-11-14 — auxiliary pools complete and Data initializer returns
+
+Inspected the complete 0x10C-byte helper at 0x088F8F80 and the 0x0C-byte Data
+getter at 0x088FACF0. Added a separate 165-routine corpus and --data-pools mode,
+preserving the earlier 163-routine missing-helper checkpoint. No HLE replacement
+or synthetic readiness/result was added.
+
+Actual game code cold-initializes pools at globals 0x08AC96C0/0x08AC96C4.
+The first has stride 40/count 80/span 3200; the second stride 1/count 64/span 64.
+Each has a 32-byte descriptor and 16-byte bitmap, with data payloads 3216 and
+80 bytes. Six distinct new allocations add 3392 used bytes. All descriptor
+fields and three zero bitmap words per pool are checked. The full manager now
+has 119 blocks/102272 used bytes: 13 new allocations/10048 used bytes across
+Data construction and auxiliary initialization. All earlier used payloads,
+Data root/mutex/records, serial IDs and the original 64-slot pool remain checked.
+
+The actual helper and Data initializer return. The existing pointer-based ready
+test takes its real nonzero branch, then the new getter returns the actual root.
+Data calls untranslated processing entry 0x088FB1F0 and stops before its body:
+No recompiled function registered at 0x088FB1F0, RA 0x08932B84,
+SP 0x09FC66B0, UID 0x105. Only the entry frame remains; saved return and callee/
+vector state are checked. Main has not resumed from its earlier vblank wait.
+
+Six paused full stacks/contexts, thread states/deadlines/ready queue, nine
+switches, zero virtual time/expiry and pending Disc wait/notification/activation
+remain intact. Targeted native execution passes. The pool initialization reuse
+branch is translated but unexercised; tests require both globals initially zero.
+Their higher-level role has not been established. No record is checked out or
+processed, and no asset or filesystem result is supplied. Detailed scope:
+data-pools-review.md.
+Final Build-DataPoolsProbe.ps1 passes the complete earlier service/probe chain
+and the new exact processing-entry checkpoint. Evidence:
+local/reports/data-pools-check.log and local/reports/data-pools-probe.log.
+Review/whitespace checks pass. Next: inspect/translate Data's processing entry
+and follow its actual requirements. No mounted/readable disc0:, activation
+completion, game asset read, rendering, audio, title screen, gameplay, saves,
+interpreter/JIT or publishing.
