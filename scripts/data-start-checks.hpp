@@ -8,7 +8,7 @@ namespace ff4 {
 inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool pools=false,
-    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false) {
+    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false,bool disc_buffer=false) {
     const auto initial=rt.cpu(); const auto before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
     for (const auto &block:before.blocks) if (block.used) {
@@ -116,6 +116,6 @@ inline void check_data_start(psprecomp::Runtime &rt,UmdActivationServices &activ
     std::cout << (idle?"Actual Data empty-list idle marker, unlocked mutex and real SleepThreadCB continuation checks passed\n":
                  (pools?"Actual auxiliary pools, Data initializer/readiness/getter return and exact untranslated processing-entry checks passed\n":
                         "Six paused stacks/contexts and pending media state preserved; Data initializer remains at an untranslated next helper\n"));
-    if (idle) { check(history!=nullptr); finish_data_idle(rt,activation,*history,paused,stacks,manager,size,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor); }
+    if (idle) { check(history!=nullptr); finish_data_idle(rt,activation,*history,paused,stacks,manager,size,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer); }
 }
 }

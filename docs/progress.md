@@ -2015,3 +2015,35 @@ exact missing aligned-buffer allocator checkpoint, including new mutex host/
 guest registration and mode-specific final-stop checks. Evidence:
 local/reports/disc-ctor-probe.log. Review/whitespace checks pass. Game files and
 generated bodies remain outside Git; nothing is published.
+
+### Actual aligned Disc buffers — 2026-11-15
+
+Added one fully inspected 0xB4-byte allocator at 0x08930D4C to a separate
+184-routine corpus. It uses the already translated manager helpers and returns
+two actual 64-byte-aligned buffers for the constructor's 192 KiB requests.
+The constructor initializes both detached records and stores their pointers
+at root+56/+60. Marker recovery, distinct exact-size allocations, capacity,
+serials, record fields, constructor locals/saved frames and complete manager
+accounting pass: 131 blocks, 496368 used bytes. Every older used payload and
+nine paused full contexts/stacks/deadlines remain intact at time 4000.
+
+Focused native test passed: local/reports/disc-buffer-check.log. A first-build
+C++ auto-deduction error was corrected before testing. Exact remaining stop:
+0x088FBBE8, RA 0x088FBEAC, SP 0x09FCB660. The constructor has not returned;
+08AC96F0 remains zero, no object readiness or file IO result is supplied.
+No interpreter/JIT, audio, rendering, title screen, gameplay or saves.
+
+Full inspection of the next helper confirms its zero second argument takes a
+path storing root+248 zero, then returns; other error-value branches can call
+unimplemented device control. Next: translate the complete helper, check the
+actual constructor unwind/publication and identify the following real stop.
+Allocation-failure/overflow, other sizes/modes and buffer release remain untested.
+Review: docs/disc-buffer-review.md. Game/generated files stay outside Git.
+The full Build-DiscBufferProbe.ps1 chain completed all preceding and new
+execution assertions: local/reports/disc-buffer-probe.log. The ad hoc outer
+launcher mistakenly required LASTEXITCODE zero, although the native probe's
+expected incomplete-milestone status is 10. That guard reported a false failure
+after the build script and all assertions had completed. The build script
+already accepts 10 explicitly. A focused repeat with the corrected outer guard
+confirms the expected native status: local/reports/disc-buffer-exit-check.log.
+Review/whitespace checks pass; no game files or generated bodies are tracked.

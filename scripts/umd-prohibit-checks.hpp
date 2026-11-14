@@ -6,7 +6,7 @@
 namespace ff4 {
 inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false,bool buffer=false) {
     auto check=[&rt](bool b,std::source_location where=std::source_location::current()) {
         if(!b)throw std::runtime_error("Native UMD prohibit mismatch at line "+std::to_string(where.line())+": "+rt.stop_reason());
     };
@@ -23,10 +23,10 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
     const auto heap=inspect_manager(rt,manager,size);const auto &cpu=rt.cpu();const auto object=ctor?cpu.gpr[16]:cpu.gpr[4];
     std::cout << "UMD PROHIBIT STOP: " << rt.stop_reason() << " pc=" << std::hex << cpu.pc << " ra=" << cpu.gpr[31]
               << " sp=" << cpu.gpr[29] << " object=" << object << " blocks=" << std::dec << heap.blocks.size() << " used=" << heap.used << '\n';
-    check(rt.stop_reason()==(ctor?"No recompiled function registered at 0x08930D4C":"No recompiled function registered at 0x088FBCDC") &&
-          cpu.pc==(ctor?0x08930d4cu:0x088fbcdcu) && cpu.gpr[31]==(ctor?0x088fbe68u:0x088fbf54u) && cpu.gpr[29]==initial.gpr[29]-(ctor?64u:16u) &&
+    check(rt.stop_reason()==(buffer?"No recompiled function registered at 0x088FBBE8":(ctor?"No recompiled function registered at 0x08930D4C":"No recompiled function registered at 0x088FBCDC")) &&
+          cpu.pc==(buffer?0x088fbbe8u:(ctor?0x08930d4cu:0x088fbcdcu)) && cpu.gpr[31]==(buffer?0x088fbeacu:(ctor?0x088fbe68u:0x088fbf54u)) && cpu.gpr[29]==initial.gpr[29]-(ctor?64u:16u) &&
           policy.calls==1 && policy.transitions==0 && !policy.replacement_allowed() &&
-          heap.blocks.size()==before.blocks.size()+(ctor?3:1) && heap.used==before.used+(ctor?400:272) && mem.load32(manager+20)==flags &&
+          heap.blocks.size()==before.blocks.size()+(buffer?6:(ctor?3:1)) && heap.used==before.used+(buffer?393808:(ctor?400:272)) && mem.load32(manager+20)==flags &&
           !payloads.contains(object) && std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b){return b.used && b.header+16==object && b.size==272;}));
     const auto outer=cpu.gpr[29]+(ctor?48:0);
     check(cpu.gpr[16]==object && cpu.gpr[18]==(flags&1) &&
@@ -37,7 +37,7 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
         const auto mutex=mem.load32(object+68),record=cpu.gpr[17];
         auto allocated=[&](auto pointer,auto length) { return !payloads.contains(pointer) && pointer!=object &&
             std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b){return b.used && b.header+16==pointer && b.size==length;}); };
-        check(rt.has_function(0x0892fae4) && !rt.has_function(0x08930d4c) && mutex!=record && allocated(mutex,64u) && allocated(record,64u));
+        check(rt.has_function(0x0892fae4) && rt.has_function(0x08930d4c)==buffer && mutex!=record && allocated(mutex,64u) && allocated(record,64u));
         check(mem.load32(object+256)==0x08af1fdc && mem.load32(object)==0 && mem.load32(object+4)==0 &&
               mem.load32(object+16)==0 && mem.load32(object+20)==0xffffffff);
         for(auto offset:{8u,9u,10u,11u,14u})check(mem.load8(object+offset)==0);
@@ -47,12 +47,33 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
               mem.load32(mutex+16)==0x08a6a844 && mem.load32(mutex+20)==mutex+24 && mem.load32(mutex+24)==0 &&
               mem.load32(mutex+28)==0 && mem.load32(mutex+32)==0x300 && mem.load32(mutex+36)==0 && mem.load32(mutex+40)==0x2008);
         for(auto offset:{0u,4u,8u,16u,20u,44u})check(mem.load32(record+offset)==0);
+        if (!buffer) {
         check(mem.load32(record+12)==serial+1 && mem.load32(0x08aca1c8)==serial+1 && mem.load32(record+32)==0x08af3360 &&
               cpu.gpr[4]==0x30000 && cpu.gpr[5]==1 && cpu.gpr[6]==record && cpu.gpr[7]==0 &&
               mem.load32(cpu.gpr[29])==object && mem.load32(cpu.gpr[29]+4)==0x08af3360 && mem.load32(cpu.gpr[29]+8)==record &&
               mem.load32(cpu.gpr[29]+12)==0 && mem.load32(cpu.gpr[29]+16)==0 && mem.load32(cpu.gpr[29]+24)==object &&
               mem.load32(cpu.gpr[29]+28)==0x08ad0000 && mem.load32(cpu.gpr[29]+32)==(flags&1) &&
               mem.load32(cpu.gpr[29]+36)==0x088fbf54);
+        } else {
+            const auto first=mem.load32(object+56),second=mem.load32(object+60);
+            check(first!=second && second==record && allocated(first,64u) && mem.load32(0x08aca1c8)==serial+2);
+            std::set<std::uint32_t> allocations;
+            for(auto [entry,expected_serial]:{std::pair{first,serial+1},std::pair{second,serial+2}}) {
+                check(mem.load32(entry+12)==expected_serial && mem.load32(entry+32)==0x08af3360);
+                for(auto offset:{0u,4u,8u,16u,20u,44u})check(mem.load32(entry+offset)==0);
+                const auto aligned=mem.load32(entry+36);
+                const auto marker=mem.load8(aligned-1);
+                const auto raw=aligned-1-marker;
+                check((aligned&63)==0 && marker<64 && aligned>raw && aligned-raw<=64 &&
+                      allocated(raw,0x30040u) && allocations.insert(raw).second);
+                check(static_cast<std::uint64_t>(aligned)+0x30000<=static_cast<std::uint64_t>(raw)+0x30040);
+            }
+            check(cpu.gpr[4]==object && cpu.gpr[5]==0 && mem.load32(object+228)==1 && mem.load32(object+232)==0 &&
+                  mem.load32(cpu.gpr[29])==object+4 && mem.load32(cpu.gpr[29]+4)==0x08af3360 &&
+                  mem.load32(cpu.gpr[29]+8)==second && mem.load32(cpu.gpr[29]+12)==0 && mem.load32(cpu.gpr[29]+16)==1 &&
+                  mem.load32(cpu.gpr[29]+24)==object && mem.load32(cpu.gpr[29]+28)==0x08ad0000 &&
+                  mem.load32(cpu.gpr[29]+32)==(flags&1) && mem.load32(cpu.gpr[29]+36)==0x088fbf54);
+        }
     }
     for(unsigned i=19;i<=23;++i)check(cpu.gpr[i]==initial.gpr[i]);
     check(cpu.gpr[28]==initial.gpr[28] && cpu.gpr[30]==initial.gpr[30] && cpu.fcr31==initial.fcr31 && cpu.vfpu_ctrl==initial.vfpu_ctrl);
@@ -75,8 +96,9 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
           ThreadServices::same_context(threads.threads.at(0x103).context,stored) &&
           threads.timer_serial==23 && threads.expired_delays==19 &&
           threads.expired_vblank_waits==0 && threads.ready_queue.empty() && !threads.pending_handoff && !threads.pending_idle_delay);
-    check_startup_objects(rt,manager,size,ctor?128:126,ctor?102960:102832);
-    std::cout << (ctor?"Actual Disc constructor fields, unlocked mutex, first initialized record and exact missing aligned-buffer allocator checks passed\n":
+    check_startup_objects(rt,manager,size,buffer?131:(ctor?128:126),buffer?496368:(ctor?102960:102832));
+    if(buffer)std::cout << "Two actual Disc buffers, alignment markers, separate records and exact next missing constructor helper checks passed\n";
+    if(!buffer)std::cout << (ctor?"Actual Disc constructor fields, unlocked mutex, first initialized record and exact missing aligned-buffer allocator checks passed\n":
                        "Actual prohibit policy, zero readiness getter, UMD initializer return and Disc allocation before untranslated constructor checks passed\n");
 }
 }

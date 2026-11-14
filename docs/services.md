@@ -1469,3 +1469,16 @@ The global object remains unpublished; the first buffer and later constructor
 work have not executed. Manager accounting is 128 blocks/102960 used bytes,
 with old payloads, nine blocked contexts/deadlines and pending notification
 checked at time 4000. Scope and next step: [Disc constructor](disc-ctor-review.md).
+
+### Actual aligned Disc buffer allocations
+
+The 184-routine --disc-buffer mode adds the game's 64-byte alignment allocator
+and uses existing manager/mutex services. Real game code constructs two records
+and allocates two separate 192 KiB buffers plus alignment overhead. Markers,
+records, restored manager mode and exact heap partition/accounting are checked:
+131 blocks/496368 used bytes. No host allocator result substitutes for game code.
+
+Execution stops before untranslated helper 0x088FBBE8. The object is still
+unpublished, with no file handle/asset read or readiness result. Nine blocked
+contexts/deadlines and pending UMD callback remain checked at time 4000. There
+is no interpreter/JIT fallback. Scope: [Disc buffers](disc-buffer-review.md).

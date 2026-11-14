@@ -334,3 +334,10 @@ corpus. The actual Disc constructor initializes its prefix, mutex and first
 record, then stops at untranslated aligned-buffer allocator 0x08930D4C with a
 192 KiB request. No buffer or usable Disc object is supplied. See
 [Disc constructor review](docs/disc-ctor-review.md).
+
+`scripts/Build-DiscBufferProbe.ps1 -IsoPath '<your ISO path>'` adds a 184-routine
+corpus. Recompiled game code allocates both 192 KiB Disc buffers, stores their
+aligned pointers in two initialized records and links those records to the
+still-unpublished object. It stops at untranslated helper 0x088FBBE8. No guest
+file operation or title screen is available yet. See
+[Disc buffer review](docs/disc-buffer-review.md).
