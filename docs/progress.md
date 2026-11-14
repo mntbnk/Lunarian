@@ -1971,3 +1971,47 @@ regression chain, independent policy tests and the exact untranslated-constructo
 checkpoint. Evidence: local/reports/umd-prohibit-probe.log. Review/whitespace
 checks pass; game files and generated bodies remain outside Git. Nothing is
 published.
+
+## 2026-11-14 — Disc constructor initializes mutex/record before aligned allocation
+
+Inspected the complete 0x204-byte constructor at 0x088FBCDC through the delay
+slot at 0x088FBEDC. Verified its manager/mutex and record base/link helpers were
+already translated. Added only the constructor to a separate 183-routine
+--disc-ctor corpus, preserving the earlier exact constructor-entry stop.
+No new HLE or substitute allocator is added.
+
+Actual game code initializes the root prefix/vtable 0x08AF1FDC, inspected flag
+bytes/words and kind-two mutex at root+68. The mutex is a distinct 64-byte
+payload, UID 0x2008/name 0x08A6A844/attributes 0x300, unlocked with matching
+host registry and exact counts. It next allocates a separate 64-byte first
+record, runs existing base initialization with null parent, increments the
+serial counter once and sets vtable 0x08AF3360/record+44 zero. Older shared-root
+links and every earlier used heap payload remain unchanged.
+
+The real next call is untranslated aligned allocator 0x08930D4C with size
+0x30000 (192 KiB), mode one and the actual record argument. Initial inspection
+shows 64-byte alignment logic; its complete contract remains the next review.
+Exact stop: PC 0x08930D4C, RA 0x088FBE68, SP 0x09FCB660, UID 0x103. Active
+arguments, local temporaries, constructor/outer frame saves, callee/FPR/vector
+state and actual allocation graph are checked. No first buffer is allocated,
+no pointer/contents are invented, and root global 0x08AC96F0 remains zero.
+
+Mutex and record add 128 used bytes/two blocks beyond the previous allocation
+checkpoint: 128 blocks/102960 used bytes total. Complete manager lists/mode,
+nine other blocked full stacks/contexts and exact deadlines/order, stored Disc
+context, old payloads, activation and pending callback stay checked at time
+4000. SoundMain remains delayed to 4200; no new switch or expiry. The constructor
+has not returned or published a usable object. Focused native execution passes:
+local/reports/disc-ctor-check.log. Scope and untested branches: disc-ctor-review.md.
+
+Next: inspect/test the full aligned-buffer allocation helper. Later record
+publishing, second record/buffers, flags/helper calls and constructor return
+remain unexecuted; allocation-failure branches remain untested. No interpreter/
+JIT, guest file IO/asset read, audio, rendering, title screen, gameplay, saves or
+publishing.
+
+Build-DiscCtorProbe.ps1 passes the complete preceding regression chain and the
+exact missing aligned-buffer allocator checkpoint, including new mutex host/
+guest registration and mode-specific final-stop checks. Evidence:
+local/reports/disc-ctor-probe.log. Review/whitespace checks pass. Game files and
+generated bodies remain outside Git; nothing is published.

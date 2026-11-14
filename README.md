@@ -328,3 +328,9 @@ corpus and tested replacement-prohibition policy. The actual readiness getter
 still returns false; Disc proceeds through its real object initializer and
 allocates 272 bytes, stopping before untranslated constructor 0x088FBCDC.
 The object is not published or usable yet. See [UMD prohibition review](docs/umd-prohibit-review.md).
+
+`scripts/Build-DiscCtorProbe.ps1 -IsoPath '<your ISO path>'` adds a 183-routine
+corpus. The actual Disc constructor initializes its prefix, mutex and first
+record, then stops at untranslated aligned-buffer allocator 0x08930D4C with a
+192 KiB request. No buffer or usable Disc object is supplied. See
+[Disc constructor review](docs/disc-ctor-review.md).

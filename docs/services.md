@@ -1456,3 +1456,16 @@ real Disc initializer. It allocates one 272-byte payload and stops before
 constructor 0x088FBCDC, leaving the publishing global zero. No readiness or
 constructed-object result is supplied. Nine blocked stacks/deadlines, all older
 payloads and pending callback remain checked at time 4000. Scope: [UMD prohibition](umd-prohibit-review.md).
+
+### Actual Disc constructor prefix and first record
+
+The 183-routine --disc-ctor mode executes the constructor's actual prefix,
+existing lightweight-mutex service and record initialization helpers. It creates
+mutex UID 0x2008 and the first record, with checked host/guest state and one
+real serial-counter increment, then calls untranslated aligned allocator
+0x08930D4C for 0x30000 bytes. No service or allocator result is substituted.
+
+The global object remains unpublished; the first buffer and later constructor
+work have not executed. Manager accounting is 128 blocks/102960 used bytes,
+with old payloads, nine blocked contexts/deadlines and pending notification
+checked at time 4000. Scope and next step: [Disc constructor](disc-ctor-review.md).
