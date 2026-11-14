@@ -1,0 +1,58 @@
+#pragma once
+#include "umd-activation-services.hpp"
+#include "umd-replacement-services.hpp"
+#include "manager-checks.hpp"
+#include <source_location>
+namespace ff4 {
+inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &activation,
+    const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    auto check=[&rt](bool b,std::source_location where=std::source_location::current()) {
+        if(!b)throw std::runtime_error("Native UMD prohibit mismatch at line "+std::to_string(where.line())+": "+rt.stop_reason());
+    };
+    auto &mem=rt.memory();auto &threads=activation.threads;const auto initial=rt.cpu();
+    const auto stored=threads.threads.at(0x103).context;
+    check(rt.stop_reason()=="Missing HLE import sceUmdUser::0x87533940" && threads.current_id()==0x103 &&
+          rt.has_function(0x089021d4) && rt.has_function(0x088fbee0) && !rt.has_function(0x088fbcdc) &&
+          mem.load32(0x08ac96f0)==0 && mem.load32(0x08ac97b8)==0);
+    const auto before=inspect_manager(rt,manager,size);const auto flags=mem.load32(manager+20);
+    std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
+    for(const auto &block:before.blocks)if(block.used){auto &data=payloads[block.header+16];data.resize(block.size);mem.copy_out(block.header+16,data);}
+    UmdReplacementServices policy;policy.bind(rt);rt.run(initial.pc,10000);
+    const auto heap=inspect_manager(rt,manager,size);const auto &cpu=rt.cpu();const auto object=cpu.gpr[4];
+    std::cout << "UMD PROHIBIT STOP: " << rt.stop_reason() << " pc=" << std::hex << cpu.pc << " ra=" << cpu.gpr[31]
+              << " sp=" << cpu.gpr[29] << " object=" << object << " blocks=" << std::dec << heap.blocks.size() << " used=" << heap.used << '\n';
+    check(rt.stop_reason()=="No recompiled function registered at 0x088FBCDC" && cpu.pc==0x088fbcdc &&
+          cpu.gpr[31]==0x088fbf54 && cpu.gpr[29]==initial.gpr[29]-16 &&
+          policy.calls==1 && policy.transitions==0 && !policy.replacement_allowed() &&
+          heap.blocks.size()==before.blocks.size()+1 && heap.used==before.used+272 && mem.load32(manager+20)==flags &&
+          !payloads.contains(object) && std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b){return b.used && b.header+16==object && b.size==272;}));
+    check(cpu.gpr[16]==object && cpu.gpr[17]==0x08ad0000 && cpu.gpr[18]==(flags&1) &&
+          mem.load32(cpu.gpr[29]+4)==initial.gpr[16] && mem.load32(cpu.gpr[29]+8)==initial.gpr[17] &&
+          mem.load32(cpu.gpr[29]+12)==initial.gpr[18] && mem.load32(cpu.gpr[29]+16)==0x08932c0c &&
+          mem.load32(cpu.gpr[29]+32)==0x09fcb6c0);
+    for(unsigned i=19;i<=23;++i)check(cpu.gpr[i]==initial.gpr[i]);
+    check(cpu.gpr[28]==initial.gpr[28] && cpu.gpr[30]==initial.gpr[30] && cpu.fcr31==initial.fcr31 && cpu.vfpu_ctrl==initial.vfpu_ctrl);
+    for(unsigned i=0;i<32;++i)check(cpu.fpr_bits(i)==initial.fpr_bits(i));
+    for(unsigned i=0;i<128;++i)check(std::bit_cast<std::uint32_t>(cpu.vfpu[i])==std::bit_cast<std::uint32_t>(initial.vfpu[i]));
+    for(const auto &[id,context]:paused){
+        const auto &t=threads.threads.at(id);std::vector<std::uint8_t> data(stacks.at(id).size());mem.copy_out(t.stack_base,data);
+        check(data==stacks.at(id)&&ThreadServices::same_context(t.context,context)&&!t.running&&!t.ready);
+        const bool vblank=id==0x100 || id==0x102 || id==0x109;
+        check(t.vblank_wait==vblank && t.delay_until.has_value()==(vblank || id==0x106) &&
+              t.sleeping==(id==0x101 || id==0x104 || id==0x105 || id==0x107 || id==0x108));
+        if(vblank)check(t.delay_until==16684 && t.timer_order==(id==0x102?2u:(id==0x100?3u:4u)));
+    }
+    for(const auto &[pointer,data]:payloads){std::vector<std::uint8_t> actual(data.size());mem.copy_out(pointer,actual);check(actual==data);}
+    check(mem.load32(0x08ac96f0)==0 && mem.load32(0x08ac97b4)==0 && mem.load32(0x08ac97b8)==0 &&
+          activation.callbacks.objects.at(0x3003).notify_count==1 && activation.callbacks.objects.at(0x3003).notify_argument==0x32 &&
+          activation.activated && !activation.activation_deadline && threads.virtual_us==4000 &&
+          threads.current_id()==0x103 && threads.completed_handoffs==14 && threads.completed_wait_switches==12 &&
+          threads.threads.at(0x106).delay_until==4200 && threads.threads.at(0x106).timer_order==23 &&
+          ThreadServices::same_context(threads.threads.at(0x103).context,stored) &&
+          threads.timer_serial==23 && threads.expired_delays==19 &&
+          threads.expired_vblank_waits==0 && threads.ready_queue.empty() && !threads.pending_handoff && !threads.pending_idle_delay);
+    check_startup_objects(rt,manager,size,126,102832);
+    std::cout << "Actual prohibit policy, zero readiness getter, UMD initializer return and Disc allocation before untranslated constructor checks passed\n";
+}
+}

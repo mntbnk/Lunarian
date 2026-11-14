@@ -1,10 +1,11 @@
 #pragma once
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "umd-prohibit-checks.hpp"
 namespace ff4 {
 inline void check_umd_event(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool prohibit=false) {
     auto check=[&rt](bool b){if(!b)throw std::runtime_error("Native UMD activation event mismatch: "+rt.stop_reason());};
     auto &threads=activation.threads;
     check(threads.virtual_us==3990 && threads.pending_idle_delay && activation.activation_deadline==4000);
@@ -51,5 +52,6 @@ inline void check_umd_event(psprecomp::Runtime &rt,UmdActivationServices &activa
           rt.memory().load32(0x08ac97b4)==0 && rt.memory().load32(0x08ac97b8)==0 &&
           !rt.has_function(activation.callbacks.objects.at(0x3003).entry));
     std::cout << "Actual backed UMD activation at 4000, non-CB Disc wake, fourteenth switch, real continuation and nine preserved contexts passed; replacement-prohibit import remains missing\n";
+    if (prohibit) check_umd_prohibit(rt,activation,saved,bytes,manager,size);
 }
 }

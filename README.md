@@ -322,3 +322,9 @@ first. No request or media completion is fabricated. See [Idle delay review](doc
 at 4000 us; Disc wakes and executes its continuation, stopping at the missing
 sceUmdReplaceProhibit import. Its queued callback remains pending. Guest file
 IO and the title screen are still unavailable. See [UMD event review](docs/umd-event-review.md).
+
+`scripts/Build-UmdProhibitProbe.ps1 -IsoPath '<your ISO path>'` adds a 182-routine
+corpus and tested replacement-prohibition policy. The actual readiness getter
+still returns false; Disc proceeds through its real object initializer and
+allocates 272 bytes, stopping before untranslated constructor 0x088FBCDC.
+The object is not published or usable yet. See [UMD prohibition review](docs/umd-prohibit-review.md).

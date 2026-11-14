@@ -1926,3 +1926,48 @@ complete preceding regression chain, independent ISO/event tests and the new
 exact import checkpoint. Evidence: local/reports/umd-event-probe.log.
 Review/whitespace checks pass; game files and generated bodies stay outside
 Git. Nothing is published.
+
+## 2026-11-14 — replacement prohibition and real Disc object allocation
+
+Rechecked the reference replacement-prohibit behavior/NID: it clears the explicit
+permission flag and returns zero idempotently. Added a project-owned initially
+prohibited policy with call/transition tracking and independent tests for both
+policy states, repeat calls, full CPU/NaN and memory preservation and refusal
+at diagnostic capacity. No permit/eject/swap service or host UI is implemented;
+no reference source was copied or linked.
+
+Added inspected readiness getter 0x089021D4/0x2C bytes and object initializer
+0x088FBEE0/0x98 in a separate 182-routine --umd-prohibit corpus. After the real
+service call, the getter reads unchanged zero callback flags and returns false.
+UMD initialization returns; the Disc entry's actual next call nevertheless
+enters cold object initialization. Allocator code requests 0x108 bytes and
+gets one aligned 272-byte payload, restoring manager mode and releasing its
+lock, before calling untranslated constructor 0x088FBCDC.
+
+Exact stop: PC 0x088FBCDC, RA 0x088FBF54, SP 0x09FCB690, UID 0x103; actual
+allocation argument/s0 and initializer/outer-frame saved values are checked.
+The constructor has not executed, publishing global 0x08AC96F0 stays zero and
+no object fields are invented. Accounting increases to 126 blocks/102832 used
+bytes. All older used payloads remain byte-identical; manager lists/mode remain
+valid. Callee/GP/frame registers, FCR31 and all FPR/vector bits/controls are
+checked; no full residual Disc-stack comparison is claimed here.
+
+Nine other blocked full stacks/contexts and exact deadlines/order remain intact,
+SoundMain still waits to 4200, time stays 4000, no new handoff/expiry occurs,
+activation stays complete and callback 0x3003 remains queued/unexecuted. Game UMD
+status flags stay zero. Focused native execution passes:
+local/reports/umd-prohibit-check.log. Sources/limits: umd-prohibit-review.md.
+The initial edit pass missed a forwarding argument; corrected it before the
+focused build, with the top-level mode checkpoint also requiring the new stop.
+
+Next: inspect constructor 0x088FBCDC and its actual helper/service requirements.
+Readiness nonzero branch, initializer reuse/allocation failure and construction
+remain untested. No interpreter/JIT, guest file IO/asset read, audio, rendering,
+title screen, gameplay, saves or publishing.
+
+Review added explicit blocked-state/deadline/order and stored Disc-context
+preservation checks. Build-UmdProhibitProbe.ps1 passes the complete preceding
+regression chain, independent policy tests and the exact untranslated-constructor
+checkpoint. Evidence: local/reports/umd-prohibit-probe.log. Review/whitespace
+checks pass; game files and generated bodies remain outside Git. Nothing is
+published.

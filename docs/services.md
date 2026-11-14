@@ -1443,3 +1443,16 @@ heap and prior registry checks remain validated. Callback 0x3003 and game UMD
 status globals stay untouched. The filesystem backend is a bounded host-side
 read-only subset; guest IO handles, disc0: mounting and other UMD operations
 remain incomplete. Sources/tests/limits: [UMD event](umd-event-review.md).
+
+### Replacement prohibition and real Disc initializer
+
+The --umd-prohibit mode binds sceUmdReplaceProhibit to explicit initially-disabled
+replacement policy. Prohibition clears permission and returns its documented
+idempotent success; tests cover both transition and already-prohibited cases.
+Permit, swap/eject and host replacement integration remain unsupported.
+
+The 182-routine corpus then executes the game's zero-flag readiness getter and
+real Disc initializer. It allocates one 272-byte payload and stops before
+constructor 0x088FBCDC, leaving the publishing global zero. No readiness or
+constructed-object result is supplied. Nine blocked stacks/deadlines, all older
+payloads and pending callback remain checked at time 4000. Scope: [UMD prohibition](umd-prohibit-review.md).
