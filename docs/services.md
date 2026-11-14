@@ -1526,3 +1526,17 @@ Three vblank waits expire; user_main and MyThread-Main become ready, SoundMain
 stays delayed to 16800 and Disc stays asleep. No next DevModule instruction or
 rendered frame is claimed. Final checks cover 241 semaphore pairs, all stacks,
 CPU contexts and the unchanged heap before an explicit diagnostic stop.
+### First DevModule request and missing utility-module loader
+
+The 190-routine --dev-resume mode adds the real module-ID mapper and executes
+DevModule after its first vblank. Request zero maps to AVCODEC (300) and stops
+at unbound sceUtilityLoadModule (2A2B3DE0). The device semaphore remains held,
+with 242 acquires/241 signals; all three requests stay pending. No module load
+or already-loaded state is faked. The ready threads, SoundMain's 16800 deadline,
+UMD flags, heap and other contexts remain intact at time 16684.
+
+The pinned VCS profile has potentially reusable partial audio support, but it
+is not linked into FFIV and has missing imports/data-path limitations. A
+stateful real backend and loader contract are needed before advancing these
+requests. See [DevModule resume](dev-resume-review.md) and
+[audio backend assessment](audio-backend-assessment.md).

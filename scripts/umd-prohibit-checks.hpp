@@ -7,7 +7,7 @@
 namespace ff4 {
 inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false,bool buffer=false,bool finish=false,bool process=false,bool delivery=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool ctor=false,bool buffer=false,bool finish=false,bool process=false,bool delivery=false,bool dev_resume=false) {
     auto check=[&rt](bool b,std::source_location where=std::source_location::current()) {
         if(!b)throw std::runtime_error("Native UMD prohibit mismatch at line "+std::to_string(where.line())+": "+rt.stop_reason());
     };
@@ -137,6 +137,6 @@ inline void check_umd_prohibit(psprecomp::Runtime &rt,UmdActivationServices &act
     else if(buffer)std::cout << "Two actual Disc buffers, alignment markers, separate records and exact next missing constructor helper checks passed\n";
     if(!buffer)std::cout << (ctor?"Actual Disc constructor fields, unlocked mutex, first initialized record and exact missing aligned-buffer allocator checks passed\n":
                        "Actual prohibit policy, zero readiness getter, UMD initializer return and Disc allocation before untranslated constructor checks passed\n");
-    if(delivery)check_umd_callback_sleep(rt,activation,manager,size);
+    if(delivery)check_umd_callback_sleep(rt,activation,manager,size,dev_resume);
 }
 }

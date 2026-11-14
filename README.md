@@ -363,3 +363,10 @@ sleep service; Disc stays asleep while SoundMain polls through its real timers
 to the first vblank at 16684 us. DevModule's context is selected before further
 execution. General callback waits, guest asset IO and the
 title screen remain incomplete. See [UMD callback sleep review](docs/umd-callback-sleep-review.md).
+
+`scripts/Build-DevResumeProbe.ps1 -IsoPath '<your ISO path>'` adds a 190-routine
+corpus and resumes DevModule's first pending request. The game's module-ID
+mapper selects AVCODEC (0x300), then execution stops at the missing utility
+module loader. The semaphore stays held and the requests stay pending. No
+audio-module load is faked. See [DevModule resume review](docs/dev-resume-review.md)
+and the [audio backend assessment](docs/audio-backend-assessment.md).

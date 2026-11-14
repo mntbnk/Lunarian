@@ -2,10 +2,11 @@
 #include "callback-sleep-continuation.hpp"
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "dev-resume-checks.hpp"
 #include <source_location>
 namespace ff4 {
 inline void check_umd_callback_sleep(psprecomp::Runtime &rt,UmdActivationServices &activation,
-                                     std::uint32_t manager,std::uint32_t size) {
+                                     std::uint32_t manager,std::uint32_t size,bool dev_resume=false) {
     auto check=[&](bool b,std::source_location where=std::source_location::current()) {
         if(!b)throw std::runtime_error("Native UMD callback sleep mismatch at line "+std::to_string(where.line())+": "+rt.stop_reason());
     };
@@ -107,5 +108,6 @@ inline void check_umd_callback_sleep(psprecomp::Runtime &rt,UmdActivationService
     check_startup_objects(rt,manager,size,131,496368);
     rt.stop("First vblank selected; DevModule continuation not executed");
     std::cout << "Actual 59 further SoundMain polls, three vblank expiries at 16684, sixteenth switch to saved DevModule and unchanged stacks/heap checks passed\n";
+    if(dev_resume)check_dev_resume(rt,threads,callbacks,manager,size);
 }
 }

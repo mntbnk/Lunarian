@@ -2189,3 +2189,64 @@ No compilation or native execution failure occurred in this step. Final code
 review/whitespace and tracked-game-file audits pass. The checkpoint is selected
 DevModule code before execution, never a claim of rendered title-screen output.
 No interpreter/JIT or publishing; game/generated artifacts remain ignored.
+### DevModule first request reaches real audio-module requirement — 2026-11-15
+
+Resumed DevModule at the checked first-vblank boundary while nested service
+owners remain alive. The 189-routine baseline reaches missing mapper 0891D32C
+with request index zero; focused exact-state test passes. Added the complete
+inspected 0x2C mapper in a 190-routine corpus. Actual game code maps index zero
+to AVCODEC module 300, then stops at missing sceUtility::2A2B3DE0,
+sceUtilityLoadModule: PC 08A2F420, RA 0891D848, SP 09FD3580, UID 102.
+Focused record: local/reports/dev-resume-check.log; baseline:
+local/reports/dev-before-map-check.log. Both native checks passed first run.
+
+The semaphore stays held: guest nesting word one, host count zero with 242
+acquires/241 signals and no waiters or wakes. Three requests remain state one,
+all handles FFFFFFFF and counter three. No fake module-loaded/already-loaded
+return, forced completion or cleanup unlock. All earlier heap payloads remain
+byte-identical except the exact expected four-byte nesting-word change; the
+expected snapshot is adjusted, not game memory. Heap partition remains 131
+blocks/496368 used bytes. Nine other full stacks, all stored contexts, active
+processor saved frames/registers, FPR/vector controls, UMD callback effects and
+all scheduling state stay checked at time 16684. No timer or handoff passes
+the unimplemented service. Review: docs/dev-resume-review.md.
+
+The loader is a substantive service/backend gap. Inspected the pinned core
+and VCS host profile's actual audio implementation and embedded behavior tests.
+The linked core/FFIV host has no loader or audio backend. VCS has 21 matching
+SAS bindings out of FFIV's 27 imports, and five matching ATRAC bindings out of
+ten. A reproducible static audit verifies the pin/unmodified profile and writes
+local/reports/framework-audio-coverage.json. Binding coverage is not behavior
+proof; embedded VCS audio tests were inspected, not executed in this audit.
+Its ATRAC source lookup depends on host files, with an unavailable-source path
+that can report zero samples as successful EOF. Unchanged reuse is unsuitable
+for FFIV's current guest-data/ISO path. Actual decoder code uses libavformat/
+libavcodec despite an older subprocess comment. No profile code copied/linked.
+Assessment and next backend/module contract: docs/audio-backend-assessment.md.
+
+Further static inspection of 0891D864..0891D880 shows that a zero load result
+leaves state one pending and the already-loaded code 80111102 changes it to
+three. Duplicate-load bookkeeping must be tested; an always-zero stub would
+leave requests pending indefinitely. These post-import branches are not yet
+executed. PSPSDK confirms IDs 300/301/302 are AVCODEC/SASCORE/ATRAC3PLUS.
+Next: isolate and test actual audio capability/state support, integrate the
+loader's stateful contract, and then retry the real requests. No interpreter/
+JIT, guest asset IO, audio output, rendering, title screen, gameplay, saves or
+publishing. Game dumps, generated bodies and private reports remain excluded.
+Further local toolchain inventory compiled/linked the supplied FFmpeg import
+libraries with the existing portable GCC and loaded the DLLs successfully.
+Runtime reports FFmpeg 7.1, LGPL 2.1-or-later; ATRAC3+ decoder/context is
+available, ATRAC3 decoder is absent. First probe stopped on the missing ATRAC3
+requirement; the inventory was extended to report both capabilities with native
+status two explicitly meaning partial coverage, not decoder success. No sample
+was decoded and FFIV's actual stream format is still unidentified. Evidence:
+local/reports/audio-codec-toolchain-check.log. No dependency install, DLL copy,
+FFIV audio link or game-service binding was made. This removes an installation
+uncertainty for the available subset and leaves the integration/API gaps clear.
+The complete Build-DevResumeProbe.ps1 regression chain passes, including old
+checkpoints, the pre-mapper 189-routine resume and new 190-routine utility-load
+stop: local/reports/dev-resume-probe.log. Native code-generation/compilation/
+execution had no failure in this step. The separate codec inventory explicitly
+reports partial coverage (ATRAC3 absent), as recorded above; that is not turned
+into game module availability. Source audit, whitespace and tracked-game-file
+checks pass. No assets/binaries/profile code are staged or published.

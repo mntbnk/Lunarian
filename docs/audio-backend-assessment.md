@@ -1,0 +1,94 @@
+# Pinned framework audio assessment — 2026-11-15
+
+The current native stop is a real system-module requirement, not another
+untranslated game helper: DevModule calls sceUtilityLoadModule(0x300). Its first
+three pending requests map to 0x300 AVCODEC, 0x301 SASCORE and 0x302 ATRAC3PLUS.
+The primary [PSPSDK definitions](https://pspdev.github.io/pspsdk/psputility__modules_8h_source.html)
+identify these audio/video module IDs and the loader's module contract.
+
+The linked psprecomp_core library does not provide this utility-module loader
+or these audio backends in our host. Native execution proves the load import
+is unbound. The pinned framework does contain potentially reusable code in
+profiles/vcs/host/vcs_profile.cpp and vcs_media_decoder.cpp. They are part of a
+VCS-specific profile, not an installed FFIV backend. No profile code is linked
+into the FFIV host by this step.
+
+The inspected revision is f6e7d415c7f447b934cc3865a31eb725f353d659. Reproduce the
+literal-binding comparison with `scripts/Inspect-FrameworkAudio.ps1` after
+generating the DevModule corpus. It verifies the revision and unmodified VCS
+profile before writing ignored local/reports/framework-audio-coverage.json.
+It compares actual FFIV import registrations with explicit profile HLE bindings.
+The default generated input is the main executable; the movie PRX and firmware
+module imports are outside this particular coverage count.
+
+| Library | FFIV main imports | Explicit profile bindings | Matched FFIV imports |
+| --- | ---: | ---: | ---: |
+| sceSasCore | 27 | 21 | 21 |
+| sceAtrac3plus | 10 | 13 | 5 |
+| sceMpeg | 2 | 24 | 2 |
+
+This is static registration coverage only. A matching NID is not proof of
+correct parameters, semantics, input data, error handling or game compatibility.
+The profile's behavior tests were inspected, not executed in this audit.
+These are imported API gaps, not proof that every missing import is required
+before the title screen. The observed call path must establish that separately;
+unimplemented calls must continue to stop explicitly.
+
+Missing explicit SAS bindings: 07F58C24, BD11B7C2, D1E0A01E, E175EF66,
+E1CD9561, E855BF76. Missing ATRAC bindings: 0E2A73AB, 36FAABFB, 780F88D1,
+B3B5D042, ECA32A99. No explicit sceUtilityLoadModule binding was found in the
+inspected core and VCS profile source. Its savedata utility handlers are a
+different facility and cannot substitute for module loading.
+
+The SAS implementation contains voice state, ADPCM decoding/mixing and
+parameter checks; embedded profile tests require nonzero PCM and exercise
+looping, mixing and other voice behavior. That is more useful than a silent
+success stub, but those tests need to run in an isolated adaptation before
+claiming compatibility. It uses a global SAS state and VCS integration, so its
+state ownership and multiple-core behavior need review for FFIV.
+
+The ATRAC path matches guest header data against standalone host files in the
+VCS virtual-file table, then opens the matching native path. FFIV's current
+locked ISO backend does not supply that table or guest file handles. Copying
+the profile unchanged would not establish guest-buffer/streaming decoding.
+The actual media decoder uses libavformat/libavcodec; an older profile comment
+about an ffmpeg subprocess is not a reliable description of the current code.
+
+There is also an error-path concern: source lookup/open failure can produce
+zero decoded samples, and DecodeData can report that as finished successfully.
+That path must be made explicit in an FFIV adaptation, rather than treating an
+unavailable decoder or missing source as a successfully decoded empty stream.
+This is a source-review finding, not an observed FFIV decode failure: no FFIV
+audio decode has run.
+
+Recommended next work is to design the host module/capability contract, isolate
+the reusable stateful audio code, fill required API gaps and run behavior tests
+with synthetic nonzero audio and explicit unsupported/error cases. Select a
+real guest-data decoding path before enabling codec-module availability. Then
+integrate loader state and test the actual queued requests. Do not return zero
+or already-loaded merely to let SoundMain advance past unsupported modules.
+Actual game-code inspection shows the state-one request path keeps a request
+pending after an ordinary zero result and changes it to state three after
+0x80111102 (already loaded). Duplicate-load state needs explicit tests; an
+always-zero loader would not even complete the observed request protocol.
+
+No loader, mixer, codec or playback implementation is added here. No firmware
+PRX, game asset, generated body or profile code is committed. The current pinned
+framework is not a ready-to-use FFIV audio solution. This does not assess future
+upstream revisions. Guest asset IO, audio output, rendering and the title screen
+remain unproven and incomplete.
+
+Local dependency check: `scripts/Test-AudioCodecToolchain.ps1` compiles a
+separate inventory program with the existing Windows compiler and the profile's
+present import libraries/DLLs. Linking and DLL execution work. The library
+reports FFmpeg 7.1 and LGPL 2.1-or-later; ATRAC3+ is available and its context
+can be allocated/freed. ATRAC3 is unavailable in this supplied build. No stream
+is opened and no PCM is decoded, so this does not validate a game audio format.
+
+The first inventory probe required both decoders and stopped on missing ATRAC3.
+It was extended to report both capabilities; native status two now explicitly
+means partial codec availability and is retained in the printed result. It does
+not qualify the loader/backend as ready. The actual FFIV asset codec remains
+unidentified. Evidence: local/reports/audio-codec-toolchain-check.log. No new
+library download or install was needed for this inventory, and the FFIV host
+still does not link these libraries. No binaries were copied or committed.
