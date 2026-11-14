@@ -1494,3 +1494,15 @@ Execution stops at untranslated existence test 0x088FC08C, before file IO or
 virtual processing. Other helper paths can call missing device control and
 are untested. This step adds no host service or fallback; PSP service models
 remain necessary. Scope: [Disc completion](disc-finish-review.md).
+### Disc processing and explicit pending-callback stop
+
+The 188-routine --disc-process mode adds the real existence/accessor and
+virtual processor. The tested empty-state path locks/unlocks its existing
+mutex, then the worker wrapper calls sceKernelSleepThreadCB (82826F70).
+The pending UMD callback triggers the service's existing explicit unimplemented
+delivery stop, before wait enrollment. Callback count/argument, all other
+contexts and timers remain intact; scheduler resume refuses this stop.
+
+No service was faked or relaxed. Game UMD flags stay zero until the callback
+actually executes. Next: implement and test callback-enabled sleep delivery
+and continuation. Scope: [Disc processing](disc-process-review.md).

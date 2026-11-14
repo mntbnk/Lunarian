@@ -8,7 +8,7 @@ namespace ff4 {
 inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &activation,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
     const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool registration=false,
-    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool data_start=false,bool data_pools=false,bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false) {
+    bool idle=false,std::vector<ThreadServices::Handoff> *history=nullptr,bool data_start=false,bool data_pools=false,bool data_idle=false,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false,bool umd_event=false,bool umd_prohibit=false,bool disc_ctor=false,bool disc_buffer=false,bool disc_finish=false,bool disc_process=false) {
     const auto initial=rt.cpu(); const auto heap_before=inspect_manager(rt,manager,size);
     std::map<std::uint32_t,std::vector<std::uint8_t>> payloads;
     for (const auto &block:heap_before.blocks) if (block.used) {
@@ -112,6 +112,6 @@ inline void check_decode_start(psprecomp::Runtime &rt,UmdActivationServices &act
     std::cout << (idle?"Actual Decode readiness, empty-list idle call and real SleepThreadCB continuation checks passed\n":
                  (registration?"Actual shared-root registration, Decode initializer return and exact untranslated readiness checks passed\n":
                                "Five paused stacks/contexts, pending Disc activation/notification and exact untranslated registration checks passed\n"));
-    if (idle) { check(history!=nullptr); finish_decode_idle(rt,activation,*history,paused,stacks,manager,size,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish); }
+    if (idle) { check(history!=nullptr); finish_decode_idle(rt,activation,*history,paused,stacks,manager,size,data_start,data_pools,data_idle,bgm_start,bgm_process,bgm_idle,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay,umd_event,umd_prohibit,disc_ctor,disc_buffer,disc_finish,disc_process); }
 }
 }

@@ -348,3 +348,10 @@ stack, and its initializer publishes the object pointer. Both buffers and the
 final fields remain checked. Execution stops at untranslated object-existence
 check 0x088FC08C; file operations and the title screen remain unavailable. See
 [Disc completion review](docs/disc-finish-review.md).
+
+`scripts/Build-DiscProcessProbe.ps1 -IsoPath '<your ISO path>'` adds a 188-routine
+corpus. Disc executes its existence check, accessor and virtual processing
+routine's empty-state path, then reaches callback-enabled sleep. Execution
+stops because delivery of the pending UMD callback from that wait remains
+unimplemented. The callback is preserved; no sleep, asset read or title-screen
+success is fabricated. See [Disc processing review](docs/disc-process-review.md).

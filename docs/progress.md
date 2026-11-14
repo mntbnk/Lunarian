@@ -2079,3 +2079,48 @@ or execution failure occurred in this step. Full body/table inspection also
 identified the future virtual target 088FD5AC, size 0x440, and both tables'
 aligned in-body targets; it has not been seeded or executed. Review and
 whitespace checks pass. Game files/generated bodies remain excluded from Git.
+### Disc virtual processing reaches callback-enabled sleep — 2026-11-15
+
+Added complete inspected existence/accessor routines and processor 088FD5AC
+(size 0x440) in a separate 188-routine --disc-process corpus. Both jump tables
+have aligned in-body targets; the tested empty-state path does not exercise
+their nonempty/file-operation cases. Actual game code follows the root's
+vtable descriptor, locks/unlocks its mutex and enters the worker sleep wrapper.
+The wrapper marks Disc's row 08ACA2D0 sleeping-request byte, then calls
+SleepThreadCB (82826F70), not an ordinary sleep.
+
+First native execution stopped at the existing service's explicit missing
+callback delivery guard, instead of the expected idle-sleep checkpoint. The
+pending UMD callback was not discarded and no service behavior was changed.
+Further diagnostics corrected s4's expected live value to one: instruction
+088FD7B8 sets it in a branch delay slot. Failed diagnostic expectations are
+recorded here; the final exact-state test passes after tracing the actual code.
+Evidence: local/reports/disc-process-check.log.
+
+Exact stop: SleepThreadCB callback delivery unimplemented, PC 08A2F820,
+RA 089327C8, SP 09FCB680, UID 103. No wait enrollment or timer progression.
+Wrapper/processing/entry saved frames and live registers, row flag, final
+object graph/real buffers, unlocked mutex, complete heap partition and old
+payload preservation pass. Heap is still 131 blocks/496368 used bytes.
+Nine other blocked full contexts/stacks/deadlines, stored Disc context,
+activation and callback count one/argument 32 stay intact at time 4000.
+Scheduler resume from this unsupported stop is refused without advancing.
+
+PSPSDK documents the CB sleep variant as servicing callbacks:
+https://pspdev.github.io/pspsdk/group__ThreadMan.html . The imported NID and
+existing service guard were inspected locally. Next: translate/check the real
+UMD callback 08902140 and integrate tested SleepThreadCB delivery/return/wait
+semantics. Its body has been inspected through return delay 089021D0, size 0x94,
+but is not seeded or executed. No host-written game readiness flags or fake
+callback success. Scope: docs/disc-process-review.md. No interpreter/JIT,
+guest asset IO, audio, rendering, title screen, gameplay, saves or publishing.
+The complete Build-DiscProcessProbe.ps1 regression chain passes, including
+all earlier exact stops and the new unsupported SleepThreadCB checkpoint.
+Evidence: local/reports/disc-process-probe.log. No host callback or wait service
+was changed; native exit 10 is accepted only after all state assertions pass.
+The prior diagnostic failures were incorrect expectations, corrected from the
+import binding and branch-delay instructions, not hidden by fake functionality.
+PSPSDK and PPSSPP thread reference inspection confirm callback-enabled sleep
+and the need to preserve sleep/wake-credit semantics after callback return.
+No reference code was copied/linked. Review, whitespace and tracked-game-file
+audits pass. Nothing published; game files/generated bodies remain excluded.
