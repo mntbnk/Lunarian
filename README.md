@@ -304,3 +304,9 @@ the earliest existing SoundMain delay expires at 210 us, and its recompiled
 continuation reaches untranslated state-two routine 0x0892C46C. Nine blocked
 contexts, unchanged heap and later media/vblank events remain checked. See
 [Idle resume review](docs/idle-resume-review.md).
+
+`scripts/Build-SoundState2Probe.ps1 -IsoPath '<your ISO path>'` adds a 180-routine
+corpus. SoundMain's real state-two code checks three still-pending device
+requests, retains state two and requests another delay. Execution stops at
+unsupported last-runnable timed-wait scheduling; no request is marked complete
+and no second delay commits. See [Sound state-two review](docs/sound-state2-review.md).

@@ -1398,3 +1398,17 @@ the thirteenth switch and real recompiled continuation, stopping at untranslated
 state-two routine 0x0892C46C. Vblank waits and 4000-us UMD activation remain
 pending. General idle event delivery and last-thread delay/vblank remain
 incomplete. Scope and evidence: [Idle resume](idle-resume-review.md).
+
+### Actual SoundMain state-two completion polling
+
+The 180-routine --sound-state2 mode executes the real three-request polling
+loop and completion predicate. Existing semaphore services handle three real
+acquire/release pairs, ending at count one with no waiters. All three slots
+remain pending, so actual game code retains state two and calls DelayThreadCB(100).
+No completion result or new HLE behavior is supplied.
+
+The empty ready queue causes the current timed-wait model to refuse. SoundMain
+remains running at the import, no second deadline is installed, and time remains
+210 us. Nine blocked stacks/contexts, unchanged heap, pending media/vblank and
+prior registry checks remain intact. Next missing behavior: last-runnable timed
+wait, distinct from the implemented last-thread sleep. Scope: [Sound state two](sound-state2-review.md).

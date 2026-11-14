@@ -5,7 +5,7 @@ namespace ff4 {
 inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool sound_state2=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native idle resume checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Unsupported wait scheduling state/idle/interrupts" && rt.cpu().pc==0x08a2f820 &&
@@ -19,6 +19,7 @@ inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &acti
     saved[0x101]=rt.cpu(); const auto &bg=threads.threads.at(0x101); bytes[0x101].resize(bg.stack_size);
     rt.memory().copy_out(bg.stack_base,bytes[0x101]);
     const auto sound=threads.threads.at(0x106).context;
+    check(rt.has_function(0x0892c46c)==sound_state2 && rt.has_function(0x0891d690)==sound_state2);
     check(sound.pc==0x0892d978 && threads.threads.at(0x106).delay_until==210 && activation.activation_deadline==4000);
     const auto event=threads.resume_idle_at_next_timer(rt,activation.activation_deadline);
     check(event && event->from==0x101 && event->to==0x106 && event->wait==ThreadServices::WaitKind::sleep);
@@ -41,13 +42,30 @@ inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &acti
     std::cout << "IDLE RESUME STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29] << " time=" << std::dec << threads.virtual_us << '\n';
     const auto object=rt.memory().load32(0x08aca178);
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892C46C" && rt.cpu().pc==0x0892c46c &&
-          !rt.has_function(0x0892c46c) && rt.cpu().gpr[31]==0x0892d910 && rt.cpu().gpr[29]==0x09fc3ea0 &&
-          rt.cpu().gpr[4]==object && rt.cpu().gpr[16]==object && rt.memory().load32(object+8)==2 &&
+    check(rt.stop_reason()==(sound_state2?"Unsupported timed wait callback/short-delay/idle state":"No recompiled function registered at 0x0892C46C") &&
+          rt.cpu().pc==(sound_state2?0x08a2f7f8u:0x0892c46cu) &&
+          rt.cpu().gpr[31]==(sound_state2?0x0892d978u:0x0892d910u) && rt.cpu().gpr[29]==0x09fc3ea0 &&
+          rt.cpu().gpr[4]==(sound_state2?100u:object) && rt.cpu().gpr[16]==object && rt.memory().load32(object+8)==2 &&
           threads.current_id()==0x106 && threads.virtual_us==210 && history.size()==13 &&
           threads.completed_handoffs==13 && threads.completed_wait_switches==11 && !threads.pending_handoff &&
           !threads.pending_idle_sleep && threads.ready_queue.empty() && !threads.ready_id &&
           ThreadServices::same_context(threads.threads.at(0x106).context,sound));
+    if (sound_state2) {
+        const auto device=rt.memory().load32(0x08ac9cd0),slots=rt.memory().load32(0x08ac9cd4);
+        check(rt.cpu().gpr[2]==0 && threads.delays==1 && !threads.threads.at(0x106).delay_until && threads.allow_idle_sleep &&
+              threads.allow_wait_switches && threads.valid_switch_call(rt,rt.cpu()) && !threads.best_ready() &&
+              threads.has_pending_callbacks && !threads.has_pending_callbacks(0x106) && rt.memory().load32(device)==3);
+        for (unsigned i=0;i<3;++i) {
+            const auto index=rt.memory().load32(0x08a70084+4*i);
+            check(index==i && rt.memory().load32(slots+8*index)==0xffffffff && rt.memory().load32(slots+8*index+4)==1);
+        }
+        check(rt.memory().load32(rt.cpu().gpr[29]+4)==0x08932e28);
+        for (unsigned i=17;i<=23;++i) check(rt.cpu().gpr[i]==sound.gpr[i]);
+        check(rt.cpu().gpr[28]==sound.gpr[28] && rt.cpu().gpr[30]==sound.gpr[30] &&
+              rt.cpu().fcr31==sound.fcr31 && rt.cpu().vfpu_ctrl==sound.vfpu_ctrl);
+        for (unsigned i=0;i<32;++i) check(rt.cpu().fpr_bits(i)==sound.fpr_bits(i));
+        for (unsigned i=0;i<128;++i) check(std::bit_cast<std::uint32_t>(rt.cpu().vfpu[i])==std::bit_cast<std::uint32_t>(sound.vfpu[i]));
+    }
     for (const auto &[id,ctx]:saved) {
         const auto &t=threads.threads.at(id); std::vector<std::uint8_t> actual(bytes.at(id).size());
         rt.memory().copy_out(t.stack_base,actual); check(actual==bytes.at(id) && ThreadServices::same_context(t.context,ctx));
@@ -65,5 +83,6 @@ inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &acti
     }
     check_startup_objects(rt,manager,size,125,102560);
     std::cout << "Actual Background sleep, earliest 210us SoundMain timer, thirteenth switch, recompiled continuation and nine paused-stack/context checks passed\n";
+    if (sound_state2) std::cout << "Actual three incomplete device polls, state-two return and refused last-runnable timed wait checks passed\n";
 }
 }

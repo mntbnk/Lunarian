@@ -1781,3 +1781,46 @@ Build-IdleResumeProbe.ps1 passes the complete preceding regression chain,
 independent idle-scheduler tests and the exact resumed state-two-entry stop.
 Evidence: local/reports/idle-resume-probe.log. Review/whitespace checks pass.
 Game files and generated bodies remain outside Git; nothing is published.
+
+## 2026-11-14 — SoundMain state two polls real pending requests; next timed wait refuses
+
+Inspected state-two body 0x0892C46C/0x80 bytes and completion predicate
+0x0891D690/0x7C. The device getter was already translated. Added a separate
+180-routine --sound-state2 corpus retaining the earlier exact entry checkpoint.
+No new HLE or service behavior is added.
+
+Actual game code checks slots zero/one/two through the real table at 0x08A70084
+and device synchronization path. Slot words remain 0xFFFFFFFF/state one, so
+all three predicates return false. Three real semaphore acquire/release pairs
+bring totals from four to seven each; count ends one with no waiters/blocks/
+wakes. Device counter remains three. No request is serviced or marked complete.
+
+The actual aggregate false result keeps SoundMain state two. Its state/helper
+frames return and the processor calls DelayThreadCB(100), stopping at
+Unsupported timed wait callback/short-delay/idle state: PC 0x08A2F7F8,
+RA 0x0892D978, SP 0x09FC3EA0, UID 0x106. Tests isolate the empty ready queue:
+interrupt/switch prerequisites are valid, callbacks absent, and last-thread
+sleep enabled. That earlier support does not implement last-thread timed wait.
+The new delay has NOT committed: original delay count one, no new deadline or
+staged handoff, unchanged stored SoundMain context, time still 210.
+
+Nine blocked full stacks/contexts, exact vblank deadlines/order, Disc wait mask,
+pending UMD activation/notification, thirteenth switch and single delay expiry
+remain checked. Every used heap payload is unchanged across polling; accounting
+stays 125 blocks/102560 used bytes. The remaining processor return word is
+checked; no full residual SoundMain stack comparison is claimed. Targeted
+native execution passes: local/reports/sound-state2-check.log. Scope and
+untested complete/invalid-index/state-three paths: sound-state2-review.md.
+
+Next: independently test/add last-runnable timed-wait scheduling with real
+pending deadlines and the external-event horizon. No invented completion,
+second delay success, mounted/readable disc0:, activation completion, guest
+asset read, audio, rendering, title screen, gameplay, saves, interpreter/JIT or
+publishing.
+
+Review strengthened the checkpoint with the unchanged original delay count,
+callee/GP/frame registers and FCR31/FPR/vector bit/control preservation.
+Build-SoundState2Probe.ps1 passes the complete preceding regression chain and
+the exact refused timed-wait checkpoint, including those checks. Evidence:
+local/reports/sound-state2-probe.log. Review/whitespace checks pass. Game files
+and generated bodies remain outside Git; nothing is published.
