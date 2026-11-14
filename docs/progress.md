@@ -1347,3 +1347,46 @@ published. Next: execute the real readiness helper and inspect the worker's
 next actual processing requirement. No mounted/readable disc0:, activation
 completion, game asset read, rendering, audio, title screen, gameplay, saves
 or interpreter/JIT. Details: decode-registration-review.md.
+
+## 2026-11-14 — actual Decode empty-list sleep selects Data
+
+Inspected the complete object-ready helper 0x088FB8D8/0x1C, object getter
+0x088FB8F4/0x0C and pending-work routine 0x088FBAD8/0x108 through its return.
+Added a separate 160-routine corpus and --decode-idle mode after the full older
+chain. No HLE service or synthetic readiness was added; actual pointer-based
+game logic reaches its empty-list path and the existing AOT sleep wrapper.
+
+The real UID lookup selects Decode's row at 0x08ACA2F0 (row 3), verifies UID
+0x104 and sets byte 0x08ACA30C from zero to one. My initial checkpoint assumed
+row 4 from creation order; native tracing exposed that incorrect assertion.
+Corrected the expected row/index and coupled it to the actual UID word, leaving
+all game code/state untouched. The Data row's flag is still zero. Source-line
+diagnostics now make checkpoint assertion failures easier to locate.
+
+Decode stages its actual SleepThreadCB continuation at PC/RA 0x089327C8,
+SP 0x09FC8E80. Checks verify the live entry/process/wrapper frames, saved returns,
+argument/callee/vector state, empty list and free pool bitmap. The ninth switch
+(seventh blocking switch) then commits Decode's sleep and selects Data UID
+0x105. Exact next stop: No recompiled function registered at 0x08932B54.
+Data's entire initial CPU remains unchanged; none of its instructions ran.
+
+All six paused full stacks/contexts, ready queue 0x101/0x107/0x108, registration
+links, object/pool/serial/vtable fields, every pre-Decode used payload and
+106-block/92224-byte heap remain checked. Disc's wait and pending count-1/
+argument-0x32 notification are intact. The four prior thread timers and pending
+activation at 4000 remain unexpired; virtual time and Main readiness remain
+zero. Decode's idle call neither consumes a record nor completes a media event.
+
+Targeted corrected execution and final Build-DecodeIdleProbe.ps1 both pass,
+including the complete earlier service/probe chain and new native checkpoint.
+Evidence: local/reports/decode-idle-discovery.log (wrong-row assertion trace),
+local/reports/decode-idle-check.log and local/reports/decode-idle-probe.log.
+Review/whitespace checks pass. The 157-routine mode preserves its original
+strict missing-readiness endpoint.
+
+Next: inspect/translate Data's entry and actual initialization. Populated-record
+iteration, virtual job calls, the progress/delay branch and decoding algorithms
+are untested, with untranslated callees remaining explicit stops. No records
+decoded, readable/mounted disc0:, activation completion, game asset read,
+rendering, audio, title screen, gameplay, saves, interpreter/JIT or publishing.
+Details: decode-idle-review.md.

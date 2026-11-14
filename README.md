@@ -236,3 +236,9 @@ No decoding work or game output is established. See
 object and returns through its initializer. The next stop is untranslated
 readiness helper 0x088FB8D8. Links, heap accounting, old payloads and paused
 contexts remain checked. See [registration review](docs/decode-registration-review.md).
+
+`scripts/Build-DecodeIdleProbe.ps1 -IsoPath '<your ISO path>'` adds a 160-routine
+corpus. The real Decode readiness/getter and empty-list work path reach sleep;
+the ninth switch selects Data and stops at its untranslated entry. Six paused
+stacks/contexts remain checked. No records have been decoded. See
+[Decode idle review](docs/decode-idle-review.md).

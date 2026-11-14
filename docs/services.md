@@ -1251,3 +1251,18 @@ and all five paused full stacks/contexts. The nonempty-root branch is compiled
 but unexercised. Existing PSP service models and pending activation remain;
 no processing or game compatibility is claimed. Details:
 [registration review](decode-registration-review.md).
+
+### Actual Decode empty-list path and sleep
+
+The 160-routine --decode-idle mode executes the real pointer-based readiness
+test/getter and pending-work routine. With the actual work list empty, game code
+looks up Decode's UID, sets its own sleep flag and reaches the existing
+SleepThreadCB service. No readiness result, work record or new HLE success is
+invented. The ninth switch commits Decode's sleep and selects Data UID 0x105,
+stopping at untranslated entry 0x08932B54 before Data executes.
+
+Native checks require the UID-bearing row, sleep-flag transition, live frames,
+six paused full stacks/contexts, unchanged heap/links/payloads and pending Disc
+wait/notification/activation. The populated-record branches and actual decoding
+remain untested. Existing PSP service models and all media limitations remain;
+there is no interpreter/JIT fallback. Details: [idle review](decode-idle-review.md).
