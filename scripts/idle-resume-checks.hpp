@@ -1,11 +1,12 @@
 #pragma once
 #include "umd-activation-services.hpp"
 #include "manager-checks.hpp"
+#include "idle-delay-checks.hpp"
 namespace ff4 {
 inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool sound_state2=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool sound_state2=false,bool idle_delay=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native idle resume checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Unsupported wait scheduling state/idle/interrupts" && rt.cpu().pc==0x08a2f820 &&
@@ -84,5 +85,6 @@ inline void check_idle_resume(psprecomp::Runtime &rt,UmdActivationServices &acti
     check_startup_objects(rt,manager,size,125,102560);
     std::cout << "Actual Background sleep, earliest 210us SoundMain timer, thirteenth switch, recompiled continuation and nine paused-stack/context checks passed\n";
     if (sound_state2) std::cout << "Actual three incomplete device polls, state-two return and refused last-runnable timed wait checks passed\n";
+    if (idle_delay) check_idle_delay(rt,activation,history,saved,bytes,manager,size);
 }
 }

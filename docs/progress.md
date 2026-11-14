@@ -1824,3 +1824,52 @@ Build-SoundState2Probe.ps1 passes the complete preceding regression chain and
 the exact refused timed-wait checkpoint, including those checks. Evidence:
 local/reports/sound-state2-probe.log. Review/whitespace checks pass. Game files
 and generated bodies remain outside Git; nothing is published.
+
+## 2026-11-14 — timed idle self-resumes reach the earlier UMD-event horizon
+
+Added separately opt-in last-runnable DelayThreadCB staging. It saves the real
+continuation, deadline and prospective order but commits no timer/counter/time
+inside the native frame. The idle commit now includes this staged timer when
+choosing the earliest expiry, supporting same-thread resume or an earlier
+other-thread wake. Priority/FIFO ties and external-event horizon refusals remain
+strict. A self resume does not inflate guest-thread handoff counts.
+
+Independent tests pass for deferred unwinding, full CPU/NaN preservation,
+self/earlier-other resume, equal expiry priority/FIFO, opt-in/short waits,
+overflow, horizons/ties, invalid stop/IRQ/callback/order/deadline/context and
+duplicate commit. Existing sleep-idle, virtual delay and vblank tests also pass.
+No game body is added: the new --idle-delay mode uses the same 180-routine corpus.
+
+After validating the old state-two/refused delay, the probe enables timed idle
+and retries only that import. It commits eighteen more sound delays at 420,
+630, ... 3990 us. Each expiry resumes actual recompiled code, which polls the
+three still-pending device requests and requests its next delay. SoundMain
+remains state two. The full restored CPU and full SoundMain stack stay equal
+across iterations, all nine blocked stacks/contexts/deadlines remain intact,
+and every used heap payload is unchanged (125 blocks/102560 used bytes).
+
+At 3990 the next staged sound deadline is 4200 but the UMD activation record is
+4000. The API correctly refuses to skip that earlier external event. Time does
+NOT advance to either boundary; SoundMain remains logically running with an
+Idle delay pending stop, no installed next deadline, pending media and queued
+notification. No request, drive state or activation completion is fabricated.
+
+Totals: nineteen committed/expired sound delays, timer serial 22, nineteen
+idle resumes including Background's first sleep, thirteen actual guest-thread
+handoffs/eleven blocking. Nineteen real three-request polling iterations bring
+semaphore totals to 61 acquires/signals including four startup pairs; count ends
+one with no waiters/blocks/wakes. Focused native execution passes:
+local/reports/idle-delay-check.log. Detailed scope: idle-delay-review.md.
+
+Next: implement/test the pending UMD activation event at 4000 while a timed
+wait is staged, preserving real callback/drive-wait semantics. This remains
+bounded diagnostic timing without CPU-cycle accounting/general event engine.
+No mounted/readable disc0:, activation completion, guest asset read, audio,
+rendering, title screen, gameplay, saves, interpreter/JIT or publishing.
+
+Review added explicit interrupt/callback/staged-state prerequisites at each
+commit and timer-order overflow refusal coverage. Build-IdleDelayProbe.ps1
+passes the complete preceding regression chain, independent timed-idle tests
+and the exact 3990/4000/4200 event-order boundary. Evidence:
+local/reports/idle-delay-probe.log. Review/whitespace checks pass. Game files
+and generated bodies remain outside Git; nothing is published.

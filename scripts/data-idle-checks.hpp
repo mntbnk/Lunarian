@@ -8,7 +8,7 @@ namespace ff4 {
 inline void finish_data_idle(psprecomp::Runtime &rt,UmdActivationServices &activation,
     std::vector<ThreadServices::Handoff> &history,
     const std::map<std::uint32_t,psprecomp::AllegrexContext> &paused,
-    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false) {
+    const std::map<std::uint32_t,std::vector<std::uint8_t>> &stacks,std::uint32_t manager,std::uint32_t size,bool bgm_start=false,bool bgm_process=false,bool bgm_idle=false,bool bgm1=false,bool background_start=false,bool background_idle=false,bool idle_resume=false,bool sound_state2=false,bool idle_delay=false) {
     auto check=[](bool b) { if (!b) throw std::runtime_error("Native Data idle checkpoint mismatch"); };
     auto &threads=activation.threads;
     check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && history.size()==9);
@@ -46,6 +46,6 @@ inline void finish_data_idle(psprecomp::Runtime &rt,UmdActivationServices &activ
     check_startup_objects(rt,manager,size,119,102272);
     std::cout << (bgm_start?"Actual Data sleep, tenth switch, Bgm0 entry/lookup and seven paused-stack/context checks passed\n":
                             "Actual Data empty-list mutex/idle sleep, tenth switch to untranslated Bgm0 and seven paused-stack/context checks passed\n");
-    if (bgm_idle) finish_bgm_idle(rt,activation,history,saved,bytes,manager,size,bgm1,background_start,background_idle,idle_resume,sound_state2);
+    if (bgm_idle) finish_bgm_idle(rt,activation,history,saved,bytes,manager,size,bgm1,background_start,background_idle,idle_resume,sound_state2,idle_delay);
 }
 }

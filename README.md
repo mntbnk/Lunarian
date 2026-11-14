@@ -310,3 +310,9 @@ corpus. SoundMain's real state-two code checks three still-pending device
 requests, retains state two and requests another delay. Execution stops at
 unsupported last-runnable timed-wait scheduling; no request is marked complete
 and no second delay commits. See [Sound state-two review](docs/sound-state2-review.md).
+
+`scripts/Build-IdleDelayProbe.ps1 -IsoPath '<your ISO path>'` uses the same
+180-routine corpus and tests last-runnable timed waits. Actual SoundMain code
+resumes eighteen more times through state-two polling, reaching time 3990 us.
+The next delay at 4200 is held because the unhandled UMD event at 4000 comes
+first. No request or media completion is fabricated. See [Idle delay review](docs/idle-delay-review.md).

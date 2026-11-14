@@ -1412,3 +1412,19 @@ remains running at the import, no second deadline is installed, and time remains
 210 us. Nine blocked stacks/contexts, unchanged heap, pending media/vblank and
 prior registry checks remain intact. Next missing behavior: last-runnable timed
 wait, distinct from the implemented last-thread sleep. Scope: [Sound state two](sound-state2-review.md).
+
+### Opt-in last-runnable timed waits
+
+The --idle-delay mode stages a timed idle wait with the actual continuation,
+prospective deadline and timer order, then commits only after native unwinding.
+The earliest existing or newly staged thread timer controls expiry; equal-time
+selection uses priority/FIFO. Self resumes preserve full CPU state and do not
+inflate guest-thread handoff counters. Independent sleep/delay/vblank tests
+and new timed-idle refusal/ordering tests cover this extension.
+
+Actual SoundMain performs eighteen additional timer resumes and real polling
+iterations, ending at time 3990. The next staged deadline 4200 cannot commit
+past the earlier UMD event at 4000. Activation and requests remain pending.
+Full SoundMain stack/CPU, nine blocked contexts, heap and prior service checks
+remain validated. External-event delivery and last-thread vblank are still
+incomplete. Scope and counts: [Idle delay](idle-delay-review.md).
