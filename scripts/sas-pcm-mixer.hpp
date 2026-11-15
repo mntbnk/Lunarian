@@ -1,6 +1,7 @@
 #pragma once
 #include "psprecomp/guest_memory.hpp"
 #include "vag-decoder.hpp"
+#include "sas-envelope.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -10,13 +11,16 @@
 #include <vector>
 namespace ff4 {
 // Backend mixing stage only. No PSP import/provider is registered here.
-// Envelopes are required input, never invented attack/release behavior.
+// Choose explicit input heights or explicitly configured owned envelopes.
 class SasPcmMixer {
 public:
     static constexpr std::size_t voice_count=32;
     static constexpr std::uint32_t envelope_max=0x40000000;
     enum class Layout { stereo_dry,raw_four_planes };
-    struct Volumes { std::int32_t left=0x1000,right=0x1000,send_left=0,send_right=0; };
+    struct Volumes {
+        std::int32_t left=0x1000,right=0x1000,send_left=0,send_right=0;
+        bool operator==(const Volumes &)const=default;
+    };
     struct Status {
         std::uint64_t cursor=0;
         bool configured=false,playing=false,paused=false,ended=false;
@@ -53,23 +57,49 @@ public:
         voices_[index].volumes=value;
     }
     void start(std::size_t index) {
-        valid_index(index);auto &voice=voices_[index];
+        valid_index(index);auto voice=voices_[index];
         if(!voice.status.configured || voice.status.playing)throw std::runtime_error("SAS PCM start state unsupported");
+        if(voice.envelope.status().configured) {
+            voice.envelope.key_on();voice.start_delay=voice.is_vag?33:32;
+        }
         voice.status.cursor=0;voice.status.playing=true;voice.status.ended=false;
         if(voice.is_vag)voice.vag.restart();
+        voices_[index]=voice;
     }
+    void envelope(std::size_t index,SasEnvelope::Parameters parameters) {
+        valid_index(index);auto &voice=voices_[index];
+        if(!voice.status.configured || (voice.status.playing && !voice.envelope.status().configured))
+            throw std::runtime_error("SAS owned envelope setup state unsupported");
+        voice.envelope.configure(parameters);
+    }
+    void release(std::size_t index) {
+        valid_index(index);auto &voice=voices_[index];
+        if(!voice.status.playing)throw std::runtime_error("SAS owned envelope release state unsupported");
+        voice.envelope.key_off();voice.start_delay=0;
+    }
+    SasEnvelope::Status envelope_status(std::size_t index)const{valid_index(index);return voices_[index].envelope.status();}
     void pause(std::size_t index,bool paused){valid_index(index);voices_[index].status.paused=paused;}
     // Immediate backend stop, not PSP KeyOff (which needs a real release envelope).
-    void stop(std::size_t index){valid_index(index);voices_[index].status.playing=false;voices_[index].status.ended=true;}
+    void stop(std::size_t index){valid_index(index);finish(voices_[index]);}
     Status status(std::size_t index)const{valid_index(index);return voices_[index].status;}
     std::array<Status,voice_count> statuses()const{
         std::array<Status,voice_count> result;for(std::size_t i=0;i<voice_count;++i)result[i]=voices_[i].status;return result;
     }
+    bool operator==(const SasPcmMixer &)const=default;
     // Q30 envelopes, voice-major [voice * frames + frame]. Unity source pitch
     // only. Dry output refuses nonzero sends: wet processing cannot be discarded.
     void render(psprecomp::GuestMemory &memory,Output output,std::span<const std::uint32_t> envelopes) {
+        render_impl(memory,output,envelopes,false);
+    }
+    // Backend unity-pitch start model: PCM holds source for 32 frames, VAG 33.
+    // This does not implement the PSP resampler's prefetch/history or ABI.
+    void render_enveloped(psprecomp::GuestMemory &memory,Output output) {
+        render_impl(memory,output,{},true);
+    }
+private:
+    void render_impl(psprecomp::GuestMemory &memory,Output output,std::span<const std::uint32_t> envelopes,bool owned) {
         if(output.frames<64 || output.frames>2048 || (output.frames&63) ||
-           envelopes.size()!=voice_count*output.frames || output.input_left>0x1000 || output.input_right>0x1000)
+           (!owned && envelopes.size()!=voice_count*output.frames) || output.input_left>0x1000 || output.input_right>0x1000)
             throw std::runtime_error("SAS PCM grain/envelope/input volume unsupported");
         if(output.layout!=Layout::stereo_dry && output.layout!=Layout::raw_four_planes)
             throw std::runtime_error("SAS PCM output layout unsupported");
@@ -80,6 +110,8 @@ public:
             throw std::runtime_error("SAS PCM output range unsupported");
         for(auto height:envelopes)if(height>envelope_max)throw std::runtime_error("SAS PCM envelope height unsupported");
         for(const auto &voice:voices_)if(voice.status.playing) {
+            if(voice.envelope.status().configured!=owned)
+                throw std::runtime_error("SAS render envelope ownership mismatch");
             const auto source_bytes=voice.is_vag?voice.encoded_bytes:voice.samples*2;
             if(!memory.contains(voice.address,source_bytes) ||
                overlaps(voice.address,source_bytes,output.address,output_bytes))
@@ -96,23 +128,28 @@ public:
             auto &voice=next[voice_index];
             for(std::uint32_t frame=0;frame<output.frames;++frame) {
                 if(!voice.status.playing || voice.status.paused)continue;
+                if(owned && voice.start_delay) {
+                    --voice.start_delay;voice.envelope.advance();continue;
+                }
                 std::int16_t sample;
                 if(voice.is_vag) {
                     const auto decoded=voice.vag.next(memory);
-                    if(!decoded){voice.status.playing=false;voice.status.ended=true;continue;}
+                    if(!decoded){finish(voice);continue;}
                     sample=*decoded;
                 } else sample=std::bit_cast<std::int16_t>(memory.load16(voice.address+voice.status.cursor*2));
-                const auto height=envelopes[voice_index*output.frames+frame];
+                const auto height=owned?voice.envelope.height():envelopes[voice_index*output.frames+frame];
                 const std::array gains{voice.volumes.left,voice.volumes.right,voice.volumes.send_left,voice.volumes.send_right};
                 for(unsigned bus=0;bus<4;++bus)
                     buses[bus][frame]+=(std::int64_t(sample)*gains[bus]*height)>>42;
                 ++voice.status.cursor;
+                if(owned)voice.envelope.advance();
                 if(voice.is_vag) {
-                    if(voice.vag.ended()){voice.status.playing=false;voice.status.ended=true;}
+                    if(voice.vag.ended())finish(voice);
                 } else if(voice.status.cursor==voice.samples) {
                     if(voice.loop_start>=0)voice.status.cursor=voice.loop_start;
-                    else {voice.status.playing=false;voice.status.ended=true;}
+                    else finish(voice);
                 }
+                if(owned && voice.envelope.status().phase==SasEnvelope::Phase::off)finish(voice);
             }
         }
         std::vector<std::uint8_t> bytes(output_bytes);
@@ -134,12 +171,16 @@ public:
         }
         memory.copy_in(output.address,bytes);voices_=next;
     }
-private:
     struct Voice {
         std::uint32_t address=0,samples=0,encoded_bytes=0;std::int32_t loop_start=-1;
         bool is_vag=false;VagDecoder vag;Volumes volumes;Status status;
+        SasEnvelope envelope;std::uint32_t start_delay=0;
+        bool operator==(const Voice &)const=default;
     };
     std::array<Voice,voice_count> voices_{};
+    static void finish(Voice &voice){
+        voice.status.playing=false;voice.status.ended=true;voice.start_delay=0;voice.envelope.end();
+    }
     static void valid_index(std::size_t index){if(index>=voice_count)throw std::runtime_error("SAS PCM voice index unsupported");}
     // Main RAM only: VRAM has additional mirrors outside this overlap model.
     static bool ram_range(const psprecomp::GuestMemory &memory,std::uint32_t address,std::uint64_t bytes){

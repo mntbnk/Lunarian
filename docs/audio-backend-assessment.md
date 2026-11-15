@@ -123,3 +123,8 @@ checks. It remains separate from source ownership and PSP controls. Review
 also identified missing staged envelope/gain quantization parity in the
 existing direct-product mixer; do not claim PSP render compatibility from its
 numerical tests. No module availability or native checkpoint has advanced.
+Follow-up: [owned-envelope voices](sas-voices-review.md) now coordinate real
+PCM/VAG sources and envelope state transactionally. Thirty-two mixed voices,
+pause/release/EOF, split grains and late failure/retry are tested. PSP control
+ABI, source prefetch/pitch and quantization parity remain unresolved. This
+still registers no module provider and does not advance the native game stop.

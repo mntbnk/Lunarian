@@ -2394,3 +2394,36 @@ checks are not bit-exact PSP compatibility. Source prefetch/pitch, noise,
 effects, playback and ATRAC PSP bindings remain. Native module gate stays
 closed. Scope: docs/sas-envelope-review.md. No interpreter/JIT, in-game sound,
 frame, title screen, gameplay, saves or publishing; assets/code stay ignored.
+### Coordinated source/envelope voice rendering — 2026-11-15
+
+Added owned-envelope rendering to the existing mixer. Each voice now stages
+complete source/decoder/envelope parameters and pending start delay together.
+Pause freezes all state; source EOF clears the envelope and release reaching
+off stops even a looping source. Explicit-height and owned render modes refuse
+ownership mismatches. Live parameter updates preserve phase/history, invalid
+controls preserve the entire mixer and immediate stop resets envelope state.
+
+Tests pass for actual PCM start/release values, finite PCM and VAG extent/marker
+EOF, pause/resume/restart and key-off during delay/paused state. Thirty-two
+mixed PCM/VAG voices and simultaneous releases are invariant across split
+grains, including full hidden-state equality. A corrupt third block in voice
+31 after a previously committed grain and a late envelope-domain failure after
+2048 real grains both preserve complete RAM and all hidden source/envelope
+state. Repair/retry equals untouched controls. Raw dry/send gains and preflight
+failures also pass. No warnings or compile/runtime test failure. Evidence:
+local/reports/sas-voices-check.log. Existing PCM, VAG and standalone envelope
+regressions pass in local/reports/sas-voices-*-regression.log.
+
+Native baseline remains the AVCODEC capability refusal with full CPU/RAM,
+held semaphore and pending requests: local/reports/sas-voices-native-baseline.log.
+No game-PC progress. Corpus remains 190 routines; no full corpus rebuild for
+this unlinked backend step. Future full builds include Test-SasVoices.ps1.
+
+The unity-pitch 32/33-frame PCM/VAG start model does not implement resampler
+prefetch/history. PCM release source parity and rounded envelope/gain stages
+remain unproven. Source configuration resets backend controls; the future PSP
+adapter must preserve required control state explicitly. Next: resolve those
+parity gaps and packed SimpleADSR, then PSP controls/core-memory/error ABI.
+Noise, effects, playback and ATRAC PSP bindings remain. No provider, interpreter/
+JIT fallback, in-game sound, frame, title screen, gameplay, saves or publishing.
+Scope: docs/sas-voices-review.md. Private/generated game files remain ignored.

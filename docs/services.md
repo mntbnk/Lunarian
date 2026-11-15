@@ -1580,3 +1580,13 @@ and whole-batch rollback. It is separate from the mixer's source/voice state;
 automatic ownership, PSP controls/packed SimpleADSR and timing/quantization
 parity remain incomplete. No SAS import/provider is registered and AVCODEC
 availability is unchanged. Details: [envelope review](sas-envelope-review.md).
+### Coordinated owned-envelope voices
+
+The isolated mixer now owns envelope/source/decoder/start state per voice and
+commits them with output only after successful rendering. Pause freezes all;
+source EOF clears the envelope and finished release stops a looping source.
+Both late corrupt-block and late envelope-domain failures preserve complete
+RAM and hidden voice state, with repair/retry matching an untouched control.
+This is backend integration, not PSP service binding or proven source-timing/
+quantization parity. The AVCODEC gate remains unchanged. Scope:
+[voice integration review](sas-voices-review.md).

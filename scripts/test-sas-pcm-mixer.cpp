@@ -125,6 +125,6 @@ int main(){
         }
         std::cout << "SAS PCM backend: exact stereo/raw buses, 32-voice saturation, envelope gains, loop/pause/restart, split-grain and instance isolation passed\n";
         std::cout << "Twelve full-RAM/cursor render refusals and control/source preservation passed\n";
-        std::cout << "No PSP SAS import/provider, ADSR/reverb or game audio output is implemented by this backend test; VAG has separate tests\n";
+        std::cout << "PCM tests use explicit heights; owned envelopes/VAG have separate tests. No PSP SAS import/provider, reverb or game audio output\n";
     }catch(const std::exception &error){std::cerr << error.what() << '\n';return 1;}
 }
