@@ -123,3 +123,8 @@ modeled thread records and generated import trampolines, publishing checked
 real PCM only at event completion. Delay/identity are fixtures; the normal
 multi-thread game remains unsupported. SetData/module timing and real latency/
 shared-ME policy remain missing. See [idle decode review](atrac-idle-decode-review.md).
+Follow-up (2026-11-15): the complete native FFIV grain caller and its real
+config/copy/fill helpers now pass isolated decode/wait/resume, cached grain,
+ring wrap and genuine EOF tests on four samples. Manager initialization and
+400us delay remain fixtures; no normal binding/provider or title progress
+claimed. See [native caller review](atrac-caller-review.md).

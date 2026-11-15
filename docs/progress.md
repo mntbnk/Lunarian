@@ -3174,3 +3174,27 @@ atrac-idle-decode-native-baseline.log. Main corpus 190, no new game caller body
 or unchanged full rebuild. No title/frame/in-game audio/gameplay/saves or CPU
 fallback. Assets/generated files ignored; nothing published. Evidence, limits
 and next actual caller/real latency policy work: docs/atrac-idle-decode-review.md.
+### Actual native FFIV ATRAC grain caller — 2026-11-15
+
+Recompiled complete caller 0892B55C plus its actual config/copy/fill helpers
+into a separate four-unit probe. Native code now requests real PCM, waits,
+resumes at its true import return, copies grains into its ring, retains samples
+and restores its own epilogue. Both ring indices/wrap, cached next call,
+two-call budget gate and genuine EOF -> original zero-fill/status return pass
+on four private samples (28 completed function calls, 12 decode events).
+
+Exact full-RAM prologue/stack, staged output, copy/accounting and return checks
+pass; actual callee/GP/FPU/VFPU state and computed HI/LO are checked. Four
+additional opaque-SAS config reads trap before decode with only real prologue
+writes. Manager/config/track initialization and 400us timing remain fixtures;
+normal source/outer caller reachability is not established. No fake helper
+replacement, normal provider or CPU interpreter/JIT introduced.
+
+First run passed with three test-loop indentation warnings, fixed and retained
+in local/reports/atrac-caller-first-run.log. Expanded final clean run:
+atrac-caller-final.log. Idle regression passes: atrac-caller-idle-regression.log.
+Full build chain includes probe. Existing normal host remains AVCODEC exit 10
+with CPU/RAM/semaphore intact: atrac-caller-native-baseline.log. Main corpus
+190 unchanged; no full old rebuild. No title/frame/in-game audio/gameplay/saves.
+All private assets/generated code ignored; nothing published. Review and next
+outer-manager/config trace: docs/atrac-caller-review.md.

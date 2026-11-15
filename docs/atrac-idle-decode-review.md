@@ -112,3 +112,9 @@ multi-thread/event environment. SetData and module-load timing remain separate
 missing pieces, as do cached-loop parity, eager cache costs, ATRAC3 fallback,
 Windows output and the rest of the title-screen requirements. The 222-MHz SAS
 estimate remains inapplicable to the actual 333/333/166 boot request.
+
+Follow-up (2026-11-15): the complete native FFIV grain caller and its real
+config/copy/fill helpers now pass isolated decode/wait/resume, cached grain,
+ring wrap and genuine EOF tests on four samples. Manager initialization and
+400us delay remain fixtures; no normal binding/provider or title progress
+claimed. See [native caller review](atrac-caller-review.md).
