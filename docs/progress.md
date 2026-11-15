@@ -2922,3 +2922,31 @@ requests/semaphore: -native.log. No old corpus rebuild, corpus 190, no normal
 adapter/provider enabled. No title screen/in-game sound/frame or interpreter/
 JIT fallback. Assets/generated game code ignored; nothing published. Review/
 next supported timing/event policy: docs/sas-idle-render-review.md.
+### Opt-in VAG reference timing — 2026-11-15
+
+Inspected actual PSP timing benchmark and pinned PPSSPP estimator code. The
+benchmark is min/average measurement, not expected pass/fail output; no local
+hardware measurements/results oracle obtained. Added an exact-rational unity
+VAG/default-effects estimate for explicit PLL/CPU/bus 222/222/111 only. Missing/
+other clocks and unsupported settings/sources return no estimate. No normal
+clock profile or timing model installed, no new hardware-parity claim.
+
+Outer --timing222 mode supplies the profile explicitly and runs actual caller
+wait/expiry/resume using the reference model (174us for one voice, grain 64).
+400us fixture/direct modes remain separate. Pending policy identity now guards
+clock changes/removal; unknown or unsupported clock refuses without CPU/core/
+RAM/time publication. Eight numerical anchors, all 0..32 voice counts and
+pause/release/mute/end/domain cases pass. Real AOT flow, mutex and idle-event
+regressions pass. First run's AOT modes passed but standalone timing test had
+a missing initializer brace; fixed test, failure retained in local/reports/
+sas-vag-timing-first-run.log. Strengthened run passes without warnings:
+sas-vag-timing-probe.log. No fake result or suppressed check.
+
+Existing native executable still stops at AVCODEC with expected exit 10 and
+preserved CPU/RAM, requests/semaphore: sas-vag-timing-native.log. No old corpus
+rebuild, corpus 190, no normal adapter/provider enabled. Unknown game clock,
+shared events/Media Engine competition, active control rows and Windows sound
+remain gaps. No title screen/frame/in-game audio or interpreter/JIT fallback.
+Assets/generated game code ignored; nothing published. Pinned references,
+limitations and next clock/event work: docs/sas-vag-timing-review.md. Full build
+chain includes new model tests and all three outer modes.

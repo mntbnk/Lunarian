@@ -232,3 +232,9 @@ models waiting, virtual expiry and checked resume using ThreadServices. The
 AOT outer probe creates/starts its worker through modeled PSP imports. 400us
 latency remains a test policy; no default latency or normal binding exists.
 See [idle-render review](sas-idle-render-review.md).
+
+
+Follow-up (2026-11-15): opt-in unity VAG timing now uses a pinned reference
+model for explicitly supplied 222/222/111 clocks, with pending policy-identity
+guards. This is not locally measured hardware timing or normal-game clock
+provenance. See [timing review](sas-vag-timing-review.md).

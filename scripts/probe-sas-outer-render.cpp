@@ -1,4 +1,5 @@
 #include "sas-idle-render.hpp"
+#include "sas-vag-timing.hpp"
 #include "lwmutex-services.hpp"
 #include "psprecomp/elf32.hpp"
 #include <iostream>
@@ -9,16 +10,22 @@ static unsigned stack=0x09fff000;
 static constexpr unsigned mutex=0x08af7f24,busy=0x08af7f20,count=0x08af720c,rows=0x08af7220,state=0x08af1830;
 static void check(bool ok,const char *why){if(!ok)throw std::runtime_error(why);}
 int main(int argc,char **argv){try{
-    if(argc<2 || argc>3 || (argc==3 && std::string(argv[2])!="--idle"))throw std::runtime_error("usage: probe-sas-outer-render elf [--idle]");
+    if(argc<2 || argc>3 || (argc==3 && std::string(argv[2])!="--idle" && std::string(argv[2])!="--timing222"))throw std::runtime_error("usage: probe-sas-outer-render elf [--idle|--timing222]");
     const bool idle=argc==3;
+    const bool timing222=idle && std::string(argv[2])=="--timing222";
     psprecomp::Runtime rt;auto &mem=rt.memory();S service;service.enable_guarded_probe_core();service.bind(rt);J job;
     ff4::ThreadServices threads;ff4::SasIdleRender idle_driver(threads);
     bool dispatch=true,pending_callback=false;std::optional<std::uint64_t> test_latency=400;
+    std::optional<ff4::SasUnityVagTiming::Clock> test_clock=ff4::SasUnityVagTiming::Clock{222,222,111};
     if(idle){
         threads.allow_user_workers=true;threads.allow_wait_switches=true;
         threads.can_handoff=[&]{return dispatch;};threads.has_pending_callbacks=[&](auto){return pending_callback;};
         threads.bind(rt);threads.bind_start(rt);
         idle_driver.latency=[&](const auto &){return test_latency;};
+        if(timing222){
+            idle_driver.latency=[&](const auto &c){return ff4::SasUnityVagTiming::estimate(c,test_clock);};
+            idle_driver.latency_identity=[&]{return ff4::SasUnityVagTiming::profile_token(test_clock);};
+        }
     }
     ff4::LwMutexServices locks;locks.current_thread=[&] {return idle?threads.current_id().value_or(0):0x123u;};locks.bind(rt);
     const auto elf=psprecomp::Elf32Image::from_file(argv[1]);const auto reloc=elf.load_and_relocate(mem);
@@ -81,15 +88,24 @@ int main(int argc,char **argv){try{
         put(expected,base-24,mix?2048:initial.gpr[18]);put(expected,base-20,mix?1024:initial.gpr[19]);
         put(expected,base-16,mix?0x08a21414:0x08a21330);put(expected,mutex,1);put(expected,mutex+4,owner.thread);
         const auto old_locks=locks.locks,old_unlocks=locks.unlocks,old_calls=render_calls;
-        const auto old_time=threads.virtual_us;
+        const auto old_time=threads.virtual_us;const auto expected_delay=timing222?174u:400u;
         rt.run(mix?0x08a213ac:0x08a212e0,10000);
         check(rt.stop_reason()==(idle?"SAS exclusive idle render pending":"Outer diagnostic render pending") && pending() && render_calls==old_calls+1 &&
             locks.locks==old_locks+1 && locks.unlocks==old_unlocks && ram()==expected && service.state->cores==before,"actual caller must stop with exact stack/lock writes and no output/voice advance");
         const auto continuation=rt.cpu().gpr[31];
         if(idle){
-            check(!threads.current_id() && !threads.threads.at(owner.thread).running && threads.threads.at(owner.thread).delay_until==old_time+400 &&
+            check(!threads.current_id() && !threads.threads.at(owner.thread).running && threads.threads.at(owner.thread).delay_until==old_time+expected_delay &&
                 threads.virtual_us==old_time,"actual scheduler record must wait without early clock/output advance");
-            check(idle_driver.resume() && threads.current_id()==owner.thread && threads.virtual_us==old_time+400 &&
+            if(timing222){
+                test_clock.reset();const auto context=rt.cpu();const auto memory=ram();
+                check(!idle_driver.resume() && pending() && threads.virtual_us==old_time && ram()==memory && service.state->cores==before && ff4::ThreadServices::same_context(rt.cpu(),context),
+                    "unknown clock while pending must not complete an estimated job");
+                test_clock=ff4::SasUnityVagTiming::Clock{333,333,166};
+                check(!idle_driver.resume() && pending() && threads.virtual_us==old_time && ram()==memory && service.state->cores==before && ff4::ThreadServices::same_context(rt.cpu(),context),
+                    "unsupported changed clock must not complete an estimated job");
+                test_clock=ff4::SasUnityVagTiming::Clock{222,222,111};
+            }
+            check(idle_driver.resume() && threads.current_id()==owner.thread && threads.virtual_us==old_time+expected_delay &&
                 !threads.threads.at(owner.thread).delay_until && rt.cpu().pc==continuation,"idle completion must expire event and restore checked caller PC");
             check(!idle_driver.resume(),"idle completion cannot repeat");
         }else job.complete(owner,deadline);
@@ -119,6 +135,7 @@ int main(int argc,char **argv){try{
     if(idle)check(idle_driver.requests==2 && idle_driver.completions==2 && threads.idle_resumes==2 && !threads.delays && !threads.expired_delays,
         "sound completion must count its own events, not fabricate DelayThread calls");
     std::cout<<"Guarded outer FFIV render/mix callers passed actual helper skip, registered lock held across real staged render, AOT unlock/query/height-copy and restored return frames\n";
-    if(idle)std::cout<<"Idle mode: modeled PSP create/start thread, actual waiting/running transitions, virtual event expiry and checked continuation passed. Latency is an explicit 400us test policy, not PSP timing\n";
+    if(idle)std::cout<<(timing222?"Estimated mode: explicit 222/222/111 clock profile, unity VAG reference estimate 174us, pending clock guard and actual event/resume path passed; no local hardware timing claim\n":
+        "Idle mode: modeled PSP create/start thread, actual waiting/running transitions, virtual event expiry and checked continuation passed. Latency is an explicit 400us test policy, not PSP timing\n");
     std::cout<<"Manager/two inactive rows remain fixtures. Multi-thread/events, active controls, contention, calibrated PSP timing and Windows audio remain unsupported; normal boot unchanged\n";
 }catch(const std::exception &e){std::cerr<<"SAS OUTER RENDER FAILURE: "<<e.what()<<'\n';return 1;}}

@@ -1,5 +1,9 @@
 # Exclusive sound-event scheduler adapter — 2026-11-15
 
+Follow-up: [unity VAG reference timing](sas-vag-timing-review.md) adds an opt-in
+222 MHz estimate and pending policy-identity guard. The original 400us fixture
+mode remains; real game clock provenance and shared-event timing are missing.
+
 Added an isolated adapter between the staged sound job and ThreadServices. It
 models one waiting thread and one sound completion event with no competing
 thread/event execution. The outer AOT caller probe now has an --idle mode that

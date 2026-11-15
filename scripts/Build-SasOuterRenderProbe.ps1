@@ -21,6 +21,8 @@ try{
     if($LASTEXITCODE -ne 0){throw 'SAS outer render behavior failed'}
     & "$out/probe-sas-outer-render.exe" $elf --idle
     if($LASTEXITCODE -ne 0){throw 'SAS exclusive idle render behavior failed'}
+    & "$out/probe-sas-outer-render.exe" $elf --timing222
+    if($LASTEXITCODE -ne 0){throw 'SAS reference-timing probe failed'}
     & "$bin/g++.exe" -std=c++20 -O0 -Wall -Wextra "-I$root/external/framework-1/include" "$PSScriptRoot/test-lwmutex-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-lwmutex-services.exe"
     if($LASTEXITCODE -ne 0){throw 'Lightweight mutex regression compilation failed'}
     & "$out/test-lwmutex-services.exe"
@@ -29,4 +31,8 @@ try{
     if($LASTEXITCODE -ne 0){throw 'SAS idle-event tests compilation failed'}
     & "$out/test-sas-idle-render.exe"
     if($LASTEXITCODE -ne 0){throw 'SAS idle-event tests failed'}
+    & "$bin/g++.exe" -std=c++20 -O0 -Wall -Wextra "-I$root/external/framework-1/include" "$PSScriptRoot/test-sas-vag-timing.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-sas-vag-timing.exe"
+    if($LASTEXITCODE -ne 0){throw 'SAS VAG timing tests compilation failed'}
+    & "$out/test-sas-vag-timing.exe"
+    if($LASTEXITCODE -ne 0){throw 'SAS VAG timing tests failed'}
 }finally{$env:PATH=$previousPath}

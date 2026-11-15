@@ -88,6 +88,16 @@ int main(){try{
             f.threads.virtual_us==100 && f.ram()==bytes && f.services.state->cores==cores && ff4::ThreadServices::same_context(f.rt.cpu(),cpu),
             "destroying an unchanged pending driver must cancel its own event/lease without publishing sound");
     }
-    std::cout<<"Exclusive SAS idle-event tests passed: request guards, saved-thread wait/expiry/resume, context/clock/state refusals, real PCM, cancellation and no duplicate event\n";
+    {
+        F f;f.policy();std::optional<std::uint64_t> identity=17;f.render.latency_identity=[&]{return identity;};
+        check(f.request(),"identified policy request failed");const auto bytes=f.ram();const auto cores=f.services.state->cores;const auto cpu=f.rt.cpu();
+        identity=18;check(!f.render.resume() && !f.render.cancel(),"changed policy identity must refuse completion/cancel");
+        identity.reset();check(!f.render.resume(),"unknown policy identity must refuse completion");
+        f.render.latency_identity={};check(!f.render.resume(),"removing policy identity cannot bypass a pending guard");
+        check(f.render.pending() && f.ram()==bytes && f.services.state->cores==cores && ff4::ThreadServices::same_context(f.rt.cpu(),cpu) && f.threads.virtual_us==100,
+            "identity failures must preserve pending caller/core/RAM/clock");
+        identity=17;f.render.latency_identity=[&]{return identity;};check(f.render.resume(),"restored diagnostic identity must permit completion");
+    }
+    std::cout<<"Exclusive SAS idle-event tests passed: request guards, saved-thread wait/expiry/resume, context/clock/policy/state refusals, real PCM, cancellation and no duplicate event\n";
     std::cout<<"Unit thread records and 400us latency are fixtures; actual modeled thread creation/start and AOT caller flow are exercised separately\n";
 }catch(const std::exception &e){std::cerr<<"SAS IDLE EVENT FAILURE: "<<e.what()<<'\n';return 1;}}

@@ -11,6 +11,7 @@ public:
     explicit SasIdleRender(ThreadServices &threads):threads_(threads){}
     ~SasIdleRender(){if(wait_)cancel();}
     std::function<std::optional<std::uint64_t>(const SasCoreServices::Core &)> latency;
+    std::function<std::optional<std::uint64_t>()> latency_identity;
     bool pending()const{return wait_.has_value();}
     unsigned requests=0,completions=0,cancellations=0;
     bool request(psprecomp::Runtime &rt,SasCoreServices &services,std::uint32_t core,SasPcmMixer::Output output){
@@ -24,14 +25,17 @@ public:
             rt.stop("SAS exclusive idle context unavailable");return false;
         }
         const auto delay=latency(found->second);
-        if(!delay || !*delay || *delay>UINT64_MAX-threads_.virtual_us){rt.stop("SAS idle latency policy unavailable");return false;}
+        const auto identity=latency_identity?latency_identity():std::optional<std::uint64_t>{};
+        if(!delay || !*delay || *delay>UINT64_MAX-threads_.virtual_us || (latency_identity && !identity)){
+            rt.stop("SAS idle latency policy unavailable");return false;
+        }
         const auto &thread=threads_.threads.at(*id);const auto sp=rt.cpu().gpr[29];
         if(sp<thread.stack_base || std::uint64_t(sp)+16>std::uint64_t(thread.stack_base)+thread.stack_size){
             rt.stop("SAS idle caller stack unavailable");return false;
         }
         const auto deadline=threads_.virtual_us+*delay;
         // Allocate all saved metadata before acquiring the job lease.
-        Wait next{&rt,*id,generation,threads_.virtual_us,deadline,threads_.timer_serial+1,thread.timer_order,thread,services.state,0};
+        Wait next{&rt,*id,generation,threads_.virtual_us,deadline,threads_.timer_serial+1,thread.timer_order,thread,services.state,0,bool(latency_identity),identity};
         next.saved.context=rt.cpu();next.saved.running=false;next.saved.delay_until=deadline;next.saved.timer_order=next.order;
         try{job_.prepare(rt,services,core,{*id,generation},output,threads_.virtual_us,deadline);}
         catch(const std::runtime_error &e){rt.stop(std::string("SAS idle preparation refused: ")+e.what());return false;}
@@ -63,6 +67,7 @@ private:
     struct Wait {
         psprecomp::Runtime *runtime;std::uint32_t id;std::uint64_t generation,start,deadline,order,old_order;DormantThread saved;
         std::shared_ptr<SasCoreServices::State> sound;std::uint64_t lease;
+        bool has_identity;std::optional<std::uint64_t> identity;
     };
     ThreadServices &threads_;SasRenderJob job_;std::optional<Wait> wait_;
     bool quiet()const{return threads_.threads.size()==1 && threads_.ready_queue.empty() && !threads_.ready_id &&
@@ -79,6 +84,7 @@ private:
         if(!wait_ || !quiet())return false;
         const auto &w=*wait_;const auto found=threads_.threads.find(w.id);
         return found!=threads_.threads.end() && job_.pending() && w.sound->render_pending && w.sound->render_serial==w.lease && threads_.allow_wait_switches && threads_.can_handoff &&
+            bool(latency_identity)==w.has_identity && (!w.has_identity || latency_identity()==w.identity) &&
             threads_.can_handoff() && !callbacks(w.id) && threads_.virtual_us==w.start && threads_.timer_serial==w.order &&
             psprecomp::runtime_thread_uid()==static_cast<std::int32_t>(w.id) && psprecomp::runtime_thread_switch_generation()==w.generation &&
             w.runtime->stopped() && w.runtime->stop_reason()=="SAS exclusive idle render pending" &&
