@@ -1,5 +1,6 @@
 #pragma once
 #include "psprecomp/guest_memory.hpp"
+#include "vag-decoder.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -17,7 +18,7 @@ public:
     enum class Layout { stereo_dry,raw_four_planes };
     struct Volumes { std::int32_t left=0x1000,right=0x1000,send_left=0,send_right=0; };
     struct Status {
-        std::uint32_t cursor=0;
+        std::uint64_t cursor=0;
         bool configured=false,playing=false,paused=false,ended=false;
         bool operator==(const Status &)const=default;
     };
@@ -30,11 +31,19 @@ public:
     void configure(const psprecomp::GuestMemory &memory,std::size_t index,std::uint32_t address,
                    std::uint32_t samples,std::int32_t loop_start=-1) {
         valid_index(index);
-        if(!samples || samples>0x1000000 || (address&1) || !memory.contains(address,std::uint64_t(samples)*2) ||
+        if(!samples || samples>0x1000000 || (address&1) || !ram_range(memory,address,std::uint64_t(samples)*2) ||
            loop_start < -1 || (loop_start>=0 && std::uint32_t(loop_start)>=samples))
             throw std::runtime_error("SAS PCM source/loop unsupported");
         if(voices_[index].status.playing)throw std::runtime_error("SAS PCM active source replacement unsupported");
         Voice voice;voice.address=address;voice.samples=samples;voice.loop_start=loop_start;voice.status.configured=true;
+        voices_[index]=voice;
+    }
+    void configure_vag(const psprecomp::GuestMemory &memory,std::size_t index,std::uint32_t address,
+                       std::uint32_t bytes,bool loop=false) {
+        valid_index(index);
+        if(voices_[index].status.playing)throw std::runtime_error("SAS VAG active source replacement unsupported");
+        Voice voice;voice.vag.configure(memory,address,bytes,loop);
+        voice.address=address;voice.encoded_bytes=bytes;voice.is_vag=true;voice.status.configured=true;
         voices_[index]=voice;
     }
     void volume(std::size_t index,Volumes value) {
@@ -47,6 +56,7 @@ public:
         valid_index(index);auto &voice=voices_[index];
         if(!voice.status.configured || voice.status.playing)throw std::runtime_error("SAS PCM start state unsupported");
         voice.status.cursor=0;voice.status.playing=true;voice.status.ended=false;
+        if(voice.is_vag)voice.vag.restart();
     }
     void pause(std::size_t index,bool paused){valid_index(index);voices_[index].status.paused=paused;}
     // Immediate backend stop, not PSP KeyOff (which needs a real release envelope).
@@ -66,12 +76,13 @@ public:
         if(output.include_input && output.layout!=Layout::stereo_dry)
             throw std::runtime_error("SAS PCM input mix requires stereo layout");
         const auto output_bytes=output.frames*(output.layout==Layout::stereo_dry?4u:8u);
-        if((output.address&1) || !memory.contains(output.address,output_bytes))
+        if((output.address&1) || !ram_range(memory,output.address,output_bytes))
             throw std::runtime_error("SAS PCM output range unsupported");
         for(auto height:envelopes)if(height>envelope_max)throw std::runtime_error("SAS PCM envelope height unsupported");
         for(const auto &voice:voices_)if(voice.status.playing) {
-            if(!memory.contains(voice.address,std::uint64_t(voice.samples)*2) ||
-               overlaps(voice.address,voice.samples*2,output.address,output_bytes))
+            const auto source_bytes=voice.is_vag?voice.encoded_bytes:voice.samples*2;
+            if(!memory.contains(voice.address,source_bytes) ||
+               overlaps(voice.address,source_bytes,output.address,output_bytes))
                 throw std::runtime_error("SAS PCM active source/output range unsupported");
             if(output.layout==Layout::stereo_dry && (voice.volumes.send_left || voice.volumes.send_right))
                 throw std::runtime_error("SAS PCM wet effect processing unavailable");
@@ -85,12 +96,20 @@ public:
             auto &voice=next[voice_index];
             for(std::uint32_t frame=0;frame<output.frames;++frame) {
                 if(!voice.status.playing || voice.status.paused)continue;
-                const auto sample=std::bit_cast<std::int16_t>(memory.load16(voice.address+voice.status.cursor*2));
+                std::int16_t sample;
+                if(voice.is_vag) {
+                    const auto decoded=voice.vag.next(memory);
+                    if(!decoded){voice.status.playing=false;voice.status.ended=true;continue;}
+                    sample=*decoded;
+                } else sample=std::bit_cast<std::int16_t>(memory.load16(voice.address+voice.status.cursor*2));
                 const auto height=envelopes[voice_index*output.frames+frame];
                 const std::array gains{voice.volumes.left,voice.volumes.right,voice.volumes.send_left,voice.volumes.send_right};
                 for(unsigned bus=0;bus<4;++bus)
                     buses[bus][frame]+=(std::int64_t(sample)*gains[bus]*height)>>42;
-                if(++voice.status.cursor==voice.samples) {
+                ++voice.status.cursor;
+                if(voice.is_vag) {
+                    if(voice.vag.ended()){voice.status.playing=false;voice.status.ended=true;}
+                } else if(voice.status.cursor==voice.samples) {
                     if(voice.loop_start>=0)voice.status.cursor=voice.loop_start;
                     else {voice.status.playing=false;voice.status.ended=true;}
                 }
@@ -116,9 +135,18 @@ public:
         memory.copy_in(output.address,bytes);voices_=next;
     }
 private:
-    struct Voice { std::uint32_t address=0,samples=0;std::int32_t loop_start=-1;Volumes volumes;Status status; };
+    struct Voice {
+        std::uint32_t address=0,samples=0,encoded_bytes=0;std::int32_t loop_start=-1;
+        bool is_vag=false;VagDecoder vag;Volumes volumes;Status status;
+    };
     std::array<Voice,voice_count> voices_{};
     static void valid_index(std::size_t index){if(index>=voice_count)throw std::runtime_error("SAS PCM voice index unsupported");}
+    // Main RAM only: VRAM has additional mirrors outside this overlap model.
+    static bool ram_range(const psprecomp::GuestMemory &memory,std::uint32_t address,std::uint64_t bytes){
+        const auto physical=psprecomp::GuestMemory::canonical(address);
+        return physical>=psprecomp::GuestMemory::kPhysicalBase &&
+            std::uint64_t(physical)+bytes<=std::uint64_t(psprecomp::GuestMemory::kPhysicalBase)+memory.size();
+    }
     static bool overlaps(std::uint32_t a,std::uint32_t alen,std::uint32_t b,std::uint32_t blen){
         const std::uint64_t ca=psprecomp::GuestMemory::canonical(a),cb=psprecomp::GuestMemory::canonical(b);
         return ca+alen>cb && cb+blen>ca;

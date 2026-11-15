@@ -111,3 +111,8 @@ tests. It deliberately requires explicit envelope input and adds no PSP SAS
 imports/provider. VCS fallback ADSR ramps/effects are not treated as verified
 PSP behavior. Native module availability and the current AVCODEC stop remain
 unchanged; full SAS/ATRAC ABI work is still required.
+
+Follow-up: [bounded VAG decoding](sas-vag-review.md) now feeds the staged mixer
+and passes predictor, loop/history, EOF and late-error rollback tests. This
+does not enable a PSP SAS provider. Envelope timing, pitch, effects, control
+ABI and audio output remain missing; the native AVCODEC refusal is unchanged.

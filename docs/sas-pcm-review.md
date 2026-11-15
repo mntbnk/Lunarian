@@ -63,7 +63,7 @@ module-contract executable was also rerun against the user's verified dump:
 CPU/RAM preserved and all three module requests pending. A full rebuild of the
 older corpora was not repeated for this isolated, unlinked backend addition.
 
-There is no PSP SAS import/provider registration, VAG decoding, pitch resampling,
+At this checkpoint there was no PSP SAS import/provider registration, VAG decoding, pitch resampling,
 ADSR/key-on delay/release, noise generation, wet effects, or audio device output
 in this component. Unsupported features are not assigned fake successful
 results. Native module availability remains gated. Numerical behavior tests
@@ -75,3 +75,9 @@ also remains. There is no interpreter/JIT fallback; PSP services are still
 modeled on the host. No in-game audio, rendered frame, title screen, gameplay
 or saves are claimed. Assets/generated code stay outside Git; nothing is
 published.
+
+Follow-up: [VAG decoding and integration](sas-vag-review.md) now supplies a
+bounded raw-block source alongside PCM. PCM source/output buffers now explicitly
+require main RAM, closing the unchecked VRAM-mirror overlap case. The expanded
+PCM regression has twelve full-RAM/state render refusals. SAS imports,
+envelopes, pitch/effects and module availability are still unfinished.

@@ -85,7 +85,7 @@ int main(){
             check(at(memory,out)==4596 && at(memory,out+2)==2096 && at(memory,out+4*4)==500 &&
                   at(memory,out+4*4+2)==-2000,"existing stereo input is scaled and added");
         }
-        for(unsigned fault=0;fault<11;++fault){
+        for(unsigned fault=0;fault<12;++fault){
             Mixer mix;mix.configure(memory,0,source,4,1);mix.start(0);
             auto output=Mixer::Output{out,64};auto e=envelope(64);
             if(fault==0)output.frames=63;
@@ -99,13 +99,14 @@ int main(){
             if(fault==8){mix.configure(memory,31,second,1,0);mix.volume(31,{4096,4096,1,0});mix.start(31);}
             if(fault==9)output.layout=static_cast<Mixer::Layout>(99);
             if(fault==10)output.address=out+1;
+            if(fault==11)output.address=0x04200000;
             const auto before=bytes(memory);const auto state=mix.statuses();bool refused=false;
             try{mix.render(memory,output,e);}catch(const std::runtime_error &){refused=true;}
             check(refused && bytes(memory)==before && mix.statuses()==state,"invalid render must preserve all RAM and voice positions");
         }
         {
             Mixer mix;mix.configure(memory,0,source,4);
-            for(unsigned fault=0;fault<5;++fault){
+            for(unsigned fault=0;fault<6;++fault){
                 const auto state=mix.statuses();bool refused=false;
                 try{
                     if(fault==0)mix.configure(memory,32,source,4);
@@ -113,6 +114,7 @@ int main(){
                     if(fault==2)mix.configure(memory,0,source,4,4);
                     if(fault==3)mix.configure(memory,0,source,4,-2);
                     if(fault==4)mix.volume(0,{123,456,789,4097});
+                    if(fault==5)mix.configure(memory,0,0x04000000,4);
                 }catch(const std::runtime_error &){refused=true;}
                 check(refused && mix.statuses()==state,"invalid control call preserves state");
             }
@@ -122,7 +124,7 @@ int main(){
             mix.render(memory,{out,64},envelope(64));check(at(memory,out)==a[0],"invalid source/volume changes must not corrupt prior configuration");
         }
         std::cout << "SAS PCM backend: exact stereo/raw buses, 32-voice saturation, envelope gains, loop/pause/restart, split-grain and instance isolation passed\n";
-        std::cout << "Eleven full-RAM/cursor render refusals and control/source preservation passed\n";
-        std::cout << "No PSP SAS import/provider, ADSR/reverb, VAG or game audio output is implemented by this backend test\n";
+        std::cout << "Twelve full-RAM/cursor render refusals and control/source preservation passed\n";
+        std::cout << "No PSP SAS import/provider, ADSR/reverb or game audio output is implemented by this backend test; VAG has separate tests\n";
     }catch(const std::exception &error){std::cerr << error.what() << '\n';return 1;}
 }

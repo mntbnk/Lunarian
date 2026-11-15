@@ -1561,3 +1561,13 @@ stereo input and saturation. Validation/staging preserves guest RAM and voice
 positions on unsupported input. No PSP SAS ABI, ADSR or reverb result is faked;
 no module provider is registered. The native AVCODEC stop is unchanged.
 Tests and exact limits: [SAS PCM review](sas-pcm-review.md).
+
+### Bounded VAG source backend
+
+The isolated mixer can now consume raw mono VAG blocks as well as PCM. Five
+predictors, signed shifts, explicit loop markers/history, genuine EOF and
+transactional failure/retry are tested. Unsupported headers throw rather than
+silently ending audio. Audio source/output buffers explicitly require main
+RAM; extra VRAM mirrors are unsupported. There are still no PSP SAS bindings,
+envelope/pitch/effect implementations or module provider. The game remains at
+the AVCODEC capability gate. Details: [VAG review](sas-vag-review.md).

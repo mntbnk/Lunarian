@@ -2331,3 +2331,34 @@ Next: real envelope/VAG behavior and the required PSP SAS control/render ABI,
 then genuine provider registration. Pitch resampling, ADSR/key-on/key-off,
 noise, wet effects and playback remain unsupported. No interpreter/JIT,
 in-game audio, rendered frame, title screen, gameplay, saves or publishing.
+### Bounded VAG decoding and transactional mixer integration — 2026-11-15
+
+Added an original bounded raw mono VAG source and connected it to the staged
+PCM mixer. Inspected VCS, PPSSPP and PSP autotest references; copied no
+implementation. Five conventional predictors, shifts 0–15, signed rounding,
+saturation, flags 0/3/6/7, loop-start/default-loop/history and genuine EOF are
+supported. Other headers fail explicitly. No PSP SAS service/provider is added.
+
+Tests pass for selected published predictor values, shifts, negative rounding,
+clipping, exact extent/marker EOF, loops versus physically unrolled input,
+pause/restart, split grains, mixed PCM/VAG voices, active replacement and source
+aliases. A corrupt third block in voice 31 rolls back all RAM and voice state;
+repair/retry matches an untouched control, including hidden decoder history.
+Review also closed a PCM memory-model gap: source/output now require main RAM,
+explicitly refusing VRAM's unmodeled extra mirrors. Twelve PCM render refusals
+and control-preservation tests pass. -Wall -Wextra has no warnings; no compile
+or runtime test failure. Logs: local/reports/sas-vag-check.log and
+local/reports/sas-vag-pcm-regression.log. Exact scope: docs/sas-vag-review.md.
+
+Reran the unchanged native module-contract binary against the private dump:
+local/reports/sas-vag-native-baseline.log. The AVCODEC refusal still preserves
+full CPU/RAM, all three requests pending, the held semaphore and heap/contexts.
+No game-code advancement is claimed. The 190-routine corpus and runtime binding
+are unchanged; the full corpus rebuild was not repeated for this unlinked
+backend step. Future full builds include Test-VagDecoder.ps1.
+
+Next: tested envelope phase/key-on/key-off behavior, PSP SAS control/render ABI
+and the remaining decoder/audio service work before registering providers.
+Pitch, noise, wet effects and playback remain missing. No interpreter/JIT,
+in-game audio, rendered frame, title screen, gameplay, saves or publishing.
+Private assets and generated game code stay out of Git.
