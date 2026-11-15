@@ -67,3 +67,9 @@ find actual command bytes and context. Genuine clock stepping/waits, shared
 sound scheduling and AVCODEC/module services remain unresolved. The 222 MHz
 sound-timing estimate remains opt-in, with no claim of normal clock provenance.
 Private inputs, assets and generated code stay ignored; nothing published.
+
+Follow-up (2026-11-15): actual built-in boot script data now yields a literal
+333/333/166 clock request through the native AOT decoder and command loop in
+an isolated probe. Current CPU and allocation context remain fixtures; the
+transition is captured, never completed. The 222 MHz sound estimate remains
+opt-in and does not cover this request. See [boot-script review](boot-script-clock-review.md).

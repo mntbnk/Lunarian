@@ -3020,3 +3020,25 @@ CPU/RAM and held semaphore preserved. No full unchanged corpus rebuild; normal
 corpus 190. No normal provider, title/frame/audio/gameplay/saves or CPU fallback.
 Private/generated files ignored; nothing published. Evidence, limitations and
 next real object/stream trace: docs/power-command-stream-review.md.
+### Real built-in boot script clock request — 2026-11-15
+
+Traced the command loop's object-list caller, context initialization and
+built-in catalog. Located actual program/boot.lzs in the pinned ELF. Corrected
+an exploratory first-entry offset interpretation by inspecting the loader.
+Bounded analysis decodes 459 compressed bytes into 1270 script bytes; the
+second command requests literal 333 MHz. All private bytes/listings stay local.
+
+A new 12-routine native AOT probe cross-checks every byte with the game's own
+incremental decoder at four input budgets (5/17/64/459, 92/27/8/1 steps). It then
+executes the real zero-count wait and clock commands through unchanged tables,
+capturing PLL/CPU/bus 333/333/166. Context/record allocation and current CPU=222
+are explicit fixtures. No successful clock transition or normal reachability
+claimed. Full non-stack RAM, bounded decoder effects, saved registers and exact
+stopped CPU checks pass. Final: local/reports/boot-script-native-chunks.log.
+
+This request prevents treating the optional 222 MHz sound estimate as the boot
+profile; no 333 timing model added. Main corpus remains 190; no normal provider
+or full unchanged corpus rebuild. Existing executable baseline remains AVCODEC
+exit 10 with CPU/RAM/semaphore intact: boot-script-normal-baseline.log. No
+title/frame/audio/gameplay/saves or CPU interpreter/JIT. Nothing published.
+Detailed evidence/limits: docs/boot-script-clock-review.md.
