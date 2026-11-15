@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
                                         if (!thread_args || wakeups) throw std::runtime_error("Unexpected player construction checkpoint");
-                                        ff4::check_native_player_construction(runtime,threads,mutexes,manager,size);
+                                        ff4::check_native_player_construction(runtime,threads,mutexes,kernel_mutex_state,manager,size);
                                         return 0;
 #endif
 #ifdef FF4_EXPORT_SOUND_CONTEXT

@@ -2,11 +2,23 @@
 #include "manager-checks.hpp"
 #include "lwmutex-services.hpp"
 #include "thread-services.hpp"
+#include "kernel-mutex-services.hpp"
 #include <source_location>
 namespace ff4 {
+// Read-only native-call observations. These hooks never replace a game body,
+// return a service result, change guest memory or advance virtual time.
+inline std::function<void(psprecomp::Runtime &,psprecomp::AllegrexContext &,unsigned)> player_observer;
+inline std::function<void(psprecomp::Runtime &,psprecomp::AllegrexContext &,unsigned)> player_return_observer;
+inline void observe_player_dispatch(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc,std::int32_t){if(player_observer)player_observer(rt,cpu,pc);}
+inline void observe_player_chain(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc,unsigned){if(player_observer)player_observer(rt,cpu,pc);}
+inline void observe_player_return(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc,unsigned){if(player_return_observer)player_return_observer(rt,cpu,pc);}
+inline void observe_player_dispatch_return(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc,std::int32_t){if(player_return_observer)player_return_observer(rt,cpu,pc);}
+struct PlayerObservationScope {
+    ~PlayerObservationScope(){psprecomp::set_runtime_pre_dispatch_hook(nullptr);psprecomp::set_runtime_pre_chained_call_hook(nullptr);psprecomp::set_runtime_post_dispatch_hook(nullptr);psprecomp::set_runtime_post_chained_call_hook(nullptr);player_observer={};player_return_observer={};}
+};
 // Dedicated live-checkpoint experiment. Never resume normal boot afterward.
 inline void check_native_player_construction(psprecomp::Runtime &rt,ThreadServices &threads,
-    const LwMutexServices &mutexes,std::uint32_t manager,std::uint32_t size){
+    const LwMutexServices &mutexes,const KernelMutexServices &kernel_mutexes,std::uint32_t manager,std::uint32_t size){
     auto check=[](bool ok,std::source_location where=std::source_location::current()){
         if(!ok)throw std::runtime_error("Native player construction invariant failed at line "+std::to_string(where.line()));
     };
@@ -76,12 +88,49 @@ inline void check_native_player_construction(psprecomp::Runtime &rt,ThreadServic
     auto put=[&](unsigned address,unsigned value){for(unsigned i=0;i<4;++i)expected[address-psprecomp::GuestMemory::kPhysicalBase+i]=(value>>(8*i))&255;};
     put(frame,child_before.gpr[16]);put(frame+4,child_before.gpr[31]);
     check(threads.complete_handoff(rt)&&threads.current_id()==0x109&&psprecomp::runtime_thread_uid()==0x109);
-    rt.run(rt.cpu().pc,10000);
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892BB30"&&rt.cpu().pc==0x0892bb30);
     auto expected_cpu=child_before;expected_cpu.pc=0x0892bb30;expected_cpu.set_gpr(2,p);expected_cpu.set_gpr(4,p);expected_cpu.set_gpr(5,table);expected_cpu.set_gpr(16,0);expected_cpu.set_gpr(29,frame);expected_cpu.set_gpr(31,0x08932e94);
-    check(mem.bytes()==expected&&ThreadServices::same_context(rt.cpu(),expected_cpu)&&ThreadServices::same_context(threads.threads.at(0x106).context,parent));
+    unsigned outer_calls=0,fill_calls=0,post_calls=0,control_calls=0,volume_calls=0,sdk_calls=0,output_calls=0,decode_calls=0;
+    unsigned sdk_returns=0,sdk_result=0;
+    psprecomp::AllegrexContext output_cpu;std::vector<std::uint8_t> output_ram;
+    PlayerObservationScope observation;
+    player_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+        if(pc==0x0892bb30){++outer_calls;check(mem.bytes()==expected&&ThreadServices::same_context(cpu,expected_cpu));}
+        if(pc==0x089ffd2c){++fill_calls;check(cpu.gpr[4]==ring&&cpu.gpr[5]==0&&cpu.gpr[6]==2048);}
+        if(pc==0x0892b818){++post_calls;check(cpu.gpr[4]==p&&mem.load32(p+36)==1&&mem.load32(p+32)==0);}
+        if(pc==0x08929d2c)++control_calls;
+        if(pc==0x0892b414)++volume_calls;
+        if(pc==0x08a1f3b8)++sdk_calls;
+        if(pc==0x08a2f608)++decode_calls;
+        if(pc==0x08a2f538){++output_calls;output_cpu=cpu;output_ram=runtime.memory().bytes();}
+    };
+    player_return_observer=[&](auto &,auto &cpu,unsigned pc){if(pc==0x08a1f3b8){++sdk_returns;sdk_result=cpu.gpr[2];}};
+    psprecomp::set_runtime_pre_dispatch_hook(&observe_player_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_player_chain);
+    psprecomp::set_runtime_post_chained_call_hook(&observe_player_return);
+    psprecomp::set_runtime_post_dispatch_hook(&observe_player_dispatch_return);
+    rt.run(rt.cpu().pc,10000);
+    std::cout<<"Native outer processor boundary: "<<rt.stop_reason()<<'\n';
+    std::cout<<"Output ABI volume="<<std::hex<<rt.cpu().gpr[4]<<" buffer="<<rt.cpu().gpr[5]<<" ring="<<ring<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<" worker_sp="<<child_before.gpr[29]<<std::dec<<'\n';
+    check(rt.stop_reason()=="Missing HLE import sceAudio::0x2D53F36E"&&rt.cpu().pc==0x08a2f538);
+    check(outer_calls==1&&fill_calls==1&&post_calls==1&&control_calls==1&&volume_calls==1&&sdk_calls==1&&output_calls==1&&decode_calls==0);
+    check(mem.bytes()==output_ram&&ThreadServices::same_context(rt.cpu(),output_cpu)&&ThreadServices::same_context(threads.threads.at(0x106).context,parent));
+    check(rt.cpu().gpr[4]==0x8000&&rt.cpu().gpr[5]==ring&&rt.cpu().gpr[31]==0x0892bad0&&rt.cpu().gpr[29]==child_before.gpr[29]-96);
+    std::cout<<"SDK volume state="<<std::hex<<mem.load32(0x08af182c)<<" result="<<sdk_result<<" computed_volume="<<rt.cpu().gpr[17]<<" volume_bits="<<rt.cpu().fpr_bits(20)<<std::dec<<'\n';
+    check(mem.load32(0x08af182c)==0xffffffff&&sdk_returns==1&&sdk_result==0x80450001&&rt.cpu().gpr[17]==0&&rt.cpu().fpr_bits(20)==0);
+    // This inactive-source pass increments then consumes one grain budget and
+    // advances the ring index. Predict all non-stack RAM exactly; stack residue
+    // is checked only at worker entry and the final frozen import boundary.
+    auto outer_expected=expected;
+    outer_expected[p+32-psprecomp::GuestMemory::kPhysicalBase]=1;
+    outer_expected[p+229-psprecomp::GuestMemory::kPhysicalBase]=1; // Native single-player/mode-zero selection at 0892BA24..30.
+    const auto scratch=child_before.gpr[29]-256-psprecomp::GuestMemory::kPhysicalBase;
+    std::copy_n(mem.bytes().begin()+scratch,256,outer_expected.begin()+scratch);
+    if(mem.bytes()!=outer_expected){unsigned differences=0;for(unsigned i=0;i<outer_expected.size()&&differences<12;++i)if(mem.bytes()[i]!=outer_expected[i]){++differences;std::cerr<<"Outer RAM difference address="<<std::hex<<i+psprecomp::GuestMemory::kPhysicalBase<<" expected="<<unsigned(outer_expected[i])<<" actual="<<unsigned(mem.bytes()[i])<<std::dec<<'\n';}}
+    check(mem.bytes()==outer_expected&&mem.load32(p+32)==1&&mem.load32(p+36)==0&&mem.load8(p+228)==0&&mem.load8(p+229)==1&&mem.load32(p+56)==0xffffffff);
+    const auto source_sync=mem.load32(source0+4);
+    check(mem.load32(sync+24)==0&&mem.load32(sync+28)==0&&mem.load32(sync+8)==0&&mem.load32(source_sync+8)==0);
+    const auto &source_lock=kernel_mutexes.objects.at(mem.load32(source_sync+4));check(source_lock.count==0&&source_lock.owner==0xffffffff);
     check(mem.load32(0x08aca350)==0xffffffff&&!threads.pending_handoff&&threads.virtual_us==now&&threads.timer_serial==serial&&inspect_manager(rt,manager,size).used==heap.used);
     std::cout<<"Native player allocation passed: real shared mutex, aligned/zeroed ring and work buffers, source flags and owned worker argument\n";
-    std::cout<<"Native playback worker handoff passed: exact CPU/RAM at untranslated outer processor 0892BB30; parent factory and game-table UID remain uncommitted\n";
+    std::cout<<"Native outer inactive-source path passed: real controls/locks, ring/mode advance and output-volume selection reached unbound audio output; no decode, output success or parent return claimed\n";
 }
 }

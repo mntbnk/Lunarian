@@ -3323,3 +3323,27 @@ Normal host still expected AVCODEC exit ten with CPU/RAM/semaphore intact:
 player-construction-native-baseline.log. No title/frame/gameplay/saves/normal
 audio or CPU fallback. Private files ignored; nothing published. Next: actual
 outer processing in the newly created worker, without declaring playback ready.
+
+### Actual outer worker reaches blocking audio output — 2026-11-15
+
+Added six guarded routines to the separate player probe (202 total). The
+newly created worker now executes actual outer/post-processing, source-control
+and volume routines on its real allocator-owned inactive player. Native fill,
+budget consume, ring advance, mode selection and real mutex releases pass.
+Read-only observations retain exact worker-entry and frozen output CPU/RAM
+checks; exact non-stack RAM changes are predicted outside 256-byte scratch.
+
+It stops at unbound sceAudio 2D53F36E, with volume8000/ring pointer and correct
+saved RA. No decoder call or audio result/queue success is supplied. Observed
+SDK return80450001 is distinct from computed volume zero. Initial RA/register/
+mode-marker predictions and return-hook coverage were corrected from actual
+code and observations; all failures/limits are in docs/player-outer-review.md.
+
+Fresh 202-unit build and pinned output/reserve call maps pass:
+local/reports/player-outer-reproducible.log (79 existing warnings). Final
+budget-boundary assertion passes an incremental harness rebuild/relink:
+player-outer-final.log (eight old harness/service warnings). Normal host still
+AVCODEC exit ten with CPU/RAM/semaphore intact: player-outer-native-baseline.log.
+Main corpus190, unchanged full chain not rerun. No title/frame/gameplay/saves/
+normal audio or CPU fallback. Private files ignored, nothing published.
+Next: real Output2 reservation/setup and channel queue/wait requirements.

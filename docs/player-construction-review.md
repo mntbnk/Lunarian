@@ -1,5 +1,9 @@
 # Native player allocation and worker handoff — 2026-11-15
 
+Follow-up: the probe now includes the outer processor and reaches unbound
+audio output. The original 196-unit checkpoint below is retained as history;
+see player-outer-review.md for the current 202-unit scope and limits.
+
 The source setup method 0892A328 has no explicit direct caller in the static
 scan. Its relocated callback pointer is at 08ACA090; the next callback pointer
 08ACA098 is 0892A50C. The inspected dispatcher at 0892A91C indexes eight-byte

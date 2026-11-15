@@ -1804,3 +1804,10 @@ separate playback worker and takes the priority handoff. The worker stops at
 untranslated outer processor 0892BB30; the parent factory/table commit remains
 pending. This is a separate 196-unit experiment, not a normal startup provider
 or playback success. See [player construction review](player-construction-review.md).
+
+The separate player probe now reaches the real blocking Output2 import
+2D53F36E via native outer/post-processing (202 routines, 2026-11-15). Its
+inactive-source ring/control/volume path and unlocked mutex states pass;
+no decoder call or successful audio submission occurs. Output remains unbound,
+with channel reservation, queue/waits, consumption and timing still missing.
+Normal boot remains AVCODEC-blocked. See [outer worker review](player-outer-review.md).
