@@ -105,7 +105,7 @@ int main(int argc,char **argv){try{
     call(0x08a2f388,{core,6,0,0xffffffff,0xffffffff,0xffffffff,0xffffffff},0,{},0);
     check(service.state->cores==before_noop,"zero effective mask must not attach an envelope or change backend ownership");
     refusal(0x08a2f318,{core,6,8,0xffffffff,0xffffffff,0xffffffff,7},"SAS live control backend unavailable");
-    refusal(0x08a27918,{5},"Missing HLE import sceSasCore::0x76F01ACA",{{0,31}},16);
+    refusal(0x08a27918,{5},"SAS playback source unavailable",{{0,31}},16);
     refusal(0x08a27d1c,{0xffffffff},"Missing HLE import sceSasCore::0x33D4AB37",{{0,16},{4,31}},16);
     // Reinitialization uses the real import and resets host controls while
     // leaving opaque guest bytes untouched. It does not claim firmware mirroring.
@@ -113,6 +113,6 @@ int main(int argc,char **argv){try{
     check(host().controls[5]==S::VoiceControl{} && !host().mixer.status(5).playing,"alias reinitialization did not reset host defaults");
     check(!service.state->layout && service.state->guarded_probe_core,"unexpected firmware layout/provider installed");
     std::cout<<"Guarded host core passed actual FFIV init success/flag return, 32 voice defaults, real queries and stored volume/packed/masked controls without modifying opaque bytes\n";
-    std::cout<<"Host-core cases use no layout/query fixtures. A synthetic source tests live DSP control sync; PSP playback/effects/pitch gaps still stop\n";
+    std::cout<<"Host-core cases use no layout/query fixtures. A synthetic source tests live DSP control sync; unowned source/effects/pitch gaps still stop\n";
     std::cout<<"Probe-only compile opt-in; preceding wrapper-fixture suite is separate. Normal game/module gate unchanged\n";
 }catch(const std::exception &e){std::cerr<<"GUARDED HOST CORE FAILURE: "<<e.what()<<'\n';return 1;}}

@@ -2669,3 +2669,28 @@ core/voice validation without attaching an envelope or changing backend ownershi
 Regression cases use a playing, manually controlled voice and invalid unselected
 arguments; complete host state remains equal. The guarded host-core probe and
 default-policy adapter regression both pass after this fix.
+
+### Guarded VAG playback services — 2026-11-15
+
+Added bounded raw VAG registration, key-on, release key-off and pause-mask
+handlers. Real FFIV source/key wrappers and generated pause imports now drive
+these host services in an isolated guarded probe. Stored controls survive
+source setup, pause freezes decoder/envelope time, actual VAG samples render,
+release fades, and EOF/restart work. Test data is synthetic; rendering still
+calls the backend directly, not a PSP render service or Windows output.
+
+Active replacement, unfinished-release retrigger, unsupported source ranges,
+core overlap and missing source ownership stop unchanged. Invalid arguments
+return checked PSP errors. Bad encoded content fails transactionally during
+decoding. PCM setup, noise/effects, resampling, render/timing/output remain gaps.
+
+First run passed behavior with two test formatting warnings; fixed and
+strengthened tests pass without warnings. Logs: local/reports/sas-playback-
+first-run.log and sas-playback-probe.log. Default adapter/layout gate and
+original guarded init regressions pass. Normal baseline still stops at
+unavailable AVCODEC (expected exit 10), preserving CPU/RAM, requests and held
+semaphore: sas-playback-native-baseline.log. Adapter remains unbound in normal
+boot; no provider enabled, no title screen or in-game audio. Main corpus 190.
+No interpreter/JIT, publishing or tracked game assets. Review and next steps:
+docs/sas-playback-review.md. Full old corpus rebuild unnecessary for this
+isolated unlinked addition; reproducible build chain includes the new probe.

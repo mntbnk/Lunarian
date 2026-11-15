@@ -36,6 +36,7 @@ struct SasCoreServices {
     struct Core {
         SasCoreSettings settings;SasPcmMixer mixer;
         std::array<VoiceControl,32> controls{};Effects effects{};
+        std::array<bool,32> vag_sources{}; // Only sources registered through this adapter own key transitions.
         bool operator==(const Core &)const=default;
     };
     struct State {
@@ -169,6 +170,51 @@ struct SasCoreServices {
                         else if(nid!=0xad84d37f)next.mixer.envelope(voice,control.envelope);
                     }
                 }catch(const std::runtime_error &){rt.stop("SAS live control backend unavailable");return;}
+                found->second=next;cpu.set_gpr(2,0);
+            });
+        for(const auto nid:{0x99944089u,0x76f01acau,0xa0cf2fa4u,0x787d04d5u})
+            runtime.register_hle("sceSasCore",nid,[shared=state,nid](auto &rt,auto &cpu){
+                const auto address=cpu.gpr[4];
+                if((address&63) || !ram_range(rt.memory(),address,SasGuestCoreLayout::bytes)){cpu.set_gpr(2,0x80420005);return;}
+                const auto found=shared->cores.find(psprecomp::GuestMemory::canonical(address));
+                if(found==shared->cores.end()){cpu.set_gpr(2,0x80420100);return;}
+                auto next=found->second;
+                if(nid==0x787d04d5){
+                    for(unsigned voice=0;voice<32;++voice)if(cpu.gpr[5]&(1u<<voice))next.mixer.pause(voice,cpu.gpr[6]!=0);
+                }else{
+                    const auto voice=cpu.gpr[5];if(voice>=32){cpu.set_gpr(2,0x80420010);return;}
+                    const auto status=next.mixer.status(voice);
+                    if(nid==0x99944089){
+                        const auto source=cpu.gpr[6],bytes=cpu.gpr[7],loop=cpu.gpr[8];
+                        if(!bytes || (bytes&15)){cpu.set_gpr(2,0x80420014);return;}
+                        if(loop>1){cpu.set_gpr(2,0x80420015);return;}
+                        if((bytes&0x80000000) || (source&15) || !ram_range(rt.memory(),source,bytes)){
+                            rt.stop("SAS VAG source domain unavailable");return;
+                        }
+                        for(const auto &[base,other]:shared->cores){
+                            (void)other;
+                            if(overlaps(source,bytes,base,SasGuestCoreLayout::bytes)){rt.stop("SAS source overlaps core storage");return;}
+                        }
+                        if(status.playing){rt.stop("SAS active source replacement unavailable");return;}
+                        try{
+                            next.mixer.configure_vag(rt.memory(),voice,source,bytes,loop!=0);
+                            next.mixer.volume(voice,next.controls[voice].volumes);
+                            next.mixer.envelope(voice,next.controls[voice].envelope);
+                            next.mixer.pause(voice,status.paused);
+                        }catch(const std::runtime_error &){rt.stop("SAS VAG source backend unavailable");return;}
+                        next.vag_sources[voice]=true;
+                    }else{
+                        if(!next.vag_sources[voice]){rt.stop("SAS playback source unavailable");return;}
+                        // In this bounded VAG model EOF clears playing and
+                        // release clears key state without stopping playback.
+                        const bool keyed=status.playing && next.mixer.envelope_status(voice).phase!=SasEnvelope::Phase::release;
+                        if(status.paused || (nid==0x76f01aca?keyed:!keyed)){cpu.set_gpr(2,0x80420016);return;}
+                        try{
+                            if(nid==0x76f01aca)next.mixer.start(voice);
+                            else next.mixer.release(voice);
+                        }catch(const std::runtime_error &){rt.stop("SAS key transition backend unavailable");return;}
+                    }
+                }
                 found->second=next;cpu.set_gpr(2,0);
             });
     }

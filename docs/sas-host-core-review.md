@@ -1,5 +1,9 @@
 # Guarded host-owned sound core — 2026-11-15
 
+Follow-up: [guarded VAG playback](sas-playback-review.md) adds bounded source,
+key and pause bindings. The missing-playback statements below describe the
+earlier host-core checkpoint; render/timing and normal-boot gaps remain.
+
 The actual recompiled FFIV init wrapper now completes successfully against an
 explicit host-owned core model in an isolated guarded probe. It prepares real
 settings/control state, returns through the game's epilogue and sets the game's

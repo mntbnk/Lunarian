@@ -173,3 +173,8 @@ The experiment needs an explicit compile-time/run-setup opt-in and the reviewed
 core guard. It is not installed in normal boot, whose layout/module gates and
 AVCODEC checkpoint remain unchanged. Playback/render/effects and codec work
 are still incomplete.
+
+Follow-up (2026-11-15): bounded VAG source/key/pause service bindings now pass
+isolated guarded game-wrapper tests. Render/timing/output, PCM setup, active
+replacement and release retrigger remain gaps. Normal boot is unchanged.
+See [VAG playback review](sas-playback-review.md) for evidence and limits.

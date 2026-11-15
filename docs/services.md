@@ -1653,3 +1653,8 @@ these new host-core cases. Playback/effects/render and unsupported domains
 still stop. Normal builds cannot select the compile-restricted enable method
 and retain the layout/module gates. Scope:
 [host-core experiment](sas-host-core-review.md).
+
+Follow-up (2026-11-15): bounded VAG source/key/pause service bindings now pass
+isolated guarded game-wrapper tests. Render/timing/output, PCM setup, active
+replacement and release retrigger remain gaps. Normal boot is unchanged.
+See [VAG playback review](sas-playback-review.md) for evidence and limits.
