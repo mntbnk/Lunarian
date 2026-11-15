@@ -1699,3 +1699,9 @@ Follow-up (2026-11-15): actual lower FFIV render/mix wrappers now complete real
 staged output and resume through AOT epilogues under explicit test dispatch.
 Outer mutex callers and PSP scheduling remain absent; normal boot unchanged.
 See [render-resume review](sas-render-resume-review.md).
+
+
+Follow-up (2026-11-15): actual outer callers now pass registered lock/render/
+unlock/height-copy tests with explicit manager/thread/timing fixtures and
+inactive control rows. Ordinary uncontended lock import is modeled; waits
+remain unsupported. See [outer-render review](sas-outer-render-review.md).

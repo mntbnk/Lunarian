@@ -137,5 +137,24 @@ int main() {
     {
         Fixture f; f.create(0x300,0,0x08810200); check(f.rt.stopped() && f.service.objects.empty(),"options rejection");
     }
+    {
+        Fixture f;check(f.create(0)==0,"noncallback lock fixture creation");
+        f.cpu.gpr[4]=f.area;f.cpu.gpr[5]=1;f.cpu.gpr[6]=0;
+        f.rt.invoke_import("Kernel_Library",0xbea46419,f.cpu);
+        check(!f.rt.stopped() && f.cpu.gpr[2]==0 && f.state()[0]==1 && f.state()[1]==f.thread,"ordinary uncontended lock must record real ownership");
+        check(f.unlock()==0 && !f.state()[0] && !f.state()[1],"ordinary lock unlock must clear ownership");
+    }
+    {
+        Fixture f;check(f.create(0,1)==0,"ordinary contended fixture creation");f.thread=0x101;
+        f.cpu.gpr[4]=f.area;f.cpu.gpr[5]=1;f.cpu.gpr[6]=0;const auto before=f.state();const auto cpu=f.cpu;
+        f.rt.invoke_import("Kernel_Library",0xbea46419,f.cpu);
+        check(f.rt.stop_reason()=="Lightweight mutex contention requires scheduler" && f.state()==before && f.cpu.gpr==cpu.gpr,"ordinary contention must refuse without fake acquisition");
+    }
+    {
+        Fixture f;check(f.create(0)==0,"ordinary timed fixture creation");
+        f.cpu.gpr[4]=f.area;f.cpu.gpr[5]=1;f.cpu.gpr[6]=f.name;const auto before=f.state();const auto cpu=f.cpu;
+        f.rt.invoke_import("Kernel_Library",0xbea46419,f.cpu);
+        check(f.rt.stop_reason()=="Unsupported lightweight mutex timeout" && f.state()==before && f.cpu.gpr==cpu.gpr,"ordinary timed lock must refuse unchanged");
+    }
     std::cout << "Lightweight mutex ownership, recursion, errors, guards, isolation and explicit unsupported-path tests passed\n";
 }

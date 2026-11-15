@@ -1,5 +1,9 @@
 # Recompiled render wrapper completion/resume — 2026-11-15
 
+Follow-up: [outer caller probe](sas-outer-render-review.md) now exercises the real
+lock/render/unlock/height-copy functions with explicit manager/thread/timing
+fixtures. Active control rows and PSP scheduling remain unsupported.
+
 An isolated guarded probe now connects the actual FFIV render and render-with-
 mix wrappers to the diagnostic staged job. It executes real game init/source/
 key setup, stops at each render import, completes real decoded/mixed output,

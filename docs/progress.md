@@ -2865,3 +2865,29 @@ title screen or interpreter/JIT fallback. Synthetic encoded audio, no Windows
 output; timing/automatic thread resume/Media Engine queue still absent. Next:
 actual outer lock/render/unlock/height-copy callers, then scheduler integration.
 Assets/generated game code ignored; nothing published.
+### Actual outer sound callers — 2026-11-15
+
+New guarded three-unit probe executes real outer render/mix functions, control
+helper inactive-row paths, registered lightweight lock held through staged
+render, and AOT unlock/height-query/two-row copy/epilogues. Exact full-RAM
+outer/helper/inner stack and lock writes match before/after completion; real
+PCM, lock ownership, once-only unlock/render, heights and saved registers pass.
+Invalid-manager guard avoids lock/render; actual outer prologue positive-control
+traps before opaque-core writes. Main corpus stays 190; this is isolated code.
+
+Bound ordinary LockLwMutex BEA46419 to existing bounded uncontended ownership
+logic alongside callback variant 1FC64E09. Dedicated ordinary acquire/unlock,
+timeout and contention refusals pass with existing mutex tests. No waiter/
+timeout/callback machinery was invented. Manager valid state, two inactive
+control rows, current thread and deadline/resume are explicit fixtures; active
+control update paths remain untested and unimplemented callees stay missing.
+No normal sound binding/provider enabled or PSP scheduler/Windows output.
+
+Initial and strengthened runs passed without warnings: local/reports/
+sas-outer-render-first-run.log and -probe.log. Standalone job regression passes:
+-job-regression.log. Existing normal executable remains at AVCODEC with expected
+exit 10, preserved CPU/RAM, requests and held semaphore: -native.log. Full corpus
+not rebuilt for isolated work; new mutex binding is tested directly and through
+actual callers. Full build chain includes new probe. Review/next scheduler
+contract: docs/sas-outer-render-review.md. No title screen/in-game audio/frame,
+interpreter/JIT fallback or publishing. Assets/generated game code stay ignored.

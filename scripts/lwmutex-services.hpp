@@ -83,7 +83,9 @@ struct LwMutexServices {
                 mem.store32(address+8,attr); mem.store32(address+16,id);
                 ++creates; ctx.set_gpr(2,0);
             });
-        rt.register_hle("Kernel_Library",0x1fc64e09,
+        // Both lock entry points share the uncontended path. Callback delivery
+        // and contended/timed waits remain unsupported.
+        for(const auto nid:{0x1fc64e09u,0xbea46419u})rt.register_hle("Kernel_Library",nid,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
                 const auto address=ctx.gpr[4],count=ctx.gpr[5];
                 if (!existing(rt,ctx,address)) return;
