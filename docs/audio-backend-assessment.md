@@ -195,3 +195,9 @@ unsupported; normal boot is unchanged. See
 Correction (2026-11-15): automatic release no longer implies key-off. The mixer
 tracks held-key state explicitly, with actual-wrapper regression coverage.
 See [key-state review](sas-key-state-review.md). Normal boot is unchanged.
+
+
+Follow-up (2026-11-15): established VAG sources can change while keyed, paused
+or releasing without resetting the envelope/gains. Startup handover remains
+blocked; normal boot is unchanged. See
+[active-source review](sas-active-source-review.md).

@@ -1,5 +1,9 @@
 # Identical VAG setup preserves playback — 2026-11-15
 
+Follow-up: [established VAG replacement](sas-active-source-review.md) now handles
+changed active sources after startup, preserving the current envelope. Earlier
+changed-source refusals below describe the identity-only checkpoint.
+
 Repeating an adapter-owned VAG source registration with exactly the same raw
 pointer, byte length and loop flag now returns successfully without resetting
 the decoder or envelope. Previously active repeats stopped, and inactive

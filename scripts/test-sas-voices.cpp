@@ -180,5 +180,37 @@ int main(){try{
         m.start(0);m.configure_vag(mem,1,vag,16);m.envelope(1,flat());m.start(1);
         m.render_enveloped(mem,{out,64});check(m.status(1).ended && !m.status(1).keyed,"source EOF clears key state");
     }
-    std::cout<<"Owned SAS voice tests passed: PCM/VAG EOF, distinct key/envelope state, start/pause/release/restart, 32 voices, split grains, real sample gains and full-state/RAM rollback\n";
+    {
+        block(mem,vag,0x10,6,0x01);block(mem,vag+16,0x10,3,0);
+        block(mem,vag+64,0x10,6,0xff);block(mem,vag+80,0x10,3,0xff);
+        for(unsigned mode:{0u,1u,2u}){
+            M m;m.configure_vag(mem,0,vag,32,true);auto p=flat();p.release.rate=E::maximum/4096;
+            m.envelope(0,p);m.volume(0,{2048,-1024,0,0});m.start(0);m.render_enveloped(mem,{out,64});
+            if(mode==1)m.pause(0,true);
+            if(mode==2){m.release(0);m.render_enveloped(mem,{out,64});}
+            auto expected_status=m.status(0);expected_status.cursor=0;const auto envelope=m.envelope_status(0);const auto memory=ram(mem);
+            m.replace_active_vag(mem,0,vag+64,32,true);
+            check(m.status(0)==expected_status && m.envelope_status(0)==envelope && ram(mem)==memory,"replacement must preserve key/pause/envelope and reset only source position");
+            check(m.matches_vag_source(0,vag+64,32,true),"replacement source identity not committed");
+            if(mode==1){const auto paused=m;m.render_enveloped(mem,{out,64});check(m==paused,"paused replacement must not advance");m.pause(0,false);}
+            const auto height=m.envelope_status(0).raw_height;
+            const auto q15=(height+0x4000)>>15;const auto sample=(-4096*q15+0x4000)>>15;
+            m.render_enveloped(mem,{out,64});check(at(mem,0)==(sample*2048>>12),"replacement must decode the new source immediately at existing envelope/gain");
+        }
+        M m;auto refuse=[&](unsigned voice,unsigned address,unsigned bytes){const auto before=m;const auto memory=ram(mem);
+            rejects([&]{m.replace_active_vag(mem,voice,address,bytes,false);},"unsupported source replacement must refuse");
+            check(m==before && ram(mem)==memory,"replacement refusal must preserve full state and RAM");};
+        refuse(32,vag,32);refuse(0,vag,32);
+        m.configure_vag(mem,0,vag,32,true);m.envelope(0,flat());m.start(0);refuse(0,vag+64,32); // Startup handover.
+        m.render_enveloped(mem,{out,64});refuse(0,vag+1,32);refuse(0,0x09fffff0,32);refuse(0,vag,17);refuse(0,vag,0);
+        m.configure(mem,1,pcm,4,0);m.envelope(1,flat());m.start(1);refuse(1,vag+64,32); // Type change.
+        m.configure_vag(mem,2,vag,32,true);m.start(2);refuse(2,vag+64,32); // Manual envelope ownership.
+        // A valid replacement buffer can contain unsupported encoded data.
+        // Its later decode failure still cannot partly commit a render.
+        m.stop(1);m.stop(2);block(mem,vag+128,0x50,0,0);
+        m.replace_active_vag(mem,0,vag+128,16,false);const auto before=m;const auto memory=ram(mem);
+        rejects([&]{m.render_enveloped(mem,{out,64});},"bad replacement predictor must refuse decoding");
+        check(m==before && ram(mem)==memory,"replacement decode failure must preserve complete state and output");
+    }
+    std::cout<<"Owned SAS voice tests passed: PCM/VAG EOF, active VAG replacement, distinct key/envelope state, start/pause/release/restart, 32 voices, split grains, real sample gains and full-state/RAM rollback\n";
 }catch(const std::exception &e){std::cerr<<"OWNED VOICE TEST FAILURE: "<<e.what()<<'\n';return 1;}}

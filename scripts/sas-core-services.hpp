@@ -198,13 +198,18 @@ struct SasCoreServices {
                         if(next.vag_sources[voice] && next.mixer.matches_vag_source(voice,source,bytes,loop!=0)){
                             cpu.set_gpr(2,0);return;
                         }
-                        if(status.playing){rt.stop("SAS active source replacement unavailable");return;}
-                        try{
-                            next.mixer.configure_vag(rt.memory(),voice,source,bytes,loop!=0);
-                            next.mixer.volume(voice,next.controls[voice].volumes);
-                            next.mixer.envelope(voice,next.controls[voice].envelope);
-                            next.mixer.pause(voice,status.paused);
-                        }catch(const std::runtime_error &){rt.stop("SAS VAG source backend unavailable");return;}
+                        if(status.playing){
+                            if(!next.vag_sources[voice]){rt.stop("SAS active source replacement unavailable");return;}
+                            try{next.mixer.replace_active_vag(rt.memory(),voice,source,bytes,loop!=0);}
+                            catch(const std::runtime_error &){rt.stop("SAS active VAG replacement backend unavailable");return;}
+                        }else{
+                            try{
+                                next.mixer.configure_vag(rt.memory(),voice,source,bytes,loop!=0);
+                                next.mixer.volume(voice,next.controls[voice].volumes);
+                                next.mixer.envelope(voice,next.controls[voice].envelope);
+                                next.mixer.pause(voice,status.paused);
+                            }catch(const std::runtime_error &){rt.stop("SAS VAG source backend unavailable");return;}
+                        }
                         next.vag_sources[voice]=true;
                     }else{
                         if(!next.vag_sources[voice]){rt.stop("SAS playback source unavailable");return;}

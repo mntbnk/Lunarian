@@ -56,6 +56,17 @@ public:
         // been demonstrated equivalent for source replacement semantics.
         return voice.status.configured && voice.is_vag && voice.address==address && voice.encoded_bytes==bytes && voice.vag_loop==loop;
     }
+    // Replace only the decoder/source of an established owned VAG voice.
+    // Startup/resampler handover is not modeled; retain that explicit refusal.
+    void replace_active_vag(const psprecomp::GuestMemory &memory,std::size_t index,std::uint32_t address,std::uint32_t bytes,bool loop){
+        valid_index(index);auto voice=voices_[index];
+        if(!voice.is_vag || !voice.status.configured || !voice.status.playing || voice.start_delay || !voice.envelope.status().configured)
+            throw std::runtime_error("SAS active VAG replacement state unsupported");
+        if(matches_vag_source(index,address,bytes,loop))return;
+        VagDecoder decoder;decoder.configure(memory,address,bytes,loop);
+        voice.vag=decoder;voice.address=address;voice.encoded_bytes=bytes;voice.vag_loop=loop;voice.status.cursor=0;
+        voices_[index]=voice;
+    }
     void volume(std::size_t index,Volumes value) {
         valid_index(index);
         for(auto gain:{value.left,value.right,value.send_left,value.send_right})

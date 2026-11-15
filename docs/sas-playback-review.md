@@ -5,6 +5,9 @@ during an unfinished VAG release, and [identical source setup](sas-source-identi
 preserves playback without reset. Their refusals below describe this earlier
 checkpoint. Changed active sources and normal-boot/render gaps remain.
 
+Later follow-up: [established VAG replacement](sas-active-source-review.md)
+handles changed active sources after startup. Startup handover remains blocked.
+
 Correction: [key-state review](sas-key-state-review.md) replaces the original
 envelope-phase inference below with explicit held-key state. Automatic release
 does not imply that the game requested key-off.

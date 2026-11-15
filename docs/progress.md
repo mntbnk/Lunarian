@@ -2763,3 +2763,27 @@ backend rendering only; changed active sources, PCM setup, render/timing/output
 remain gaps. Nothing published; assets/generated code stay ignored. Review:
 docs/sas-key-state-review.md. No full old corpus rebuild for isolated unlinked
 work; existing build chain includes these tests.
+### Established VAG source replacement — 2026-11-15
+
+Changed sources now restart decoding/cursor on established service-owned VAG
+voices while preserving envelope height/phase, gains, held key, playing and
+pause. Actual FFIV source-wrapper cases accept pointer/length/loop/alias
+changes, show new predictor-dependent PCM immediately with old controls,
+and preserve release fades/paused state. Identical setup still does not reset.
+Startup handover remains an explicit backend refusal; unowned/manual sources
+and unsupported type changes cannot acquire ownership through replacement.
+
+Backend cases cover keyed/paused/mid-release changes, decoder-history reset,
+invalid-domain/state full rollback and transactional decode failure for bad
+replacement content. Initial and strengthened voice/wrapper tests passed
+without warnings. Existing key-state/identity/release/46-wrapper, default
+adapter and guarded missing-layout regressions pass. Logs under local/reports:
+sas-active-source-first-voices.log, -first-probe.log, -voices.log, -probe.log,
+-adapter.log and -gated.log. Normal boot still stops at AVCODEC (expected exit
+10), preserving CPU/RAM, requests and held semaphore: -native.log. Corpus 190;
+no normal adapter/provider enabled. Synthetic backend rendering only, no
+in-game audio/frame/title screen or interpreter/JIT fallback. PCM setup,
+startup handover, render/timing/output and codec/module support remain gaps.
+Assets/generated code stay ignored; nothing published. Review and next work:
+docs/sas-active-source-review.md. No full old corpus rebuild for isolated
+unlinked work; existing reproducible build chain runs the changed probes.
