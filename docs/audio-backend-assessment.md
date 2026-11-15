@@ -116,3 +116,10 @@ Follow-up: [bounded VAG decoding](sas-vag-review.md) now feeds the staged mixer
 and passes predictor, loop/history, EOF and late-error rollback tests. This
 does not enable a PSP SAS provider. Envelope timing, pitch, effects, control
 ABI and audio output remain missing; the native AVCODEC refusal is unchanged.
+
+Follow-up: an isolated [envelope backend](sas-envelope-review.md) now passes
+selected published curve/key-on/key-off height checkpoints and state/error
+checks. It remains separate from source ownership and PSP controls. Review
+also identified missing staged envelope/gain quantization parity in the
+existing direct-product mixer; do not claim PSP render compatibility from its
+numerical tests. No module availability or native checkpoint has advanced.

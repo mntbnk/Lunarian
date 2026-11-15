@@ -1571,3 +1571,12 @@ silently ending audio. Audio source/output buffers explicitly require main
 RAM; extra VRAM mirrors are unsupported. There are still no PSP SAS bindings,
 envelope/pitch/effect implementations or module provider. The game remains at
 the AVCODEC capability gate. Details: [VAG review](sas-vag-review.md).
+
+### Explicit envelope numerical backend
+
+SasEnvelope now models six configured curves and key-on/attack/decay/sustain/
+release state with tested grain-height checkpoints, strict phase boundaries
+and whole-batch rollback. It is separate from the mixer's source/voice state;
+automatic ownership, PSP controls/packed SimpleADSR and timing/quantization
+parity remain incomplete. No SAS import/provider is registered and AVCODEC
+availability is unchanged. Details: [envelope review](sas-envelope-review.md).

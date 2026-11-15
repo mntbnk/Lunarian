@@ -2362,3 +2362,35 @@ and the remaining decoder/audio service work before registering providers.
 Pitch, noise, wet effects and playback remain missing. No interpreter/JIT,
 in-game audio, rendered frame, title screen, gameplay, saves or publishing.
 Private assets and generated game code stay out of Git.
+### Explicit envelope numerical/state backend — 2026-11-15
+
+Added original SasEnvelope with six configured curve modes, key-on delay,
+attack/decay/sustain/release/off state, strict sustain-threshold crossing,
+signed raw height and clipped audible heights. No unconfigured fallback ramps
+or PSP imports/provider are added. Parameter changes and batches preserve all
+state on failure; decomposed exponential multiplication avoids intermediate
+overflow, with an explicit backend raw-domain bound.
+
+Tests match selected published PSP attack/bent/exponential and key-on/key-off
+grain-height checkpoints. Independent checks cover all modes, release/source
+end, zero rates, direct holds, negative overshoot, wide raw height, live update,
+invalid controls, split grains, late-batch rollback and real PCM envelope gains.
+The PCM case demonstrates caller staging, not production voice integration.
+The first run exposed a bent-transition test advanced one grain too far; fixed
+its count without changing the reference height or implementation. Also fixed
+three formatting warnings. Initial failure retained in ignored
+local/reports/sas-envelope-first-run.log; final strengthened run passes without
+warnings: local/reports/sas-envelope-check.log.
+
+Native baseline still refuses AVCODEC with full CPU/RAM preserved, requests
+pending and held semaphore: local/reports/sas-envelope-native-baseline.log.
+No game-PC progress. Corpus remains 190 routines; no full corpus rebuild for
+this unlinked addition. Future full builds include Test-SasEnvelope.ps1.
+
+Next: transactional envelope/source voice ownership, PSP controls/packed
+SimpleADSR and timing/quantization parity. New review gap: current direct
+Q30/Q12 mixer differs from reference rounded envelope/gain stages. Numerical
+checks are not bit-exact PSP compatibility. Source prefetch/pitch, noise,
+effects, playback and ATRAC PSP bindings remain. Native module gate stays
+closed. Scope: docs/sas-envelope-review.md. No interpreter/JIT, in-game sound,
+frame, title screen, gameplay, saves or publishing; assets/code stay ignored.
