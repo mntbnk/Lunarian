@@ -2787,3 +2787,28 @@ startup handover, render/timing/output and codec/module support remain gaps.
 Assets/generated code stay ignored; nothing published. Review and next work:
 docs/sas-active-source-review.md. No full old corpus rebuild for isolated
 unlinked work; existing reproducible build chain runs the changed probes.
+### PCM relevance and render scheduling audit — 2026-11-15
+
+Inspection-only checkpoint. Added an all-27-import SAS inventory retaining
+zero-call entries; counts reconcile with 24 direct calls/18 NIDs across 25
+executable sections. Explicit target scans now support a valid zero-hit result.
+PCM E1CD9561 is imported at 08A2F3D8 with zero direct callers, not proof of
+nonuse. Render/with-mix have direct wrapper callers 08A21328/08A2140C. Their
+functions hold lightweight mutex 08AF7F24 across render, unlock, then query
+heights on success. Static evidence only; no new caller execution claimed.
+
+PCM lifecycle is not equivalent to wiring configure/start together. Render
+needs a scheduler/job completion contract while preserving caller lock/CPU,
+output/decoder/envelope/height visibility, dispatch and failure semantics.
+Existing scheduler has no SAS wait/Media Engine queue. No immediate fake render
+success or speculative PCM binding was added. Next work and source evidence:
+docs/sas-render-contract-review.md. Full build chain now reproduces inventory
+and pinned render callers; generated reports/disassembly stay ignored.
+
+Default inventory reconciliation, positive render target and zero PCM target
+pass without warnings: local/reports/sas-render-contract-inspection.log,
+sas-render-positive-target.log and sas-pcm-zero-direct.log. Runtime tests and
+full old corpus build not rerun for inspection-only changes. Normal boot
+remains at previously verified AVCODEC gate; corpus 190 and no normal sound
+adapter/provider enabled. No title screen/frame/in-game sound or interpreter/
+JIT fallback. Assets/game code stay ignored; nothing published.

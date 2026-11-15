@@ -22,6 +22,7 @@ if($LASTEXITCODE -ne 0){throw 'Private codec sample extraction failed'}
 & "$PSScriptRoot/Build-SasGameInitProbe.ps1"
 & "$PSScriptRoot/Build-SasHostCoreProbe.ps1"
 & "$PSScriptRoot/Inspect-SasMemory.ps1"
+& "$PSScriptRoot/Inspect-SasCallsites.ps1"
 & "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-utility-modules.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-utility-modules.exe"
 if($LASTEXITCODE -ne 0){throw 'Module contract test compilation failed'}
 & "$out/test-utility-modules.exe"
