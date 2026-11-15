@@ -94,3 +94,9 @@ module-load timing, 333-MHz clock handling and wider concurrent scheduling
 remain unresolved. The earlier 222-MHz SAS policy cannot supply these times.
 Cached loop-seam parity, eager decode/cache costs and missing ATRAC3 still
 limit the underlying interface as described in the previous reviews.
+
+Follow-up (2026-11-15): an isolated DecodeData import now waits/resumes through
+modeled thread records and generated import trampolines, publishing checked
+real PCM only at event completion. Delay/identity are fixtures; the normal
+multi-thread game remains unsupported. SetData/module timing and real latency/
+shared-ME policy remain missing. See [idle decode review](atrac-idle-decode-review.md).

@@ -3149,3 +3149,28 @@ atrac-decode-job-native-baseline.log. Main corpus 190; no unchanged full rebuild
 No title/frame/in-game audio/gameplay/saves or CPU fallback. All private assets
 ignored; nothing published. Review and next validated wait/resume plus real
 latency/shared-ME work: docs/atrac-decode-job-review.md.
+### Exclusive ATRAC thread wait/resume — 2026-11-15
+
+Connected staged decode to an isolated one-thread wait/event/resume adapter.
+Tests generate zero game-body units plus 217 actual import trampolines; modeled
+Create/Start allocate the worker stack/ID. Only test DecodeData is bound, with
+real preloaded PCM and mandatory explicit delay/identity (400us/17 fixtures).
+Request freezes output/result/cursor/time; checked completion restores caller
+PC/context, publishes real PCM and advances only its event/idle counters.
+No normal binding/provider, actual PSP latency or shared ME scheduler enabled.
+
+All four samples pass exact-output/CPU/continuation and cancellation/retry tests.
+Short sample adds 21 request guards, changed policy/callback/context/event/RAM
+refusals and EOF wait/resume. Unchanged destructor cancels; changed-identity
+cleanup reports unresolved wait without pretending scheduler recovery. Host
+duplicate preserves pending stop/event. Initial callback compile and missing
+VFPU-test-capability failures retained; fixed setup without weakening runtime
+checks. Final: local/reports/atrac-idle-decode-final.log. Prior staged-job and
+interface regressions pass: atrac-idle-decode-job-regression.log and
+atrac-idle-decode-interface-regression.log. Full chain includes new suite.
+
+Existing normal binary remains AVCODEC exit 10 with CPU/RAM/semaphore intact:
+atrac-idle-decode-native-baseline.log. Main corpus 190, no new game caller body
+or unchanged full rebuild. No title/frame/in-game audio/gameplay/saves or CPU
+fallback. Assets/generated files ignored; nothing published. Evidence, limits
+and next actual caller/real latency policy work: docs/atrac-idle-decode-review.md.

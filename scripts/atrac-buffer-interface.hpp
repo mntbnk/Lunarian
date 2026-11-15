@@ -29,6 +29,8 @@ public:
     bool allocated(std::uint32_t id)const{return find(id)!=nullptr;}
     unsigned position(std::uint32_t id)const{return ready(id).track->position();}
     int loops_remaining(std::uint32_t id)const{return ready(id).track->loops_remaining();}
+    const AtracRiffInfo &info(std::uint32_t id)const{return ready(id).track->info();}
+    unsigned next_frames(std::uint32_t id)const{return ready(id).track->next_frames();}
     std::uint32_t load_complete(psprecomp::GuestMemory &memory,std::uint32_t id,std::uint32_t source,std::uint32_t length){
         require_memory(memory);
         auto *slot=find(id);if(!slot)return bad_id;

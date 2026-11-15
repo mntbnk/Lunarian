@@ -1762,3 +1762,8 @@ and publish only at a checked diagnostic completion boundary, with registry
 leases, full CPU/RAM guards and cancellation tests on all four real samples.
 Deadlines remain fixtures; no HLE/provider, PSP latency or scheduler enabled.
 See [staged decode review](atrac-decode-job-review.md).
+Follow-up (2026-11-15): an isolated DecodeData import now waits/resumes through
+modeled thread records and generated import trampolines, publishing checked
+real PCM only at event completion. Delay/identity are fixtures; the normal
+multi-thread game remains unsupported. SetData/module timing and real latency/
+shared-ME policy remain missing. See [idle decode review](atrac-idle-decode-review.md).
