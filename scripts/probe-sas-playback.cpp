@@ -45,24 +45,29 @@ int main(int argc,char **argv){try{
     call(0x08a27a80,{31,source,32,1},0,true);
     check(host().vag_sources[31] && host().mixer.status(31).configured && !host().mixer.status(31).playing && host().mixer.status(31).paused,"source setup lost pause or auto-started VAG");
     check(host().mixer.envelope_status(31).configured,"source setup did not apply stored envelope");
+    call(0x08a27a80,{31,source,32,1},0,true,true); // Inactive, paused, identical.
     call(0x08a27990,{},0x80000000,true,true);
     call(0x08a27918,{31},0x80420016,true,true);
     call(0x08a2f378,{core,0x80000000,0},0);
     call(0x08a27954,{31},0x80420016,true,true);
     call(0x08a27918,{31},0,true);
     const auto freshly_started=host().mixer;
+    call(0x08a27a80,{31,source,32,1},0,true,true); // Pending start delay.
     call(0x08a27918,{31},0x80420016,true,true);
     call(0x08a27b7c,{},0x7fffffff,true,true);
     // Render is explicitly a backend call: PSP render/timing/output remains unbound.
     host().mixer.render_enveloped(mem,{out,64});
     check(!mem.load16(out+32*4) && mem.load16(out+33*4)==16384 && mem.load16(out+63*4)==16384,"real source/key ABI failed to produce expected VAG PCM");
+    call(0x08a27a80,{31,source,32,1},0,true,true); // Buffered source/loop history.
     call(0x08a2f378,{core,0x80000000,0xffffffff},0);
     const auto paused=host().mixer;host().mixer.render_enveloped(mem,{out,64});
+    call(0x08a27a80,{31,source,32,1},0,true,true); // Paused during playback.
     check(host().mixer==paused,"pause advanced source, decoder or envelope");
     for(unsigned i=0;i<256;++i)check(!mem.load8(out+i),"paused render must be silent");
     call(0x08a27954,{31},0x80420016,true,true);
     call(0x08a2f378,{core,0x80000000,0},0);
     call(0x08a27954,{31},0,true);call(0x08a27954,{31},0x80420016,true,true);
+    call(0x08a27a80,{31,source,32,1},0,true,true); // Release must remain release.
     auto refusal=[&](unsigned entry,std::vector<unsigned> args,const std::string &reason,bool wrapper=false){
         for(unsigned i=0;i<args.size();++i)rt.cpu().gpr[4+i]=args[i];
         rt.cpu().gpr[29]=stack;rt.cpu().gpr[31]=ret;
@@ -88,7 +93,10 @@ int main(int argc,char **argv){try{
     check(host().mixer==freshly_started,"mid-fade wrapper restart failed to reset hidden state");
     host().mixer.render_enveloped(mem,{out,64});check(mem.load16(out+33*4)==16384,"mid-fade restart did not repeat real PCM");
     call(0x08a27954,{31},0,true);
-    refusal(0x08a27a80,{31,source,32,1},"SAS active source replacement unavailable",true);
+    call(0x08a27a80,{31,source,32,1},0,true,true);
+    refusal(0x08a27a80,{31,source,16,1},"SAS active source replacement unavailable",true);
+    refusal(0x08a27a80,{31,source,32,0},"SAS active source replacement unavailable",true);
+    refusal(0x08a27a80,{31,source|0x40000000,32,1},"SAS active source replacement unavailable",true);
     host().mixer.render_enveloped(mem,{out,64});
     check(mem.load16(out)==16384 && mem.load16(out+4)==8192 && !mem.load16(out+8) && !host().mixer.status(31).playing,"actual key-off did not produce real release fade");
     call(0x08a27b7c,{},0xffffffff,true,true);call(0x08a27918,{31},0,true);
@@ -115,10 +123,30 @@ int main(int argc,char **argv){try{
     call(0x08a2f378,{core,4,0},0);call(0x08a27918,{2},0,true);
     host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});
     check(!host().mixer.status(2).playing && host().mixer.status(2).ended,"nonlooping source did not end");
+    call(0x08a27a80,{2,source,16,0},0,true,true); // Preserve real EOF/cursor.
     const auto controls=host().controls[2];
     call(0x08a27a80,{2,source|0x40000000,16,0},0,true);
     check(host().controls[2]==controls,"inactive replacement lost stored controls");
     call(0x08a27918,{2},0,true);
+    // Predictor-dependent continuity through the actual source wrapper. This
+    // must preserve partially buffered history, not merely the public cursor.
+    auto history_vag=vag;history_vag.fill(0x01);history_vag[0]=history_vag[16]=0x10;
+    history_vag[1]=6;history_vag[17]=3;mem.copy_in(source+256,history_vag);
+    call(0x08a279cc,{4,2048,0xfffffc00,0,0},0,true);
+    call(0x08a2f318,{core,4,15,E::maximum,0,0,E::maximum/2},0);
+    call(0x08a2f358,{core,4,E::maximum},0);
+    call(0x08a27a80,{4,source+256,32,1},0,true);call(0x08a27918,{4},0,true);
+    host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});
+    check(host().mixer.status(4).cursor==31,"identity continuity case must have partly buffered predictor data");
+    auto uninterrupted=host().mixer;call(0x08a27a80,{4,source+256,32,1},0,true,true);
+    host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});
+    uninterrupted.render_enveloped(mem,{out+4096,64,ff4::SasPcmMixer::Layout::raw_four_planes});
+    for(unsigned i=0;i<512;++i)check(mem.load8(out+i)==mem.load8(out+4096+i),"identical source setup changed subsequent predictor PCM");
+    check(host().mixer==uninterrupted,"identical source setup changed subsequent hidden state");
+    // Identical parameters do not confer adapter ownership on a manual fixture.
+    host().mixer.configure_vag(mem,5,source+256,32,true);
+    host().mixer.envelope(5,host().controls[5].envelope);host().mixer.start(5);
+    refusal(0x08a27a80,{5,source+256,32,1},"SAS active source replacement unavailable",true);
     // Registration validates the buffer, not every encoded block. Unsupported
     // content must still fail transactionally at the point of decoding.
     mem.store8(source+128,0x50);mem.store8(source+129,0);
@@ -127,6 +155,6 @@ int main(int argc,char **argv){try{
     try{host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});}
     catch(const std::runtime_error &e){decode_refused=std::string(e.what())=="VAG predictor unsupported";}
     check(decode_refused && service.state->cores==before_decode && ram()==before_ram,"bad encoded content must not become EOF or partially commit a render");
-    std::cout<<"Guarded VAG playback passed actual FFIV source/key wrappers, release retrigger/full state reset, real release PCM, pause masks/bit31, EOF/restart and transactional errors/refusals\n";
+    std::cout<<"Guarded VAG playback passed actual FFIV source/key wrappers, identical-source preservation, release retrigger/full state reset, real release PCM, pause masks/bit31, EOF/restart and transactional errors/refusals\n";
     std::cout<<"Encoded data is synthetic; rendering uses the backend directly. PSP render/timing, PCM setup and live replacement remain unsupported; normal boot unchanged\n";
 }catch(const std::exception &e){std::cerr<<"SAS PLAYBACK PROBE FAILURE: "<<e.what()<<'\n';return 1;}}

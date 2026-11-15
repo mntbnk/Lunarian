@@ -184,3 +184,9 @@ Follow-up (2026-11-15): guarded VAG key-on during release now restarts actual
 decoder/envelope state and repeats tested PCM. Active replacement, PCM setup
 and render/timing/output remain gaps; normal boot is unchanged. See
 [release restart review](sas-release-restart-review.md).
+
+
+Follow-up (2026-11-15): identical VAG setup now preserves full decoder/envelope
+state during playback, pause, release and EOF. Changed active sources remain
+unsupported; normal boot is unchanged. See
+[identical-source review](sas-source-identity-review.md).

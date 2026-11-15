@@ -2718,3 +2718,25 @@ in-game sound, frame/title screen or interpreter/JIT fallback. Assets/generated
 code stay ignored; nothing published. Evidence, limits and next work:
 docs/sas-release-restart-review.md. No full old corpus rebuild for this isolated
 unlinked change; the existing reproducible build chain runs the changed probes.
+### Identical VAG source setup — 2026-11-15
+
+Identical source registrations now preserve state instead of refusing active
+voices or resetting inactive ones. Raw pointer, length and loop flag must all
+match an adapter-owned VAG source after validation. Changed active sources,
+including mirrored pointers, still refuse unchanged. No adoption of manual
+backend fixtures. Real guarded FFIV source-wrapper tests cover inactive,
+startup, playing, paused, release and EOF; complete host state stays equal.
+Predictor-dependent continuation matches uninterrupted output and hidden state.
+
+Initial cases passed. A stronger test initially failed compilation because a
+signed negative literal was used in an unsigned guest-register list; fixed its
+32-bit representation. Failure log retained: local/reports/sas-source-identity-
+compile-failure.log. Final strengthened probe, voice/default adapter/guarded
+init tests pass without warnings: sas-source-identity-probe.log, -voices.log,
+-adapter.log and -gated.log. Normal baseline still stops at AVCODEC with expected
+exit 10, preserved CPU/RAM, requests and held semaphore: -native.log. No normal
+boot provider/adapter enabled; main corpus 190. Synthetic backend rendering
+only; PCM setup, changed active sources, render/timing/output remain gaps.
+No title screen/in-game audio or interpreter/JIT; assets/generated code stay
+ignored and nothing published. Review: docs/sas-source-identity-review.md.
+No full old corpus rebuild for isolated unlinked work; build chain includes it.

@@ -47,8 +47,14 @@ public:
         valid_index(index);
         if(voices_[index].status.playing)throw std::runtime_error("SAS VAG active source replacement unsupported");
         Voice voice;voice.vag.configure(memory,address,bytes,loop);
-        voice.address=address;voice.encoded_bytes=bytes;voice.is_vag=true;voice.status.configured=true;
+        voice.address=address;voice.encoded_bytes=bytes;voice.is_vag=true;voice.vag_loop=loop;voice.status.configured=true;
         voices_[index]=voice;
+    }
+    bool matches_vag_source(std::size_t index,std::uint32_t address,std::uint32_t bytes,bool loop)const{
+        valid_index(index);const auto &voice=voices_[index];
+        // Raw pointer identity is intentional: mirrored addresses have not
+        // been demonstrated equivalent for source replacement semantics.
+        return voice.status.configured && voice.is_vag && voice.address==address && voice.encoded_bytes==bytes && voice.vag_loop==loop;
     }
     void volume(std::size_t index,Volumes value) {
         valid_index(index);
@@ -203,7 +209,7 @@ private:
     }
     struct Voice {
         std::uint32_t address=0,samples=0,encoded_bytes=0;std::int32_t loop_start=-1;
-        bool is_vag=false;VagDecoder vag;Volumes volumes;Status status;
+        bool is_vag=false,vag_loop=false;VagDecoder vag;Volumes volumes;Status status;
         SasEnvelope envelope;std::uint32_t start_delay=0;
         bool operator==(const Voice &)const=default;
     };

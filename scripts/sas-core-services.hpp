@@ -195,6 +195,9 @@ struct SasCoreServices {
                             (void)other;
                             if(overlaps(source,bytes,base,SasGuestCoreLayout::bytes)){rt.stop("SAS source overlaps core storage");return;}
                         }
+                        if(next.vag_sources[voice] && next.mixer.matches_vag_source(voice,source,bytes,loop!=0)){
+                            cpu.set_gpr(2,0);return;
+                        }
                         if(status.playing){rt.stop("SAS active source replacement unavailable");return;}
                         try{
                             next.mixer.configure_vag(rt.memory(),voice,source,bytes,loop!=0);
