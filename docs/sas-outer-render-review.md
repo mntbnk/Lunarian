@@ -1,5 +1,9 @@
 # Actual outer render callers — 2026-11-15
 
+Follow-up: [exclusive idle adapter](sas-idle-render-review.md) adds real host
+thread waiting/event-expiry/resume transitions to this probe. Latency remains
+an explicit test policy; multi-thread/events and calibrated timing are missing.
+
 The isolated guarded probe now executes the two real outer FFIV functions at
 08A212E0 and 08A213AC around staged render/mix completion. Actual game code
 runs the control helper's inactive-row paths, acquires a registered lightweight

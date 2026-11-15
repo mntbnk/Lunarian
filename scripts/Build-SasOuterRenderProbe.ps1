@@ -19,8 +19,14 @@ try{
     if($LASTEXITCODE -ne 0){throw 'SAS outer render compilation failed'}
     & "$out/probe-sas-outer-render.exe" $elf
     if($LASTEXITCODE -ne 0){throw 'SAS outer render behavior failed'}
+    & "$out/probe-sas-outer-render.exe" $elf --idle
+    if($LASTEXITCODE -ne 0){throw 'SAS exclusive idle render behavior failed'}
     & "$bin/g++.exe" -std=c++20 -O0 -Wall -Wextra "-I$root/external/framework-1/include" "$PSScriptRoot/test-lwmutex-services.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-lwmutex-services.exe"
     if($LASTEXITCODE -ne 0){throw 'Lightweight mutex regression compilation failed'}
     & "$out/test-lwmutex-services.exe"
     if($LASTEXITCODE -ne 0){throw 'Lightweight mutex regression failed'}
+    & "$bin/g++.exe" -std=c++20 -O0 -Wall -Wextra -DFF4_SAS_GUARDED_PROBE "-I$root/external/framework-1/include" "$PSScriptRoot/test-sas-idle-render.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-sas-idle-render.exe"
+    if($LASTEXITCODE -ne 0){throw 'SAS idle-event tests compilation failed'}
+    & "$out/test-sas-idle-render.exe"
+    if($LASTEXITCODE -ne 0){throw 'SAS idle-event tests failed'}
 }finally{$env:PATH=$previousPath}

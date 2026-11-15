@@ -2891,3 +2891,34 @@ not rebuilt for isolated work; new mutex binding is tested directly and through
 actual callers. Full build chain includes new probe. Review/next scheduler
 contract: docs/sas-outer-render-review.md. No title screen/in-game audio/frame,
 interpreter/JIT fallback or publishing. Assets/generated game code stay ignored.
+### Exclusive sound-event scheduler adapter — 2026-11-15
+
+Added a bounded adapter to existing ThreadServices: one started owner verified
+against runtime UID/generation, no competing thread/event. It stages real sound,
+saves the import context, marks thread waiting with an ordered deadline, then
+on checked completion advances virtual time, commits output/voice/result and
+restores that same running thread/return PC. Sound/idle counters advance, not
+DelayThread syscall counters. Intact cancellation/destruction publishes nothing;
+stale owners/events/contexts refuse. No default latency policy exists.
+
+Outer --idle probe creates/starts a worker through actual modeled PSP imports,
+allocates its stack and uses the existing bootstrap activation. Recompiled
+lock/render/unlock/query/copy paths pass with real waiting/running transitions.
+Worker setup, manager/inactive rows and 400us latency are explicit test policy,
+not normal FFIV startup or calibrated PSP timing. Unit tests cover 16 unsupported
+request states, completion tampering, stale lease, cancellation/destruction and
+real PCM/context/clock commits. Initial behavior passed with existing optional
+initializer warnings; explicit empty optional defaults removed warnings without
+semantic change. Final outer/unit/mutex run passes without warnings:
+local/reports/sas-idle-render-probe.log; first evidence in -first-run.log.
+Existing idle-delay/sleep regressions pass in -delay-regression.log and
+-sleep-regression.log. Full chain includes both outer modes and unit checks.
+
+Still exclusive snapshot model: no competing events/threads, Media Engine queue,
+active control rows or Windows audio. Latency absent by default, unsupported
+ownership mutations require recovery before driver destruction. Existing native
+executable remains at AVCODEC with expected exit 10 and preserved CPU/RAM,
+requests/semaphore: -native.log. No old corpus rebuild, corpus 190, no normal
+adapter/provider enabled. No title screen/in-game sound/frame or interpreter/
+JIT fallback. Assets/generated game code ignored; nothing published. Review/
+next supported timing/event policy: docs/sas-idle-render-review.md.

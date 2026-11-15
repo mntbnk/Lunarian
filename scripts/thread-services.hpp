@@ -15,14 +15,14 @@ struct DormantThread {
     bool ready=false;
     bool running=false;
     psprecomp::AllegrexContext context{};
-    std::optional<std::uint32_t> waiting_semaphore;
+    std::optional<std::uint32_t> waiting_semaphore{};
     bool sleeping=false;
     std::uint32_t wakeup_count=0;
-    std::optional<std::uint64_t> delay_until;
+    std::optional<std::uint64_t> delay_until{};
     bool vblank_wait=false;
     std::uint64_t timer_order=0;
     bool started=false;
-    std::optional<std::uint32_t> waiting_umd;
+    std::optional<std::uint32_t> waiting_umd{};
 };
 // Diagnostic reservation only, disjoint from the loaded ELF and root stack.
 // Bootstrap activation, worker readiness and optional deferred StartThread

@@ -225,3 +225,10 @@ Follow-up (2026-11-15): actual outer callers now pass registered lock/render/
 unlock/height-copy tests with explicit manager/thread/timing fixtures and
 inactive control rows. Ordinary uncontended lock import is modeled; waits
 remain unsupported. See [outer-render review](sas-outer-render-review.md).
+
+
+Follow-up (2026-11-15): an exclusive single-thread sound-event adapter now
+models waiting, virtual expiry and checked resume using ThreadServices. The
+AOT outer probe creates/starts its worker through modeled PSP imports. 400us
+latency remains a test policy; no default latency or normal binding exists.
+See [idle-render review](sas-idle-render-review.md).
