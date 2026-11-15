@@ -1788,3 +1788,11 @@ exclusive registry lease with decode jobs. Four sample tests and old decode/
 idle regressions pass; failed/cancelled replacement retains old playback.
 This is not a normal SetData binding, shared-ME/mixer model or module provider.
 See [SetData job review](atrac-setdata-job-review.md).
+
+The exclusive SetData wait and native setup probe now pass (2026-11-15): real
+kernel mutex construction/dispatch, ID acquisition, staged load and original
+continuation through five setup states and metadata queries on four sources.
+No normal binding was enabled. Source record/worker/timing and source-cache
+coherency remain explicit probe assumptions; normal loading, shared-ME mixing
+and module capability registration remain missing. See
+[native setup review](atrac-setup-review.md).

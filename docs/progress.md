@@ -3268,3 +3268,29 @@ Normal host still expected AVCODEC exit ten with CPU/RAM/semaphore preserved:
 atrac-setdata-native-baseline.log. Main corpus 190, no title/frame/gameplay/
 saves/normal audio or CPU fallback. Private data ignored; nothing published.
 Review/limits/next native setup-wait integration: docs/atrac-setdata-job-review.md.
+
+### Native source setup through staged loading — 2026-11-15
+
+Added an exclusive SetData wait driver and a seven-unit isolated AOT probe.
+The actual setup routine now acquires a real modeled mutex, requests its own
+decoder ID, loads real source bytes through the staged wait, resumes and
+executes five complete state calls with real queries and lock releases.
+Four private sources pass 20 native calls total; source record, caller, 700us
+policy and coherent source-cache corridor remain explicit fixtures. Cache
+maintenance is first left unbound to expose its real requirement. This does
+not capture normal source loading or demonstrate in-game playback.
+
+Tests check pending/resumed CPU/RAM, metadata/stack outputs, mutex ownership,
+register/FPU preservation and whole RAM outside 128 bytes of native stack
+scratch. 23 request guards, altered-state resume refusals, native cancellation/
+retry and both valid/unresolved destructor paths pass. An expanded assertion
+first expected the numeric cache NID instead of its registered function name;
+fixed to check the exact observed name and PC. Final clean run:
+local/reports/atrac-setup-final.log. Staged-load regression passes too.
+
+Main module build includes the new suite; unchanged full chain not rerun.
+Normal host still expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+atrac-setup-native-baseline.log. Main corpus 190 unchanged; seven-unit probe
+is separate. No title/frame/gameplay/saves/normal audio or CPU fallback.
+Private data ignored, nothing published. Review/limits/next source handoff:
+docs/atrac-setup-review.md.
