@@ -2627,3 +2627,45 @@ test. Scope: docs/sas-wrapper-guard-review.md. Next: broaden reviewed access
 protection and establish host-core defaults/control ownership before changing
 layout policy. Codec/module, timing, effects and playback gaps remain. No
 interpreter/JIT, in-game audio, frame, title screen, gameplay, saves or publishing.
+### Guarded host-owned core defaults and parameter services — 2026-11-15
+
+Added an explicit FF4_SAS_GUARDED_PROBE-only host-core mode for the fixed guarded
+address. It prepares reference-based 32-voice/control/effect defaults while
+leaving the opaque guest bytes untouched. The real recompiled init wrapper
+now returns success and sets its own flag in this isolated experiment. Import
+histogram confirms only init is called on that normal path; no forced success
+or setter calls are used to reach conditional loop sites. No query/layout
+fixtures are used in the new host-core cases. The prerequisite 46-case wrapper
+suite remains separate and keeps its documented mode-query fixtures.
+
+Six real parameter handlers now stage/store volume, unity pitch, packed and
+masked envelope controls and bounded sustain. Configured backend voices are
+synchronized before commit. Defaults, queries, real wrapper ABI, errors,
+unsupported domains, exact RAM writes and alias reinitialization pass. A
+synthetic source/key-on fixture tests real live volume and release changes in
+PCM while preserving full decoder/envelope state. PSP source/playback bindings
+remain missing, as do effects/render; they still stop without success.
+
+First run failed a test's stale native map reference after reinit; reacquire
+by guest address fixed it without changing init behavior. Also fixed one test
+formatting warning. Original log: local/reports/sas-host-core-first-run.log.
+Strengthened final run passes without warnings: sas-host-core-probe.log.
+Legacy default-gate adapter and guarded init regressions pass in
+sas-host-core-adapter-regression.log and sas-host-core-gated-regression.log.
+
+This mode requires compile-time and explicit setup opt-in; normal builds have
+no enable method and the adapter is not installed in normal boot. AVCODEC still
+refuses with CPU/RAM, requests and semaphore preserved:
+local/reports/sas-host-core-native-baseline.log. Main corpus remains 190 routines;
+no boot/title-screen advance. No full old corpus rebuild for isolated work;
+future full reproductions include the host-core experiment. Scope:
+docs/sas-host-core-review.md. Next: source/control lifecycle and actual playback
+bindings under protection, then render timing/broader guarded coverage. Codec/
+module, effects and output gaps remain. No interpreter/JIT, in-game audio,
+frame, title screen, gameplay, saves or publishing; generated/private files
+remain ignored.
+Review follow-up: zero effective masks in rate/mode updates now return after
+core/voice validation without attaching an envelope or changing backend ownership.
+Regression cases use a playing, manually controlled voice and invalid unselected
+arguments; complete host state remains equal. The guarded host-core probe and
+default-policy adapter regression both pass after this fix.

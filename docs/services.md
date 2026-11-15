@@ -1643,3 +1643,13 @@ core bytes untouched. A marked mode-query fixture exercises effect branches;
 other service boundaries stop without successful results. Three post-init
 loop calls and normal-boot coverage remain unproven. Scope:
 [wrapper guard review](sas-wrapper-guard-review.md).
+### Compile-restricted host-owned core experiment
+
+In the guarded isolated build, real init now creates host control defaults and
+the recompiled FFIV wrapper completes/sets its flag without writing opaque
+firmware bytes. Six actual parameter handlers store/synchronize volume, unity
+pitch and envelope controls transactionally. Real queries replace fixtures in
+these new host-core cases. Playback/effects/render and unsupported domains
+still stop. Normal builds cannot select the compile-restricted enable method
+and retain the layout/module gates. Scope:
+[host-core experiment](sas-host-core-review.md).

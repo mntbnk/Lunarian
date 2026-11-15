@@ -165,3 +165,11 @@ No tested prefix/guard path accesses opaque core bytes. Mode-query responses
 are explicit test fixtures; other operations halt without fake DSP success.
 This supports further host-core work but does not enable layout/module gates
 or establish whole-game opaque-core safety. The normal boot stop is unchanged.
+Follow-up: [the guarded host-core experiment](sas-host-core-review.md) now lets
+the actual isolated init wrapper finish using reference-based host defaults,
+without guest firmware pointers or fabricated init/query returns. Real control
+handlers persist state and synchronize with a synthetic live source fixture.
+The experiment needs an explicit compile-time/run-setup opt-in and the reviewed
+core guard. It is not installed in normal boot, whose layout/module gates and
+AVCODEC checkpoint remain unchanged. Playback/render/effects and codec work
+are still incomplete.

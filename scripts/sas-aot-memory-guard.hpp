@@ -6,6 +6,7 @@ namespace ff4 {
 // must stop instead of reading guessed firmware bytes. Not used by normal boot.
 class SasAotMemoryGuard {
 public:
+    static constexpr std::uint32_t begin=0x08b08980,end=0x08b097a0;
     explicit SasAotMemoryGuard(psprecomp::GuestMemory::AotFastView &view):view_(view){}
     std::uint8_t aot_load8(std::uint32_t address)const{check(address,1,false);return view_.aot_load8(address);}
     std::uint16_t aot_load16(std::uint32_t address)const{check(address,2,false);return view_.aot_load16(address);}
@@ -17,7 +18,7 @@ private:
     psprecomp::GuestMemory::AotFastView &view_;
     static void check(std::uint32_t address,unsigned length,bool write){
         const std::uint64_t first=psprecomp::GuestMemory::canonical(address);
-        if(first<0x08b097a0 && first+length>0x08b08980)
+        if(first<end && first+length>begin)
             throw std::runtime_error(write?"Direct AOT write to opaque SAS core":"Direct AOT read from opaque SAS core");
     }
 };
