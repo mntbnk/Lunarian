@@ -1,4 +1,5 @@
 #include "atrac-idle-decode.hpp"
+#include "manager-checks.hpp"
 #include "psprecomp/elf32.hpp"
 #include <fstream>
 #include <iostream>
@@ -26,11 +27,28 @@ static Defaults constructor_prefix(const char *path){
     put(expected,frame+48,ret);rt.run(0x0892bf90,10000);
     check(rt.stop_reason()=="No recompiled function registered at 0x089319DC"&&cpu.pc==0x089319dc&&cpu.gpr[31]==0x0892bfdc,"Constructor must stop at genuine missing allocator-manager lock");
     same_ram(mem,expected,"Constructor prefix wrote beyond defaults/real prologue");
-    std::cout<<"Actual manager constructor stored grain=512/stride=2048, then stopped at untranslated manager lock; initialization not completed\n";
+    std::cout<<"Isolated constructor prefix stored grain=512/stride=2048; lock absent only from this narrow probe\n";
     return {mem.load32(config),mem.load32(config+4)};
 }
-static void run(const char *path,const std::vector<std::uint8_t> &input,unsigned index,Defaults defaults){
+static void run(const char *path,const std::vector<std::uint8_t> &input,unsigned index,Defaults defaults,const char *context){
     psprecomp::Runtime rt;load(rt,path);auto &mem=rt.memory();auto &cpu=rt.cpu();
+    unsigned active_config=config;
+    if(context){
+        std::ifstream capture(context,std::ios::binary);check(bool(capture),"Manager context missing");
+        const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(capture)),{});
+        check(bytes.size()==mem.size(),"Manager context RAM size mismatch");mem.copy_in(psprecomp::GuestMemory::kPhysicalBase,bytes);
+        const auto manager=mem.load32(0x08aca1d8),size=mem.load32(manager+4);const auto heap=ff4::inspect_manager(rt,manager,size);
+        check(heap.blocks.size()==101&&heap.used==57872,"Manager context is not the reviewed boot checkpoint");
+        active_config=mem.load32(0x08aca178);
+        check(std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &b){return b.used&&b.header+16==active_config&&b.size==0x8bf0;}),"Published sound manager lacks real heap allocation");
+        check(mem.load32(active_config)==defaults.frames&&mem.load32(active_config+4)==defaults.stride,"Initialized manager defaults differ from prefix");
+        // The source/worker/ring remain isolated fixtures in unused heap storage.
+        // No allocator or normal boot continuation runs after these writes.
+        for(const auto &[start,length]:std::array<std::pair<unsigned,unsigned>,5>{{{source,unsigned(input.size())},{work,8192},{ring,4096},{object,0x40},{name,14}}}){
+            check(mem.contains(start,length),"Context fixture range outside RAM");
+            for(const auto &b:heap.blocks)if(b.used)check(std::uint64_t(start)+length<=b.header||std::uint64_t(b.header)+16+b.size<=start,"Context fixture overlaps live heap allocation");
+        }
+    }
     rt.register_function(ret,[](auto &r,auto &){r.stop("Default-grain caller returned");},"probe_return");
     ff4::ThreadServices threads;threads.allow_user_workers=true;threads.allow_wait_switches=true;threads.allow_vfpu_threads=true;
     threads.can_handoff=[]{return true;};threads.has_pending_callbacks=[](auto){return false;};threads.bind(rt);threads.bind_start(rt);
@@ -43,7 +61,8 @@ static void run(const char *path,const std::vector<std::uint8_t> &input,unsigned
     mem.copy_in(source,input);Adapter adapter(mem);check(adapter.acquire(0x1000)==0&&adapter.load_complete(mem,0,source,input.size())==0,"Track preload failed");
     mem.zero(object,0x40);mem.store32(object+0x1c,ring);mem.store32(object+0x20,index);mem.store32(object+0x28,work);
     check(defaults.frames==512&&defaults.stride==2048,"Unreviewed manager defaults");
-    mem.store32(config,defaults.frames);mem.store32(config+4,defaults.stride);mem.store32(0x08aca178,config);
+    if(!context){mem.store32(config,defaults.frames);mem.store32(config+4,defaults.stride);mem.store32(0x08aca178,config);}
+    check(mem.load32(0x08aca178)==active_config,"Manager publication changed");
     std::vector<std::uint8_t> poison(4096,0xa5);mem.copy_in(ring,poison);
     psprecomp::GuestMemory reference(mem.size());reference.copy_in(psprecomp::GuestMemory::kPhysicalBase,mem.bytes());Adapter oracle(reference);
     check(oracle.acquire(0x1000)==0&&oracle.load_complete(reference,0,source,input.size())==0,"Oracle preload failed");
@@ -90,6 +109,6 @@ static void run(const char *path,const std::vector<std::uint8_t> &input,unsigned
     }
     check(total_output==1024&&driver.requests==requests&&driver.completions==requests,"Default-grain totals mismatch");
 }
-int main(int argc,char **argv){try{check(argc==3,"usage: probe-atrac-default-grain elf private-sample");const auto defaults=constructor_prefix(argv[1]);std::ifstream file(argv[2],std::ios::binary);check(bool(file),"Private sample missing");const std::vector<std::uint8_t> input((std::istreambuf_iterator<char>(file)),{});
-    run(argv[1],input,0,defaults);run(argv[1],input,1,defaults);std::cout<<"Constructor defaults and native 512-frame refill/copy paths passed; full manager initialization, outer caller and actual latency remain missing\n";
+int main(int argc,char **argv){try{check(argc==3||argc==4,"usage: probe-atrac-default-grain elf private-sample [private-manager-ram]");const auto defaults=constructor_prefix(argv[1]);std::ifstream file(argv[2],std::ios::binary);check(bool(file),"Private sample missing");const std::vector<std::uint8_t> input((std::istreambuf_iterator<char>(file)),{});
+    run(argv[1],input,0,defaults,argc==4?argv[3]:nullptr);run(argv[1],input,1,defaults,argc==4?argv[3]:nullptr);std::cout<<(argc==4?"Real initialized manager context":"Fixture manager context")<<": native 512-frame refill/copy paths passed; source loading, outer caller and actual latency remain unintegrated\n";
 }catch(const std::exception &e){std::cerr<<"ATRAC DEFAULT GRAIN FAILURE: "<<e.what()<<'\n';return 1;}}

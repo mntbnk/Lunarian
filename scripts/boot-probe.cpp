@@ -30,6 +30,9 @@
 #include "psprecomp/elf32.hpp"
 #include <iostream>
 #include <set>
+#ifdef FF4_EXPORT_SOUND_CONTEXT
+#include <fstream>
+#endif
 namespace psprecomp { void register_generated_functions(Runtime &); }
 static std::set<std::uint32_t> constructor_targets, constructors_entered;
 static void count_outer(psprecomp::Runtime &,psprecomp::AllegrexContext &,std::uint32_t pc,std::int32_t) {
@@ -258,6 +261,20 @@ int main(int argc, char **argv) {
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
                                         ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads,exit_status,callback_wait);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
+#ifdef FF4_EXPORT_SOUND_CONTEXT
+                                        // A private diagnostic capture, after the real constructor,
+                                        // allocator and lock checks. Never resume this snapshot as boot.
+                                        if (!thread_args || wakeups) throw std::runtime_error("Unexpected sound export checkpoint");
+                                        const auto destination=std::filesystem::path(argv[1]).parent_path().parent_path()/"atrac-manager-context"/"ram.bin";
+                                        std::filesystem::create_directories(destination.parent_path());
+                                        std::ofstream capture(destination,std::ios::binary|std::ios::trunc);
+                                        const auto &bytes=runtime.memory().bytes();
+                                        capture.write(reinterpret_cast<const char *>(bytes.data()),bytes.size());
+                                        capture.close();
+                                        if (!capture) throw std::runtime_error("Sound context capture failed");
+                                        std::cout << "Exported checked native sound-manager RAM; no CPU/thread continuation exported\n";
+                                        return 0;
+#endif
                                         if (thread_args) ff4::check_sound_pools(runtime,manager,size,mutexes);
                                         if (!kernel_mutexes) ff4::check_sound_subworker_request(runtime,manager,size);
                                         else {

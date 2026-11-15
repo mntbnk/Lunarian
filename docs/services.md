@@ -1775,5 +1775,8 @@ claimed. See [native caller review](atrac-caller-review.md).
 Follow-up (2026-11-15): the actual shared-manager constructor proves 512-frame/
 2048-byte defaults before its explicit missing-in-probe allocator boundary.
 Native caller tests now cover those values and multiple/refill decode waits
-on all four sources. Full manager initialization, outer processing and real
-timing remain missing. See [manager defaults review](atrac-manager-defaults-review.md).
+on all four sources. Full manager initialization was already exercised by the
+canonical boot harness; its real allocated/published manager now passes the
+same refill cases without rewriting the configuration or global pointer.
+Outer processing, source loading and real timing remain unintegrated. See
+[manager context review](atrac-manager-context-review.md).

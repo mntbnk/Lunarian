@@ -118,5 +118,7 @@ inapplicable to the known boot clock request.
 Follow-up (2026-11-15): the actual shared-manager constructor proves 512-frame/
 2048-byte defaults before its explicit missing-in-probe allocator boundary.
 Native caller tests now cover those values and multiple/refill decode waits
-on all four sources. Full manager initialization, outer processing and real
-timing remain missing. See [manager defaults review](atrac-manager-defaults-review.md).
+on all four sources. Outer processing and real timing remain unintegrated.
+The complete manager was already constructed in the canonical boot harness;
+its context is now reused by the refill tests. See
+[manager context review](atrac-manager-context-review.md).

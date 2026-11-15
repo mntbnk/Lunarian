@@ -3224,3 +3224,27 @@ full rebuild; five-unit probe remains separate. No title/frame/in-game audio/
 gameplay/saves or CPU fallback. Private assets ignored; nothing published.
 Review and next actual initialization/outer-context work:
 docs/atrac-manager-defaults-review.md.
+
+### Reused actual initialized sound manager — 2026-11-15
+
+Corrected a scope mistake: full sound-manager construction, allocation, locks
+and 32 slots already pass in the canonical boot harness. The absent lock in
+the five-unit audio probe was never a normal boot blocker. A dedicated export
+build now captures checked boot RAM at the thread-argument checkpoint. The
+native refill tests read the actual published/allocated manager without
+replacing its pointer or configuration; all 16 calls on four sources pass.
+Source/ring/worker setup and 400us latency remain fixtures. No running scheduler
+is restored from RAM and no normal boot continuation runs after fixture writes.
+
+Build-AtracManagerContextProbe.ps1 reproduces the capture and tests; the main
+module-contract build now includes it. Existing isolated cases still pass.
+Changed captured configuration is explicitly rejected, not overwritten.
+First run: local/reports/atrac-manager-context-first.log; rejection:
+atrac-manager-context-rejection.log. The exporter build has 79 existing
+harness/generated-code warnings, detailed in docs/atrac-manager-context-review.md.
+
+Normal baseline remains expected AVCODEC exit ten with CPU/RAM/semaphore
+preserved: atrac-manager-context-native-baseline.log. Main corpus 190; no
+unchanged full-chain rebuild, title/frame, gameplay, saves or normal audio.
+No CPU interpreter/JIT fallback. Private RAM/assets ignored; nothing published.
+Next: normal source creation/SetData and the outer source/control path.

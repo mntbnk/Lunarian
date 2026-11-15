@@ -6,8 +6,10 @@ word and 2048 into its second. Those are the fields used by the decoded-grain
 caller for request size and ring stride. The earlier 64/256 test values were
 fixtures, not the constructor defaults. They remain useful small-case coverage;
 new tests now use the observed 512/2048 values as well.
-These are the constructor's initial stores. Later setup may change them; the
-configuration selected by a complete normal boot remains unverified.
+These are the constructor's initial stores. The subsequent context review also
+confirms them after full native manager construction at the boot thread-argument
+checkpoint; later gameplay configuration remains unverified. See
+atrac-manager-context-review.md.
 
 The global getter at 0892DBA8 reads 08ACA178. Inspection found the store at
 0892C3BC, after initializer code allocates 0x8BE8 bytes and invokes constructor
@@ -100,8 +102,10 @@ rebuild, title/frame, gameplay, saves or in-game audio output claimed. Host PSP
 service emulation remains; no CPU interpreter/JIT fallback was introduced.
 Nothing published.
 
-Next: bring the real manager initialization/allocator context and the outer
-source-processing helpers into review before enabling that path. Real latency/
+Follow-up: the real manager initialization/allocator context was already tested
+by the canonical boot harness; its reuse is now covered in
+atrac-manager-context-review.md. Next review the outer source-processing helpers
+and normal source loading before enabling that path. Real latency/
 shared-ME scheduling, SetData/module timing, normal multi-thread operation,
 cached-loop parity, ATRAC3 fallback and Windows audio output remain missing.
 The optional 222-MHz SAS estimate still does not apply to the 333/333/166 boot
