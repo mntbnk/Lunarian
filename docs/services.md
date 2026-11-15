@@ -1608,3 +1608,12 @@ packed vectors, all low words individually, all masks and live PCM/VAG changes
 pass. These are backend operations, not PSP bindings/default/error semantics.
 All game SAS imports remain unbound and AVCODEC availability unchanged. Scope:
 [envelope-control review](sas-envelope-controls-review.md).
+### Gated SAS core/query adapter
+
+An isolated adapter now validates initialization and implements state queries
+through Runtime imports in tests. Valid production initialization explicitly
+stops because the complete 3616-byte guest layout/defaults are not implemented;
+no guessed 64-byte clear or driver pointer is used. Synthetic test layouts
+exercise exact commit, identity, real mixer-derived queries and rollback, and
+are never installed in the game. This adapter remains unbound in the FFIV
+host. Scope: [core adapter review](sas-core-services-review.md).

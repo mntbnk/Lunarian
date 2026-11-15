@@ -141,3 +141,9 @@ Tests cover all low words independently, masked validation and actual PCM/VAG
 behavior. PSP default/core/error/argument and paused key-off semantics still
 need an adapter; the backend is not a drop-in service implementation. No game
 provider or native checkpoint changes.
+Follow-up: the [core/query adapter review](sas-core-services-review.md) found
+the pinned VCS init clears only 64 bytes while the SDK core occupies 3616.
+Private Media Engine pointers/defaults remain unverified. The new isolated
+adapter gates valid init on a real layout implementation; no production one
+is supplied. Runtime-dispatch tests use marked synthetic layouts for exact
+commit/query/lifetime tests. No game binding/provider or native progress.

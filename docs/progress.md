@@ -2492,3 +2492,38 @@ and bounded sustain rules are not a claim of exact PSP service semantics.
 Pitch/source timing, noise/effects, playback and ATRAC bindings remain. No
 provider, interpreter/JIT, in-game audio, frame, title screen, gameplay, saves
 or publishing. Private assets and generated game code stay out of Git.
+### Gated SAS core/query adapter foundation — 2026-11-15
+
+Added isolated Runtime import handlers for initialization validation and six
+core queries. Research identified a new concrete layout gap: VCS clears 64
+bytes, whereas SDK SceSasCore is 3616 bytes and the reverse-engineered structure
+contains uncertain Media Engine pointers/mirrors. Valid init explicitly stops
+at missing layout capability; no guest fields or hardware pointers are guessed.
+No production layout implementation or module provider exists yet, and the
+adapter is not bound into the game. Corpus remains 190 routines.
+
+Synthetic layout fixtures, never installed in the game, test exact 3616-byte
+commit, host-state replacement, alias identity, independent cores and lifetime.
+Queries derive end/pause/height values from actual mixer/envelope state,
+including voice 31 and negative overshoot. All-height output stages a checked
+128-byte little-endian write, with canaries/full-RAM extent checks. Argument
+errors, missing capability, throwing builders, overlap and capacity preserve
+full caller CPU/RAM and existing cores. Render remains explicitly unbound.
+
+First test compilation failed a mixed-type auto declaration; fixed it. Removed
+a large thread-helper dependency that introduced unrelated aggregate warnings,
+using direct bitwise CPU-field comparison instead. Initial evidence retained:
+local/reports/sas-core-services-first-run.log. Strengthened tests pass without
+warnings: local/reports/sas-core-services-check.log. No runtime test failure.
+
+Native baseline still refuses AVCODEC with CPU/RAM, pending requests and held
+semaphore preserved: local/reports/sas-core-services-native-baseline.log. No
+game-PC advancement or full corpus rebuild for this unlinked adapter. Future
+full builds include Test-SasCoreServices.ps1. Scope: docs/sas-core-services-review.md.
+
+Next: establish production guest layout/defaults and inspect actual FFIV use
+before enabling initialization, then PSP controls/source changes and rendering
+scheduling. Strict backend bounds are not full PSP error parity. Pitch/source
+timing, effects, playback and ATRAC bindings remain. No fake provider,
+interpreter/JIT, in-game sound, frame, title screen, gameplay, saves or
+publishing. Private assets and generated game code remain ignored.
