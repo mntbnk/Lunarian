@@ -1724,3 +1724,9 @@ Audit (2026-11-15): actual game clock requests come through a parameter-driven
 wrapper. Equal CPU MHz skips the setter and does not prove PLL/bus; captured
 requests are not completed transitions. No normal clock provider added. See
 [clock-provenance review](power-clock-provenance-review.md).
+
+
+Follow-up (2026-11-15): the actual recompiled command dispatcher selects the
+clock handler through an unmodified relocated table for command 0x80. Command/
+argument data remain fixtures; normal clock provenance is still unresolved.
+See [indirect dispatch review](power-dispatch-review.md).

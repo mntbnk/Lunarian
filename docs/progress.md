@@ -2975,3 +2975,29 @@ and stepped transition timing remain unknown; 222 timing stays probe-only.
 No title screen/frame/in-game sound, Windows output or interpreter/JIT fallback.
 Private assets/generated code ignored; nothing published. Evidence and next
 clock/argument work: docs/power-clock-provenance-review.md.
+### Indirect clock-command dispatch — 2026-11-15
+
+Found the sole relocated stored pointer 08A30E5C -> clock entry 0880F838 and
+encoded references to its table. A new native AOT dispatcher unit at 089228A4
+selects the unmodified eight-byte record for command 0x80 and invokes the real
+handler through jalr at 08922A28. Input 0x180 follows the actual byte-mask path.
+No host dispatcher/table patch or CPU interpreter/JIT fallback. Real normal
+command/argument data and clock profile remain unknown.
+
+Added initialized-word/R32 and encoded HI/LO reference inspection, keeping
+unresolved low-half candidates separate from proven dataflow. Expanded power
+probe to four guarded units and 21 execution cases across direct/80/180 modes.
+Exact dispatcher/nested stack, cursor/index/full-RAM writes, stopped CPU and
+returns pass. CPU queries and literal arguments remain explicit fixtures;
+setters always stop without successful transition or fabricated clock state.
+Intermediate scanner formatting warning fixed. Initial automated compile
+failed for missing algorithm include; fixed, failure retained in local/reports/
+power-dispatch-first-run.log. Final checks pass without warnings:
+power-dispatch-probe.log. Full chain includes expanded checks; no runtime
+sound/scheduler changes or old corpus rebuild.
+
+Existing native executable remains at AVCODEC, expected exit 10, preserved
+CPU/RAM, requests/semaphore: power-dispatch-native.log. Corpus 190, no normal
+clock/sound provider enabled. No title screen/frame/in-game audio or Windows
+sound; private assets/generated code ignored and nothing published. Review and
+next real command-context/stream trace: docs/power-dispatch-review.md.

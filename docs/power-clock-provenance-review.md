@@ -1,5 +1,9 @@
 # FFIV clock-request provenance — 2026-11-15
 
+Follow-up: [indirect command dispatch](power-dispatch-review.md) proves a route
+through the actual relocated table for command 0x80 in a controlled AOT probe.
+Normal command/argument data and clock state remain unproven.
+
 The executable imports three scePower services: callback registration 04B7766E,
 SetClockFrequency630 469989AD and GetCpuClockFrequencyInt FDB5BFE9. The normal
 runtime models callback registration only; this checkpoint adds no successful

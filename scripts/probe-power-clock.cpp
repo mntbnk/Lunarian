@@ -2,6 +2,7 @@
 #include "psprecomp/elf32.hpp"
 #include <iostream>
 #include <optional>
+#include <algorithm>
 namespace psprecomp {void register_generated_functions(Runtime &);}
 static constexpr unsigned context=0x08850000,data=0x08851000,stack=0x09fff000,ret=0x09ffe000;
 static void check(bool ok,const char *why){if(!ok)throw std::runtime_error(why);}
@@ -11,13 +12,16 @@ static bool same_cpu(const psprecomp::AllegrexContext &a,const psprecomp::Allegr
         std::bit_cast<std::array<unsigned,128>>(a.vfpu)==std::bit_cast<std::array<unsigned,128>>(b.vfpu);
 }
 int main(int argc,char **argv){try{
-    if(argc!=2)throw std::runtime_error("usage: probe-power-clock elf");
+    if(argc<2 || argc>3 || (argc==3 && std::string(argv[2])!="80" && std::string(argv[2])!="180"))throw std::runtime_error("usage: probe-power-clock elf [80|180]");
+    const bool dispatch=argc==3;const auto opcode=dispatch?static_cast<unsigned>(std::stoul(argv[2],nullptr,16)):0;
     struct Case {unsigned requested;std::optional<unsigned> cpu;unsigned bus;};
     const Case cases[]{{222,333,111},{333,222,166},{221,222,110},{0,222,0},{222,222,111},{333,333,166},{222,{},111}};
     unsigned captures=0,skips=0,queries=0;
     for(const auto &test:cases){
         psprecomp::Runtime rt;auto &mem=rt.memory();const auto elf=psprecomp::Elf32Image::from_file(argv[1]);
         const auto reloc=elf.load_and_relocate(mem);check(!reloc.invalid && !reloc.unsupported,"ELF relocation failed");
+        check(mem.load32(0x08a30e58)==0 && mem.load32(0x08a30e5c)==0x0880f838,"actual relocated dispatch record differs");
+        const auto sites=elf.relocation_sites();check(std::any_of(sites.begin(),sites.end(),[](const auto &r){return r.type==2 && r.patch_address==0x08a30e5c;}),"dispatch pointer must have an actual R32 relocation");
         psprecomp::register_generated_functions(rt);rt.register_function(ret,[](auto &rt,auto &){rt.stop("Clock argument caller returned");},"probe_return");
         // Only the literal argument path is selected by this explicit context.
         // No actual game parameter stream or starting hardware clock is assumed.
@@ -39,12 +43,14 @@ int main(int argc,char **argv){try{
         auto &cpu=rt.cpu();for(unsigned i=1;i<32;++i)cpu.gpr[i]=0x12340000+i;
         for(unsigned i=0;i<32;++i)cpu.set_fpr_bits(i,0x7fc00000+i);
         for(unsigned i=0;i<128;++i)cpu.vfpu[i]=std::bit_cast<float>(0x7fc01000u+i);
-        cpu.hi=0xabcdef01;cpu.lo=0x23456789;cpu.gpr[4]=context;cpu.gpr[29]=stack;cpu.gpr[31]=ret;
+        cpu.hi=0xabcdef01;cpu.lo=0x23456789;cpu.gpr[4]=context;cpu.gpr[5]=opcode;cpu.gpr[29]=stack;cpu.gpr[31]=ret;
         const auto initial=cpu;auto expected=mem.bytes();
         auto put=[&](unsigned address,unsigned value){for(unsigned b=0;b<4;++b)expected[address-psprecomp::GuestMemory::kPhysicalBase+b]=(value>>(8*b))&255;};
         put(context+0x30,data+4);expected[context+0x44-psprecomp::GuestMemory::kPhysicalBase]=1;
-        put(stack-16,ret);put(stack-32,initial.gpr[16]);put(stack-28,0x0880f850);
-        rt.run(0x0880f838,10000);
+        const unsigned argument_stack=stack-(dispatch?16:0);
+        if(dispatch)put(stack-16,ret);
+        put(argument_stack-16,dispatch?0x08922a30:ret);put(argument_stack-32,initial.gpr[16]);put(argument_stack-28,0x0880f850);
+        rt.run(dispatch?0x089228a4:0x0880f838,10000);
         check(mem.bytes()==expected,"clock path changed RAM beyond actual argument cursor/index and saved stack words");
         if(!test.cpu){check(!captured && boundary && rt.stop_reason()=="CPU clock provenance unavailable" && same_cpu(cpu,*boundary),"unknown starting CPU must stop without a fabricated query result");}
         else if(*test.cpu!=test.requested){check(captured && boundary && rt.stop_reason()=="Captured clock transition request" && same_cpu(cpu,*boundary),"setter boundary must preserve the exact stopped CPU");}
@@ -55,6 +61,7 @@ int main(int argc,char **argv){try{
         check(same_cpu(ancillary,initial),"clock argument path must preserve HI/LO and FPU/VFPU bits");
     }
     check(queries==7 && captures==4 && skips==2,"clock path case coverage mismatch");
+    if(dispatch)std::cout<<"Actual AOT command dispatcher selected the unmodified relocated clock handler through jalr for opcode "<<std::hex<<opcode<<std::dec<<"; seven branch cases and exact extra return frame passed\n";
     std::cout<<"Recompiled FFIV clock argument/reader/wrapper passed seven cases: literal cursor updates, CPU-query branch, exact requested PLL/CPU/half-bus forwarding and unchanged setter/unknown-clock stops\n";
     std::cout<<"CPU query and parameter data are explicit fixtures. Setter never succeeds or changes clocks; equal CPU alone cannot prove PLL/bus. Normal game clock/reachability remains unresolved\n";
 }catch(const std::exception &e){std::cerr<<"POWER CLOCK PROBE FAILURE: "<<e.what()<<'\n';return 1;}}
