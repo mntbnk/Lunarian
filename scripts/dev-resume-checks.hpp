@@ -2,6 +2,9 @@
 #include "callback-services.hpp"
 #include "thread-services.hpp"
 #include "manager-checks.hpp"
+#ifdef FF4_MODULE_CONTRACT
+#include "utility-module-services.hpp"
+#endif
 #include <source_location>
 namespace ff4 {
 inline void check_dev_resume(psprecomp::Runtime &rt,ThreadServices &threads,const CallbackServices &callbacks,
@@ -56,5 +59,16 @@ inline void check_dev_resume(psprecomp::Runtime &rt,ThreadServices &threads,cons
     check_startup_objects(rt,manager,size,131,496368);
     std::cout << (mapped?"Actual DevModule request-zero mapping to AVCODEC, held semaphore and exact missing utility-module load checks passed\n":
                          "Actual DevModule request-zero selection, held semaphore and exact missing module mapper checks passed\n");
+#ifdef FF4_MODULE_CONTRACT
+    check(mapped);
+    const auto before=cpu;const auto ram=mem.bytes();std::vector<std::uint8_t> bytes(ram.begin(),ram.end());
+    UtilityModuleServices modules;modules.bind(rt);
+    rt.run(before.pc,10000);
+    check(rt.stop_reason()=="Utility module backend unavailable: 0x00000300" &&
+          ThreadServices::same_context(rt.cpu(),before) && std::equal(bytes.begin(),bytes.end(),mem.bytes().begin()) &&
+          modules.state->attempts==1 && modules.state->last_module==0x300 && modules.state->unavailable==1 &&
+          !modules.state->loads && !modules.state->duplicates && modules.state->loaded.empty() && modules.state->backends.empty());
+    std::cout << "Actual utility loader capability gate preserved full CPU/RAM and refused unavailable AVCODEC without fake success\n";
+#endif
 }
 }

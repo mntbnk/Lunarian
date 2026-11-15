@@ -2250,3 +2250,51 @@ execution had no failure in this step. The separate codec inventory explicitly
 reports partial coverage (ATRAC3 absent), as recorded above; that is not turned
 into game module availability. Source audit, whitespace and tracked-game-file
 checks pass. No assets/binaries/profile code are staged or published.
+### Module contract and real memory-only ATRAC3+ foundation — 2026-11-15
+
+Added UtilityModuleServices with provider-gated loaded state, duplicate-load
+80111102 semantics, ATRAC dependency checks, bounded attempts and explicit
+unsupported/failed initialization stops. Shared handler state owns provider
+lifetime. Synthetic provider tests cover positive state transitions, repeats,
+dependency, failure/exception/retry, limits and lifetime; success changes only
+v0 and refusal preserves full CPU/RAM. No fixture provider is installed in
+the game. The new native profile binds the loader at the exact old stop and
+refuses missing AVCODEC while preserving full CPU and main RAM. No module is
+reported loaded, no request completed and no semaphore unlocked. PC remains
+08A2F420/time16684 with the same three pending requests. Focused native test
+passes: local/reports/module-contract-check.log. Corpus stays at 190 routines.
+
+Implemented a separate bounded complete-RIFF MemoryAtracDecoder using custom
+memory IO with the present libavformat/libavcodec. It accepts checked guest
+ranges or owned memory, never a host media path, and produces real finite
+interleaved float PCM. Bad container/codec/packet/decode/work limits stop
+explicitly; EOF requires successfully drained decoded frames. Error paths
+close old state and valid reopen works. PSP streaming/IDs/output buffer ABI,
+trimming/loop/seek semantics and SAS mixing remain unimplemented; this is
+backend foundation, not a PSP module provider or playback system.
+
+Extracted only the user's private disc-menu SND0.AT3 into ignored local/
+codec-fixtures. It is ATRAC3+; formats inside game archives remain unknown.
+Real decode produced 872 frames, 3571712 stereo scalar samples, 3570941
+nonzero by the test threshold, deterministic PCM hash 4e0fd3c6f092250a.
+Tests check source preservation, owned-buffer lifetime, deterministic reopen,
+explicit EOF and malformed/truncated/guest-range/corrupt-packet rejection.
+The expected corrupt-packet decoder error is not a game failure. Focused
+memory decode tests passed first run: local/reports/memory-atrac-check.log.
+No sample or PCM is embedded or staged. Actual game audio remains absent.
+
+Next: stateful SAS adaptation and the required PSP decoder/audio ABI, then
+register genuine providers and retry module loads. Standalone decoding alone
+does not make an AVCODEC module available. Scope: docs/module-contract-review.md.
+The code retains native AOT game execution and modeled PSP services, with no
+interpreter/JIT fallback. No title screen/rendering/gameplay/saves/publishing.
+The complete Build-ModuleContractProbe.ps1 regression chain passes, including
+old 190-routine stops, private memory decode/rejection tests, expanded provider
+failure tests (standard and unknown exceptions), lifetime checks and native
+full CPU/RAM-preserving capability refusal. Evidence:
+local/reports/module-contract-probe.log. The corrupted-packet decoder rejection
+is expected and tagged in the test. No build or unexpected native failure
+occurred. Native code still stops at unavailable AVCODEC; no fake provider was
+installed. Source review/whitespace and tracked game/audio asset audits pass.
+The private SND0, generated code and executables remain ignored. Nothing is
+published; the title-screen milestone is not reached.

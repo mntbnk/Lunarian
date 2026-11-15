@@ -1540,3 +1540,16 @@ is not linked into FFIV and has missing imports/data-path limitations. A
 stateful real backend and loader contract are needed before advancing these
 requests. See [DevModule resume](dev-resume-review.md) and
 [audio backend assessment](audio-backend-assessment.md).
+### Provider-gated utility-module contract and memory decoder foundation
+
+The new FF4_MODULE_CONTRACT probe retries the real utility import through a
+stateful loader with explicit providers. No game provider is registered yet,
+so AVCODEC is refused with full CPU/RAM preserved; requests remain pending.
+Unit fixture providers test success/duplicate/dependency/failure/lifetime
+contracts but are never installed in the game host.
+
+A separate memory-only ATRAC3+ decoder now produces tested nonzero PCM from
+the user's private disc-menu sample. It has explicit malformed/input/decode
+errors and no host-file lookup. It is not wired to PSP ATRAC APIs, streaming,
+loop/seek/trimming or playback, and it does not imply module availability.
+Scope: [module and decoder review](module-contract-review.md).

@@ -92,3 +92,16 @@ not qualify the loader/backend as ready. The actual FFIV asset codec remains
 unidentified. Evidence: local/reports/audio-codec-toolchain-check.log. No new
 library download or install was needed for this inventory, and the FFIV host
 still does not link these libraries. No binaries were copied or committed.
+
+Follow-up: the [module/decoder work](module-contract-review.md) now confirms
+that this dump's private disc-menu SND0.AT3 decodes as ATRAC3+ through a bounded
+memory-only backend, without the VCS host-file lookup. In-game archive formats
+remain unknown. PSP ATRAC ABI/streaming and SAS support are still not linked;
+no game module provider is registered and AVCODEC availability stays refused.
+The private SND0 follow-up also exposes a concrete parser limitation: its
+format tag is FFFE and block alignment is 280 (0x118). The pinned VCS parser's
+block-align >=0x180 ATRAC3+ heuristic would classify it differently. Actual
+new memory decoding identifies and decodes it as ATRAC3+. This is a static
+comparison against observed sample metadata, not an executed VCS compatibility
+test or proof of the in-game archive formats. Avoid that bitrate/size heuristic
+in the FFIV decoder ABI adaptation.

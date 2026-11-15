@@ -358,8 +358,14 @@ int main(int argc, char **argv) {
                                                             throw std::runtime_error("Sound state-two device semaphore polling mismatch");
                                                         std::cout << (dev_resume?"Actual DevModule held semaphore, 242 acquires/241 signals and no request completion checks passed\n":(umd_delivery?"Actual post-callback state-two polling, 241 semaphore pairs and no request completion checks passed\n":(idle_delay?"Actual repeated state-two polling, 61 semaphore pairs and no request completion checks passed\n":"Actual state-two three semaphore acquire/release pairs and no request completion checks passed\n")));
                                                     }
+                                                    const auto dev_stop=runtime.has_function(0x0891d32c)?"Missing HLE import sceUtility::0x2A2B3DE0":"No recompiled function registered at 0x0891D32C";
+#ifdef FF4_MODULE_CONTRACT
+                                                    const auto expected_dev_stop="Utility module backend unavailable: 0x00000300";
+#else
+                                                    const auto expected_dev_stop=dev_stop;
+#endif
                                                     if (umd_event && (threads.virtual_us!=(umd_delivery?16684u:4000u) || threads.current_id()!=(umd_delivery?0x102u:0x103u) ||
-                                                        threads.completed_handoffs!=(umd_delivery?16u:14u) || runtime.stop_reason()!=(dev_resume?(runtime.has_function(0x0891d32c)?"Missing HLE import sceUtility::0x2A2B3DE0":"No recompiled function registered at 0x0891D32C"):(umd_delivery?"First vblank selected; DevModule continuation not executed":(disc_process?"SleepThreadCB callback delivery unimplemented":(disc_finish?"No recompiled function registered at 0x088FC08C":(disc_buffer?"No recompiled function registered at 0x088FBBE8":(disc_ctor?"No recompiled function registered at 0x08930D4C":(umd_prohibit?"No recompiled function registered at 0x088FBCDC":"Missing HLE import sceUmdUser::0x87533940")))))))))
+                                                        threads.completed_handoffs!=(umd_delivery?16u:14u) || runtime.stop_reason()!=(dev_resume?expected_dev_stop:(umd_delivery?"First vblank selected; DevModule continuation not executed":(disc_process?"SleepThreadCB callback delivery unimplemented":(disc_finish?"No recompiled function registered at 0x088FC08C":(disc_buffer?"No recompiled function registered at 0x088FBBE8":(disc_ctor?"No recompiled function registered at 0x08930D4C":(umd_prohibit?"No recompiled function registered at 0x088FBCDC":"Missing HLE import sceUmdUser::0x87533940")))))))))
                                                         throw std::runtime_error("UMD event mode did not reach its required final checkpoint");
 #else
                                                     if (umd_medium) throw std::runtime_error("Build the media probe to use --umd-medium");

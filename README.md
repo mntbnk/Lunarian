@@ -370,3 +370,10 @@ mapper selects AVCODEC (0x300), then execution stops at the missing utility
 module loader. The semaphore stays held and the requests stay pending. No
 audio-module load is faked. See [DevModule resume review](docs/dev-resume-review.md)
 and the [audio backend assessment](docs/audio-backend-assessment.md).
+
+`scripts/Build-ModuleContractProbe.ps1 -IsoPath '<your ISO path>'` tests a
+stateful utility-module contract and a memory-only ATRAC3+ decoder using a
+private disc-menu sample from your ISO. Real nonzero PCM decoding passes.
+The game host still refuses unavailable AVCODEC; no PSP module is reported
+loaded before its backend contract is ready. See
+[module and decoder review](docs/module-contract-review.md).
