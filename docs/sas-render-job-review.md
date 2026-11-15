@@ -1,5 +1,9 @@
 # Exclusive render completion model — 2026-11-15
 
+Follow-up: [render-wrapper resume probe](sas-render-resume-review.md) now executes
+the actual lower FFIV wrappers around this component using explicit test resume.
+Outer mutex callers and PSP scheduling remain unimplemented.
+
 Added a diagnostic prepare/complete/cancel component for real backend sound
 work. It is not bound to either PSP render import and is not a scheduler.
 Normal boot never creates these jobs. Its purpose is to test an atomic output/

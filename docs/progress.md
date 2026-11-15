@@ -2839,3 +2839,29 @@ or title screen/in-game audio claimed. Native AOT plus host PSP models, no
 interpreter/JIT fallback. Assets/generated code ignored, nothing published.
 Review/next integration contract: docs/sas-render-job-review.md. Existing full
 build chain includes the new test; no old corpus rebuild for isolated work.
+### Actual render-wrapper completion/resume — 2026-11-15
+
+New isolated guarded probe runs FFIV's real init/source/key setup, stops real
+render and with-mix wrappers at their imports, completes staged real decoded/
+mixed output, then explicitly dispatches the reviewed saved RA through AOT
+epilogues. The actual height-query wrapper sees advanced envelope state.
+Caller/deadline/resume remain test fixtures; no scheduler or outer mutex caller.
+No mocked render output/result; no normal runtime binding or provider enabled.
+
+Exact import CPU, expected stack/full-RAM writes, early completion refusal,
+real PCM/input mix, voice time, once-only resume and restored SP/RA/ancillary
+CPU bits pass. Frame/output overlap, unreviewed continuation and late decoding
+failure refuse unchanged. First run's overlap fixture was unaligned and the
+game correctly rejected it before the handler; changed to an aligned spanning
+buffer. Failure retained: local/reports/sas-render-resume-first-run.log. Final
+strengthened probe and existing wrapper/host-core/playback checks pass without
+warnings: -probe.log. Standalone job tests pass: -job-regression.log. Default
+adapter/layout policy unchanged. Full chain includes new probe; no old corpus
+rebuild for isolated unlinked work. Review: docs/sas-render-resume-review.md.
+
+Normal baseline still stops at AVCODEC (expected exit 10), preserving CPU/RAM,
+requests and held semaphore: -native.log. Corpus 190, no in-game audio/frame/
+title screen or interpreter/JIT fallback. Synthetic encoded audio, no Windows
+output; timing/automatic thread resume/Media Engine queue still absent. Next:
+actual outer lock/render/unlock/height-copy callers, then scheduler integration.
+Assets/generated game code ignored; nothing published.

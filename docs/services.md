@@ -1693,3 +1693,9 @@ Follow-up (2026-11-15): an exclusive diagnostic render job now stages real
 samples/voice state and tests guarded completion/cancel. Caller/deadline/lock
 are explicit fixtures, not PSP scheduler integration. See
 [render-job review](sas-render-job-review.md). Normal boot is unchanged.
+
+
+Follow-up (2026-11-15): actual lower FFIV render/mix wrappers now complete real
+staged output and resume through AOT epilogues under explicit test dispatch.
+Outer mutex callers and PSP scheduling remain absent; normal boot unchanged.
+See [render-resume review](sas-render-resume-review.md).
