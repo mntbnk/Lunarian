@@ -1625,3 +1625,12 @@ core 08B08980, 32 voices, stereo and 44100 Hz. Exact missing-layout refusal,
 invalid-grain epilogue and already-initialized game guard pass with full-RAM
 checks. This is isolated AOT evidence, not normal-boot progress or a successful
 PSP init. Scope: [game init investigation](sas-game-init-review.md).
+### Core-reference audit and isolated direct-access guard
+
+A relocation audit finds 21 paired core-base constructions in argument register
+4 and no relocated pointer words into the object. Reused low halves remain
+505 unresolved candidates, not confirmed accesses or proof of safety. A guard
+now surrounds scalar translated memory operations in the isolated game-init
+probe. Alias/partial-overlap tests and an actual AOT positive-control trap pass;
+the ordinary three probe cases still pass. The normal boot build is unguarded
+and unchanged. Scope: [memory audit review](sas-memory-audit-review.md).

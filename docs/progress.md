@@ -2558,3 +2558,38 @@ Scope: docs/sas-game-init-review.md. Next: core-memory references/defaults or
 a justified opaque-core strategy before enabling layout, then observed SAS
 controls and genuine codec/module services. No interpreter/JIT, in-game sound,
 frame, title screen, gameplay, saves or publishing.
+### SAS object-reference audit and probe-only AOT guard — 2026-11-15
+
+Added hash-checked inspection of all 83940 relocation sites for the fixed SAS
+object. Found zero relocated pointer words and 21 paired base constructions,
+all addiu offset zero into argument register 4. Review identified reused LO16
+references missing from a pair-only approach; the expanded audit retains 505
+unresolved low-half candidates. They are not confirmed core accesses: some
+are known initialized-flag accesses or reused core-base arguments. Computed
+aliases/full data flow remain unresolved; no opaque-core safety claim.
+
+Synthetic scanner tests cover signed lows, aliases/bounds, memory-form
+references, mismatched registers, reused lows and missing pairs. The inspector
+checks reviewed counts and saves private context disassembly. Evidence:
+local/reports/sas-memory-inspection.log; outputs under local/sas-inspection.
+
+Added a probe-only guarded scalar memory view. The isolated wrapper's private
+generated copy redirects its six reviewed memory operations through it;
+remaining unknown memory paths refuse build. Guard tests cover four aliases,
+all scalar widths, partial overlaps, exact outside boundaries and full-RAM
+preservation. A real AOT positive control uses an intentionally overlapping
+synthetic stack and traps before writing. The three ordinary game-wrapper
+cases continue to pass. No fabricated reads/writes or interpreter fallback.
+Evidence: local/reports/sas-guarded-init-probe.log. First build refused direct
+rt.memory().aot_* paths; inspected and redirected only the reviewed operations.
+Initial refusal retained in sas-guarded-init-first-run.log. Final tests have no
+warnings or game-wrapper runtime failures.
+
+The guard is not installed in the framework or normal 190-routine boot build.
+Native baseline remains AVCODEC refused with requests/semaphore/CPU/RAM
+preserved: local/reports/sas-memory-native-baseline.log. No full old corpus
+rebuild for isolated tooling; future full builds run the audit/guarded probe.
+Next: broaden reviewed direct-access detection before assessing a host-managed
+opaque core and real defaults/control state. Keep layout/module gates closed.
+Scope: docs/sas-memory-audit-review.md. No in-game audio, frame, title screen,
+gameplay, saves or publishing. Private/generated files remain ignored.

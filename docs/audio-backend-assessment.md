@@ -153,3 +153,9 @@ Follow-up: [actual game init investigation](sas-game-init-review.md) finds
 real argument placement, missing-layout refusal and error/guard return paths.
 This narrows interface priorities; it does not prove other imports unused,
 resolve opaque guest layout or enable a provider. The normal boot stop remains.
+Follow-up: [core reference audit and AOT guard](sas-memory-audit-review.md)
+provide evidence for investigating an API-managed opaque core. Static encoded
+pairs only construct its base, but reused low halves/computed aliases remain
+unresolved. The isolated init probe now catches direct scalar core access,
+including a verified actual-AOT positive control. This is not protection of
+the full boot corpus or permission to bypass layout/module gates.
