@@ -1,5 +1,9 @@
 # PCM relevance and render contract — 2026-11-15
 
+Follow-up: [exclusive completion model](sas-render-job-review.md) tests staged
+output/voice/result commit and cancellation. Actual PSP scheduling and caller
+execution remain missing; the diagnostic model is not a render import binding.
+
 This checkpoint changes inspection/build tooling, not sound runtime behavior.
 PCM is imported but has no direct call in the reviewed executable scan. Render
 and render-with-mix each have a direct game caller. Work should prioritize

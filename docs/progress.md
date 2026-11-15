@@ -2812,3 +2812,30 @@ full old corpus build not rerun for inspection-only changes. Normal boot
 remains at previously verified AVCODEC gate; corpus 190 and no normal sound
 adapter/provider enabled. No title screen/frame/in-game sound or interpreter/
 JIT fallback. Assets/game code stay ignored; nothing published.
+### Exclusive diagnostic render completion — 2026-11-15
+
+Added prepare/complete/cancel model: render actual backend VAG into private RAM,
+retain staged voice/output, then require an explicit reached deadline, same
+caller/lease and unchanged CPU/main RAM/core map before committing output,
+voice time and v0 together. Cancellation publishes nothing. Serial lease blocks
+all adapter handler families; cross-runtime ownership is checked. No PSP busy
+return, timing estimate or successful render import was fabricated.
+
+Tests use real host handlers with synthetic encoded data and explicit caller/
+lock/deadline fixtures. Real PCM/input mixing, exact RAM/CPU/voice commits,
+context/memory/core changes, early/wrong/stale completion, duplicate jobs,
+prepare errors, malformed decoding and cancellation/destruction pass without
+warnings. Logs: local/reports/sas-render-job-first-run.log, -probe.log. Existing
+wrapper/host-core/playback, default adapter and guarded init regressions pass
+in -wrapper-regression.log, -adapter.log and -gated.log. Normal baseline still
+refuses AVCODEC (expected exit 10), preserving CPU/RAM, requests and held
+semaphore: -native.log. No normal adapter/provider enabled; corpus 190.
+
+This is deliberately not a scheduler or PSP render binding: no actual caller
+wait/resume/lock authentication, Media Engine timing, concurrent controls or
+Windows output. Full main-RAM snapshots are expensive and do not detect ABA;
+no guest/external mutation is allowed while pending. No new AOT caller execution
+or title screen/in-game audio claimed. Native AOT plus host PSP models, no
+interpreter/JIT fallback. Assets/generated code ignored, nothing published.
+Review/next integration contract: docs/sas-render-job-review.md. Existing full
+build chain includes the new test; no old corpus rebuild for isolated work.

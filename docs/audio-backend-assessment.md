@@ -207,3 +207,9 @@ Audit (2026-11-15): PCM is imported but has no direct caller in the reviewed
 scan; indirect use remains unresolved. Render callers hold a lightweight mutex
 through mixing, then query envelope heights. SAS job completion/scheduling is
 not implemented; see [render contract review](sas-render-contract-review.md).
+
+
+Follow-up (2026-11-15): an exclusive diagnostic render job now stages real
+samples/voice state and tests guarded completion/cancel. Caller/deadline/lock
+are explicit fixtures, not PSP scheduler integration. See
+[render-job review](sas-render-job-review.md). Normal boot is unchanged.

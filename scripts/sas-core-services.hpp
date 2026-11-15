@@ -43,6 +43,9 @@ struct SasCoreServices {
         std::map<std::uint32_t,Core> cores;
         std::shared_ptr<SasGuestCoreLayout> layout;
         bool bound=false;
+        const psprecomp::Runtime *bound_runtime=nullptr;
+        bool render_pending=false; // Exclusive diagnostic lease, not a modeled PSP busy flag.
+        std::uint64_t render_serial=0;
 #if defined(FF4_SAS_GUARDED_PROBE)
         bool guarded_probe_core=false;
 #endif
@@ -69,7 +72,9 @@ struct SasCoreServices {
     void bind(psprecomp::Runtime &runtime) {
         if(state->bound)throw std::runtime_error("SAS service state already bound to a runtime");
         state->bound=true;
+        state->bound_runtime=&runtime;
         runtime.register_hle("sceSasCore",0x42778a9f,[shared=state](auto &rt,auto &cpu){
+            if(shared->render_pending){rt.stop("SAS render completion pending");return;}
             const auto address=cpu.gpr[4],physical=psprecomp::GuestMemory::canonical(address);
             const SasCoreSettings settings{cpu.gpr[5],cpu.gpr[6],cpu.gpr[7],cpu.gpr[8]};
             if((address&63) || !ram_range(rt.memory(),address,SasGuestCoreLayout::bytes)){cpu.set_gpr(2,0x80420005);return;}
@@ -102,6 +107,7 @@ struct SasCoreServices {
         });
         for(const auto nid:{0xbd11b7c2u,0xe175ef66u,0x68a46b95u,0x2c8e6ab3u,0x74ae582au,0x07f58c24u})
             runtime.register_hle("sceSasCore",nid,[shared=state,nid](auto &rt,auto &cpu){
+                if(shared->render_pending){rt.stop("SAS render completion pending");return;}
                 const auto address=cpu.gpr[4];
                 if((address&63) || !ram_range(rt.memory(),address,SasGuestCoreLayout::bytes)){cpu.set_gpr(2,0x80420005);return;}
                 const auto found=shared->cores.find(psprecomp::GuestMemory::canonical(address));
@@ -136,6 +142,7 @@ struct SasCoreServices {
             });
         for(const auto nid:{0x440ca7d8u,0xad84d37fu,0xcbcd4f79u,0x019b25ebu,0x9ec3676au,0x5f9529f6u})
             runtime.register_hle("sceSasCore",nid,[shared=state,nid](auto &rt,auto &cpu){
+                if(shared->render_pending){rt.stop("SAS render completion pending");return;}
                 const auto address=cpu.gpr[4];
                 if((address&63) || !ram_range(rt.memory(),address,SasGuestCoreLayout::bytes)){cpu.set_gpr(2,0x80420005);return;}
                 const auto found=shared->cores.find(psprecomp::GuestMemory::canonical(address));
@@ -174,6 +181,7 @@ struct SasCoreServices {
             });
         for(const auto nid:{0x99944089u,0x76f01acau,0xa0cf2fa4u,0x787d04d5u})
             runtime.register_hle("sceSasCore",nid,[shared=state,nid](auto &rt,auto &cpu){
+                if(shared->render_pending){rt.stop("SAS render completion pending");return;}
                 const auto address=cpu.gpr[4];
                 if((address&63) || !ram_range(rt.memory(),address,SasGuestCoreLayout::bytes)){cpu.set_gpr(2,0x80420005);return;}
                 const auto found=shared->cores.find(psprecomp::GuestMemory::canonical(address));
