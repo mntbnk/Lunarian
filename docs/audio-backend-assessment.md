@@ -178,3 +178,9 @@ Follow-up (2026-11-15): bounded VAG source/key/pause service bindings now pass
 isolated guarded game-wrapper tests. Render/timing/output, PCM setup, active
 replacement and release retrigger remain gaps. Normal boot is unchanged.
 See [VAG playback review](sas-playback-review.md) for evidence and limits.
+
+
+Follow-up (2026-11-15): guarded VAG key-on during release now restarts actual
+decoder/envelope state and repeats tested PCM. Active replacement, PCM setup
+and render/timing/output remain gaps; normal boot is unchanged. See
+[release restart review](sas-release-restart-review.md).

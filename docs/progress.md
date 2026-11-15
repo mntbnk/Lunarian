@@ -2694,3 +2694,27 @@ boot; no provider enabled, no title screen or in-game audio. Main corpus 190.
 No interpreter/JIT, publishing or tracked game assets. Review and next steps:
 docs/sas-playback-review.md. Full old corpus rebuild unnecessary for this
 isolated unlinked addition; reproducible build chain includes the new probe.
+### Guarded VAG release restart — 2026-11-15
+
+Removed the bounded model's release-retrigger refusal for adapter-owned VAG
+voices. A dedicated staged backend transition restarts decoder history/buffer/
+loop position, envelope height/start delay and cursor while preserving source,
+controls and other voices. Ordinary start's strict playing-state check remains.
+Actual guarded FFIV key-on wrappers now succeed immediately after key-off and
+midway through a slow release. Fresh-state equality and real PCM prove restart;
+paused/duplicate starts still return the checked state error without mutation.
+
+History-dependent backend tests cover multiple loop/release positions and
+compare 128-frame output/full hidden state to fresh-start controls. Unsupported
+backend states refuse unchanged. Voice, wrapper/host-core/playback, default
+adapter and guarded missing-layout regressions pass without warnings. Logs:
+local/reports/sas-release-restart-voices.log, sas-release-restart-probe.log,
+sas-release-restart-adapter.log and sas-release-restart-gated.log.
+Normal baseline still stops at AVCODEC with expected exit 10, preserving CPU/
+RAM, requests and held semaphore: sas-release-restart-native.log. No provider
+or normal-game adapter enabled; main corpus remains 190. Tests still render
+synthetic data through the backend directly. No PSP render/timing/output,
+in-game sound, frame/title screen or interpreter/JIT fallback. Assets/generated
+code stay ignored; nothing published. Evidence, limits and next work:
+docs/sas-release-restart-review.md. No full old corpus rebuild for this isolated
+unlinked change; the existing reproducible build chain runs the changed probes.

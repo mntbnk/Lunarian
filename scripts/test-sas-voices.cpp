@@ -60,6 +60,35 @@ int main(){try{
         check(m.status(0).cursor==1 && m.status(0).ended,"key-off during start delay cancels pending start and releases from zero");
     }
     {
+        // Predictor 1 builds history; byte-for-byte hidden-state and PCM
+        // comparisons catch a restart that only resets the public cursor.
+        block(mem,vag,0x10,6,0x01);block(mem,vag+16,0x10,3,0);
+        for(unsigned advanced:{0u,64u,192u}){
+            M m;m.configure_vag(mem,0,vag,32,true);auto parameters=flat();
+            parameters.release.rate=E::maximum/4096;m.envelope(0,parameters);m.volume(0,{2048,-1024,0,0});
+            m.configure(mem,1,pcm,4,0);m.envelope(1,flat());m.pause(1,true);
+            m.start(0);const auto fresh=m;
+            if(advanced)m.render_enveloped(mem,{out,advanced});
+            m.release(0);
+            if(advanced){m.render_enveloped(mem,{out,64});check(m.envelope_status(0).raw_height>0,"test must still be releasing");}
+            const auto memory=ram(mem);m.restart_released_vag(0);
+            check(m==fresh && ram(mem)==memory,"release restart resets decoder history/buffer/loop/envelope while preserving controls/other voices/RAM");
+            auto reference=fresh;m.render_enveloped(mem,{out,128});reference.render_enveloped(mem,{out+1024,128});
+            same_output(mem,out,out+1024,512);check(m==reference,"release restart must repeat actual predictor PCM and full hidden state");
+            check(at(mem,33)!=0,"restart comparison must contain real nonzero audio");
+        }
+        M m;
+        auto refusal=[&](unsigned voice){const auto before=m;const auto memory=ram(mem);
+            rejects([&]{m.restart_released_vag(voice);},"unsupported release restart must refuse");
+            check(m==before && ram(mem)==memory,"release restart refusal changes no state or RAM");};
+        refusal(32);refusal(0);
+        m.configure_vag(mem,0,vag,32,true);m.start(0);refusal(0); // Manual envelope ownership.
+        m.stop(0);m.envelope(0,flat());refusal(0); // Stopped.
+        m.start(0);refusal(0); // Already keyed, not releasing.
+        m.release(0);m.pause(0,true);refusal(0); // Paused release.
+        m.configure(mem,1,pcm,4,0);m.envelope(1,flat());m.start(1);m.release(1);refusal(1); // PCM.
+    }
+    {
         block(mem,vag,0x20,6,0x12);block(mem,vag+16,0x20,3,0);
         M full;
         for(unsigned i=0;i<32;++i){

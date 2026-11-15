@@ -50,6 +50,7 @@ int main(int argc,char **argv){try{
     call(0x08a2f378,{core,0x80000000,0},0);
     call(0x08a27954,{31},0x80420016,true,true);
     call(0x08a27918,{31},0,true);
+    const auto freshly_started=host().mixer;
     call(0x08a27918,{31},0x80420016,true,true);
     call(0x08a27b7c,{},0x7fffffff,true,true);
     // Render is explicitly a backend call: PSP render/timing/output remains unbound.
@@ -70,7 +71,23 @@ int main(int argc,char **argv){try{
         rt.run(entry,5000);check(rt.stop_reason()==reason && ram()==expected && service.state->cores==states,"unsupported playback mutated RAM/host state or wrong reason");
         if(!wrapper)check(rt.cpu().gpr==before.gpr,"unsupported direct import changed registers");
     };
-    refusal(0x08a27918,{31},"SAS key transition backend unavailable",true); // Retrigger during release.
+    call(0x08a2f378,{core,0x80000000,1},0);
+    call(0x08a27918,{31},0x80420016,true,true); // Paused release must not restart.
+    call(0x08a2f378,{core,0x80000000,0},0);
+    call(0x08a27918,{31},0,true);
+    check(host().mixer==freshly_started,"actual wrapper retrigger must reset complete decoder/envelope/start state");
+    call(0x08a27918,{31},0x80420016,true,true);
+    host().mixer.render_enveloped(mem,{out,64});
+    check(!mem.load16(out+32*4) && mem.load16(out+33*4)==16384,"retrigger must really repeat startup and source PCM");
+    call(0x08a2f318,{core,31,8,0xffffffff,0xffffffff,0xffffffff,E::maximum/4096},0);
+    call(0x08a27954,{31},0,true);host().mixer.render_enveloped(mem,{out,64});
+    check(host().mixer.envelope_status(31).phase==E::Phase::release && host().mixer.envelope_status(31).raw_height>0 &&
+        host().mixer.envelope_status(31).raw_height<E::maximum,"wrapper test must be partway through release");
+    call(0x08a27918,{31},0,true);
+    call(0x08a2f318,{core,31,8,0xffffffff,0xffffffff,0xffffffff,E::maximum/2},0);
+    check(host().mixer==freshly_started,"mid-fade wrapper restart failed to reset hidden state");
+    host().mixer.render_enveloped(mem,{out,64});check(mem.load16(out+33*4)==16384,"mid-fade restart did not repeat real PCM");
+    call(0x08a27954,{31},0,true);
     refusal(0x08a27a80,{31,source,32,1},"SAS active source replacement unavailable",true);
     host().mixer.render_enveloped(mem,{out,64});
     check(mem.load16(out)==16384 && mem.load16(out+4)==8192 && !mem.load16(out+8) && !host().mixer.status(31).playing,"actual key-off did not produce real release fade");
@@ -110,6 +127,6 @@ int main(int argc,char **argv){try{
     try{host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});}
     catch(const std::runtime_error &e){decode_refused=std::string(e.what())=="VAG predictor unsupported";}
     check(decode_refused && service.state->cores==before_decode && ram()==before_ram,"bad encoded content must not become EOF or partially commit a render");
-    std::cout<<"Guarded VAG playback passed actual FFIV source/key wrappers, real release PCM, pause masks/bit31, EOF/restart and transactional errors/refusals\n";
-    std::cout<<"Encoded data is synthetic; rendering uses the backend directly. PSP render/timing, PCM setup, live replacement and release retrigger remain unsupported; normal boot unchanged\n";
+    std::cout<<"Guarded VAG playback passed actual FFIV source/key wrappers, release retrigger/full state reset, real release PCM, pause masks/bit31, EOF/restart and transactional errors/refusals\n";
+    std::cout<<"Encoded data is synthetic; rendering uses the backend directly. PSP render/timing, PCM setup and live replacement remain unsupported; normal boot unchanged\n";
 }catch(const std::exception &e){std::cerr<<"SAS PLAYBACK PROBE FAILURE: "<<e.what()<<'\n';return 1;}}

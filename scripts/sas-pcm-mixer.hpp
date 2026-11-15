@@ -72,6 +72,17 @@ public:
             throw std::runtime_error("SAS owned envelope setup state unsupported");
         voice.envelope.configure(parameters);
     }
+    // Narrow key-on transition for an owned VAG that is still releasing.
+    // Ordinary start() retains its strict stopped-source contract.
+    void restart_released_vag(std::size_t index) {
+        valid_index(index);auto voice=voices_[index];
+        if(!voice.is_vag || !voice.status.configured || !voice.status.playing || voice.status.paused ||
+           !voice.envelope.status().configured || voice.envelope.status().phase!=SasEnvelope::Phase::release)
+            throw std::runtime_error("SAS VAG release restart state unsupported");
+        voice.envelope.end();voice.envelope.key_on();voice.vag.restart();
+        voice.start_delay=33;voice.status.cursor=0;voice.status.ended=false;
+        voices_[index]=voice;
+    }
     void release(std::size_t index) {
         valid_index(index);auto &voice=voices_[index];
         if(!voice.status.playing)throw std::runtime_error("SAS owned envelope release state unsupported");

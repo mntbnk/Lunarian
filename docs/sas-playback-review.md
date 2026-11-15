@@ -1,5 +1,9 @@
 # Guarded VAG source and key lifecycle — 2026-11-15
 
+Follow-up: [release restart](sas-release-restart-review.md) now supports key-on
+during an unfinished VAG release. Its refusal below describes this earlier
+checkpoint. Active-source replacement and normal-boot/render gaps remain.
+
 Four additional host services now handle bounded raw VAG registration, key-on,
 key-off and pause masks. The isolated guarded AOT probe calls FFIV's actual
 source/key wrappers and generated pause import. Core bytes stay poisoned and

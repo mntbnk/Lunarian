@@ -210,7 +210,10 @@ struct SasCoreServices {
                         const bool keyed=status.playing && next.mixer.envelope_status(voice).phase!=SasEnvelope::Phase::release;
                         if(status.paused || (nid==0x76f01aca?keyed:!keyed)){cpu.set_gpr(2,0x80420016);return;}
                         try{
-                            if(nid==0x76f01aca)next.mixer.start(voice);
+                            if(nid==0x76f01aca){
+                                if(status.playing)next.mixer.restart_released_vag(voice);
+                                else next.mixer.start(voice);
+                            }
                             else next.mixer.release(voice);
                         }catch(const std::runtime_error &){rt.stop("SAS key transition backend unavailable");return;}
                     }
