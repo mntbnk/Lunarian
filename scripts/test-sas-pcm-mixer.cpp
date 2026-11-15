@@ -66,7 +66,7 @@ int main(){
             Mixer mix;const std::array<std::int16_t,2> tiny{-1,1};put(memory,second,tiny);
             mix.configure(memory,0,second,2);mix.volume(0,{2048,4096,0,0});mix.start(0);
             auto e=envelope(64);e[1]=Mixer::envelope_max/2;mix.render(memory,{out,64},e);
-            check(at(memory,out)==-1 && at(memory,out+2)==-1 && at(memory,out+4)==0 && at(memory,out+6)==0,"defined signed rounding and envelope scale");
+            check(at(memory,out)==-1 && at(memory,out+2)==-1 && at(memory,out+4)==0 && at(memory,out+6)==1,"separate rounded envelope sample and signed channel scaling");
             mix.stop(0);mix.start(0);auto muted=envelope(64);std::fill(muted.begin(),muted.end(),0);
             mix.render(memory,{out,64},muted);check(mix.status(0).ended,"zero envelope mutes without freezing source");
             for(unsigned i=0;i<128;++i)check(at(memory,out+i*2)==0,"zero envelope has no invented attack ramp");

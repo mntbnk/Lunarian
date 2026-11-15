@@ -138,9 +138,17 @@ private:
                     sample=*decoded;
                 } else sample=std::bit_cast<std::int16_t>(memory.load16(voice.address+voice.status.cursor*2));
                 const auto height=owned?voice.envelope.height():envelopes[voice_index*output.frames+frame];
+                // Round Q30 height to Q15, then round the enveloped sample.
+                // Signed ties round toward positive infinity. Channel gains
+                // follow separately; do not collapse these quantization steps.
+                const auto envelope_q15=(std::int64_t(height)+0x4000)>>15;
+                const auto enveloped=(std::int64_t(sample)*envelope_q15+0x4000)>>15;
                 const std::array gains{voice.volumes.left,voice.volumes.right,voice.volumes.send_left,voice.volumes.send_right};
-                for(unsigned bus=0;bus<4;++bus)
-                    buses[bus][frame]+=(std::int64_t(sample)*gains[bus]*height)>>42;
+                for(unsigned bus=0;bus<4;++bus) {
+                    const auto scaled=enveloped*gains[bus];
+                    // Sends retain Q12 fractions until all voices are summed.
+                    buses[bus][frame]+=bus<2?scaled>>12:scaled;
+                }
                 ++voice.status.cursor;
                 if(owned)voice.envelope.advance();
                 if(voice.is_vag) {
@@ -167,7 +175,8 @@ private:
                     }
                     put(frame*2+side,value);
                 }
-            } else for(unsigned bus=0;bus<4;++bus)put(bus*output.frames+frame,buses[bus][frame]);
+            } else for(unsigned bus=0;bus<4;++bus)
+                put(bus*output.frames+frame,bus<2?buses[bus][frame]:buses[bus][frame]>>12);
         }
         memory.copy_in(output.address,bytes);voices_=next;
     }

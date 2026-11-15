@@ -128,3 +128,10 @@ PCM/VAG sources and envelope state transactionally. Thirty-two mixed voices,
 pause/release/EOF, split grains and late failure/retry are tested. PSP control
 ABI, source prefetch/pitch and quantization parity remain unresolved. This
 still registers no module provider and does not advance the native game stop.
+Follow-up: [staged sample quantization](sas-quantization-review.md) replaces the
+single-product mixer and preserves fractional effect sends until output. New
+signed numeric tests and all existing audio regressions pass. This aligns with
+inspected PPSSPP arithmetic but does not establish full PSP hardware parity.
+The six VCS binding gaps are now named in that review. PSP core/control ABI,
+packed/masked envelope controls, pitch/source timing and other services remain
+incomplete; no game provider is registered and the native gate is unchanged.

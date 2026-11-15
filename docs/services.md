@@ -1590,3 +1590,12 @@ RAM and hidden voice state, with repair/retry matching an untouched control.
 This is backend integration, not PSP service binding or proven source-timing/
 quantization parity. The AVCODEC gate remains unchanged. Scope:
 [voice integration review](sas-voices-review.md).
+### Staged envelope/sample/gain quantization
+
+Both mixer paths now round Q30 envelope height to Q15, round the enveloped
+sample, then apply dry channel gains separately. Raw send buses retain Q12
+fractions until all voices are summed. Signed ties, small samples, independent
+numeric-oracle sweeps and 32-voice dry/send clipping pass. These are reference
+arithmetic checks, not PSP hardware-parity proof. No SAS service/provider is
+bound and the native AVCODEC stop is unchanged. Remaining controls and exact
+limits: [quantization review](sas-quantization-review.md).

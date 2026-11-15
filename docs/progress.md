@@ -2427,3 +2427,36 @@ parity gaps and packed SimpleADSR, then PSP controls/core-memory/error ABI.
 Noise, effects, playback and ATRAC PSP bindings remain. No provider, interpreter/
 JIT fallback, in-game sound, frame, title screen, gameplay, saves or publishing.
 Scope: docs/sas-voices-review.md. Private/generated game files remain ignored.
+### Staged sample quantization and sound-control gap review — 2026-11-15
+
+Replaced single-product mixing with separate Q30-to-Q15 height rounding,
+rounded envelope/sample scaling and signed dry channel gain scaling. Raw send
+fractions now accumulate before their final Q12 shift, preserving multi-voice
+fractional sends. Both explicit-height and owned-envelope paths use the change.
+No PSP service binding or generated game function changes.
+
+New tests pass for sixteen hand-calculated boundary/tie/gain/clipping vectors,
+a division/remainder oracle across 21 heights, nine signed gains and 14 signed
+samples, dry versus deferred send quantization, 32-voice clipping, owned render
+and full-state/RAM invalid-height refusal. -Wall -Wextra has no warnings.
+Evidence: local/reports/sas-quantization-check.log. All PCM, VAG, envelope and
+owned-voice regressions pass in sas-quantization-*-regression.log. First PCM
+run failed an incorrectly revised tiny-sample expectation: overlooked its left
+half gain. Corrected that expectation, without changing the implementation;
+initial failure retained as sas-quantization-pcm-first-run.log.
+
+Reviewed SDK/PPSSPP control interfaces and named the six previously identified
+VCS binding gaps. All 27 SAS imports still lack bindings in the FFIV host;
+backend arithmetic is not a PSP service provider. SDK/ref grain-validation
+rules differ; retain the documented backend subset pending evidence. Guessed
+mix/volume autotest URLs were unavailable, so no hardware sample-vector parity
+is claimed. Scope and sources: docs/sas-quantization-review.md.
+
+Native baseline is unchanged: AVCODEC refused with full CPU/RAM preserved,
+held semaphore and all requests pending. Evidence:
+local/reports/sas-quantization-native-baseline.log. Corpus remains 190 routines;
+no game-PC advancement or full corpus rebuild for this unlinked backend step.
+Future full builds include Test-SasQuantization.ps1. Next: packed/masked ADSR
+and PSP core/control ABI; pitch/source timing, effects, playback and ATRAC APIs
+remain. No fake provider, interpreter/JIT, in-game audio, frame, title screen,
+gameplay, saves or publishing. Assets/generated game code remain ignored.
