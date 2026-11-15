@@ -272,3 +272,8 @@ with finite/infinite cached loops and transactional failures tested on four
 private samples. PSP IDs/output ABI, integer conversion, loop-seam parity and
 service timing remain missing; no provider enabled. See
 [buffered playback review](buffered-atrac-review.md).
+Follow-up (2026-11-15): a direct two-ID diagnostic adapter now tests actual
+signed PCM transfers, metadata queries and checked guest buffers with source/
+alias/range refusals and independent playback cursors. SetData/DecodeData HLE
+imports remain unbound pending staged timing; no module provider enabled. See
+[buffer-interface review](atrac-buffer-interface-review.md).

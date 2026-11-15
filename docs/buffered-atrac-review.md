@@ -103,3 +103,9 @@ real timing/scheduling. Validate decoder loop seams before advertising PSP loop
 compatibility. ATRAC3 fallback remains unavailable; the 333-MHz boot request
 does not make the optional 222-MHz SAS estimate applicable. No title screen,
 rendered frame, in-game audio, gameplay or saves claimed; nothing published.
+
+Follow-up (2026-11-15): a direct two-ID diagnostic adapter now tests actual
+signed PCM transfers, metadata queries and checked guest buffers with source/
+alias/range refusals and independent playback cursors. SetData/DecodeData HLE
+imports remain unbound pending staged timing; no module provider enabled. See
+[buffer-interface review](atrac-buffer-interface-review.md).

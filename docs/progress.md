@@ -3092,3 +3092,33 @@ buffered-atrac-native-baseline.log. Main corpus unchanged at 190; no full old
 corpus rebuild. No title/frame/in-game audio/gameplay/saves or CPU fallback.
 Private assets ignored; nothing published. Evidence, bounds, eager-decode
 tradeoff and next ID/guest-output ABI work: docs/buffered-atrac-review.md.
+### ATRAC IDs and checked signed guest-buffer transfers — 2026-11-15
+
+Added a direct diagnostic interface with two real ATRAC3+ slots, lifecycle
+errors, metadata/loop queries and checked little-endian signed-PCM transfers.
+No HLE imports or module providers registered. Source load is real bounded
+decode; failures preserve empty/live state. Guest output ranges/alignment,
+source overlap, cached aliases and peer output overlap validate before writes.
+Adapter refuses foreign GuestMemory. Missing ATRAC3 stops explicitly.
+
+Reviewed actual DecodeData call: fifth argument is r8, not a presumed stack
+slot. Conversion uses pinned reference's symmetric +/-32767 truncation policy,
+with nonfinite refusal; hardware parity is unverified. Playback forks now
+share immutable PCM with independent cursors, allowing staged render/conversion
+before synchronous checked publication. Delay/ME scheduling remains missing;
+this helper is not a successful PSP SetData/DecodeData implementation.
+
+Four private samples pass 871/3785/189/1631 full signed-output transfers with
+scalar/tail/count/finish/remain checks, exact query/EOF/full first-output write
+sets, full RAM/CPU/state refusal preservation and independent slot/loop state.
+Old complete playback/metadata/loop/ownership regressions pass after cache
+change. Initial pass had no warnings: local/reports/
+atrac-buffer-interface-first-run.log. Stronger final checks:
+atrac-buffer-interface-final.log; old playback regression:
+atrac-buffer-interface-playback-regression.log. Full build chain includes test.
+
+Existing normal host remains AVCODEC exit 10 with full CPU/RAM/semaphore intact:
+atrac-buffer-interface-native-baseline.log. Corpus 190; no unchanged full
+rebuild. No title/frame/in-game audio/gameplay/saves or CPU interpreter/JIT.
+Assets ignored; nothing published. Review, limits and next staged completion
+work: docs/atrac-buffer-interface-review.md.
