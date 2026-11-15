@@ -238,3 +238,9 @@ Follow-up (2026-11-15): opt-in unity VAG timing now uses a pinned reference
 model for explicitly supplied 222/222/111 clocks, with pending policy-identity
 guards. This is not locally measured hardware timing or normal-game clock
 provenance. See [timing review](sas-vag-timing-review.md).
+
+
+Audit (2026-11-15): actual game clock requests come through a parameter-driven
+wrapper. Equal CPU MHz skips the setter and does not prove PLL/bus; captured
+requests are not completed transitions. No normal clock provider added. See
+[clock-provenance review](power-clock-provenance-review.md).

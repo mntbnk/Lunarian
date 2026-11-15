@@ -22,6 +22,7 @@ if($LASTEXITCODE -ne 0){throw 'Private codec sample extraction failed'}
 & "$PSScriptRoot/Build-SasGameInitProbe.ps1"
 & "$PSScriptRoot/Build-SasHostCoreProbe.ps1"
 & "$PSScriptRoot/Build-SasOuterRenderProbe.ps1"
+& "$PSScriptRoot/Build-PowerClockProbe.ps1"
 & "$PSScriptRoot/Test-SasRenderJob.ps1"
 & "$PSScriptRoot/Inspect-SasMemory.ps1"
 & "$PSScriptRoot/Inspect-SasCallsites.ps1"

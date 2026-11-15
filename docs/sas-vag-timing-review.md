@@ -1,5 +1,10 @@
 # Opt-in unity VAG reference timing — 2026-11-15
 
+Follow-up: [clock-request trace](power-clock-provenance-review.md) finds a
+parameter-driven wrapper, not a constant startup clock. Matching CPU MHz can
+skip clock setting without proving PLL/bus; the full timing profile stays an
+explicit probe assumption.
+
 Added a reference-derived estimate for the exclusive sound-event probe. It
 requires an explicitly supplied PLL/CPU/bus profile of 222/222/111 MHz, modeled
 44100 Hz output, supported grains, default effect state and adapter-owned

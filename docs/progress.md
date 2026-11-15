@@ -2950,3 +2950,28 @@ remain gaps. No title screen/frame/in-game audio or interpreter/JIT fallback.
 Assets/generated game code ignored; nothing published. Pinned references,
 limitations and next clock/event work: docs/sas-vag-timing-review.md. Full build
 chain includes new model tests and all three outer modes.
+### Actual clock-request path — 2026-11-15
+
+Traced scePower setter 469989AD and CPU query FDB5BFE9 to wrapper 088F0FC4,
+called at 0880F848 by argument caller 0880F838. The caller reads target through
+089236E0's parameter context; no direct caller of its entry was found. This is
+parameter-driven, not a proven constant boot clock. Equal CPU MHz skips the
+setter and cannot establish PLL/bus. The reference setter includes validation,
+stepping and possible transition wait; no immediate fake success was added.
+
+Recompiled three guarded units and passed seven cases with explicit literal
+parameter/CPU-query fixtures: 222/222/111, 333/333/166, odd/zero forwarding,
+equal-CPU skips and unknown-clock stop. Setters always capture/stop, never
+change clocks or return successful transition. Exact argument cursor/index,
+stack/full-RAM changes, stopped CPU and return paths pass. Initial/final logs:
+local/reports/power-clock-first-run.log, power-clock-probe.log. Full chain
+includes pinned inspection maps/disassembly and probe. No normal clock/sound
+runtime code changed; no sound/scheduler regressions or old corpus rebuild.
+
+Existing native executable remains at AVCODEC, expected exit 10, preserved
+CPU/RAM, requests and held semaphore: power-clock-native.log. Corpus 190, no
+normal clock/sound provider enabled. Actual game parameter data/clock state
+and stepped transition timing remain unknown; 222 timing stays probe-only.
+No title screen/frame/in-game sound, Windows output or interpreter/JIT fallback.
+Private assets/generated code ignored; nothing published. Evidence and next
+clock/argument work: docs/power-clock-provenance-review.md.
