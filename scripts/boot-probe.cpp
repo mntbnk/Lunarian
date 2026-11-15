@@ -30,6 +30,9 @@
 #include "psprecomp/elf32.hpp"
 #include <iostream>
 #include <set>
+#ifdef FF4_PLAYER_CONSTRUCT_PROBE
+#include "player-construction-checks.hpp"
+#endif
 #ifdef FF4_EXPORT_SOUND_CONTEXT
 #include <fstream>
 #endif
@@ -261,6 +264,11 @@ int main(int argc, char **argv) {
                                                       << " running=" << thread.running << " sleeping=" << thread.sleeping << '\n';
                                         ff4::check_semaphore_checkpoint(runtime,threads,semaphore_state,manager,size,switch_history,kernel_mutexes,thread_args,wakeups,timed_waits,vblank_waits,vfpu_threads,exit_status,callback_wait);
                                         ff4::check_sound_object(runtime,mutexes,manager,size,thread_args,wakeups);
+#ifdef FF4_PLAYER_CONSTRUCT_PROBE
+                                        if (!thread_args || wakeups) throw std::runtime_error("Unexpected player construction checkpoint");
+                                        ff4::check_native_player_construction(runtime,threads,mutexes,manager,size);
+                                        return 0;
+#endif
 #ifdef FF4_EXPORT_SOUND_CONTEXT
                                         // A private diagnostic capture, after the real constructor,
                                         // allocator and lock checks. Never resume this snapshot as boot.

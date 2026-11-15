@@ -1796,3 +1796,11 @@ No normal binding was enabled. Source record/worker/timing and source-cache
 coherency remain explicit probe assumptions; normal loading, shared-ME mixing
 and module capability registration remain missing. See
 [native setup review](atrac-setup-review.md).
+
+Real player factory/worker allocation is now exercised in live boot state
+(2026-11-15), using the existing game allocator and host/guest mutex/thread
+registries. It creates the player and aligned buffers, then actually starts a
+separate playback worker and takes the priority handoff. The worker stops at
+untranslated outer processor 0892BB30; the parent factory/table commit remains
+pending. This is a separate 196-unit experiment, not a normal startup provider
+or playback success. See [player construction review](player-construction-review.md).

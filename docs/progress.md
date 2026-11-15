@@ -3294,3 +3294,32 @@ atrac-setup-native-baseline.log. Main corpus 190 unchanged; seven-unit probe
 is separate. No title/frame/gameplay/saves/normal audio or CPU fallback.
 Private data ignored, nothing published. Review/limits/next source handoff:
 docs/atrac-setup-review.md.
+
+### Real player allocation and playback-worker handoff — 2026-11-15
+
+Traced the indirect source-state callback table (setup at 08ACA090, handoff at
+08ACA098), then exercised the player factory from the live checked boot state.
+The game allocator creates a real registry, shared mutex, player and distinct
+aligned/zeroed ring/work buffers: heap 101/57872 → 106/70656 blocks/used bytes.
+Source flag updates and owning allocation/alignment tags pass validation.
+
+An initial assumption that BGM workers covered playback was disproved by the
+native table/entry data. Slots 6..8 create separate playback workers; this test
+now follows the actual creation of UID109 and priority handoff from UID106.
+The new worker reads its owned source-index argument, looks up the actual
+allocated player and stops at missing-in-probe outer processor 0892BB30 with
+exact CPU/RAM. The parent factory has not returned and the game UID table is
+still uncommitted. No fake successful helper/worker or forced commit was used.
+
+Build-PlayerConstructionProbe.ps1 uses a separate 196-unit corpus and is now
+included in the main module-contract build; normal corpus stays 190. Script,
+compile and mistaken worker-slot failures are documented in
+docs/player-construction-review.md. Full revised build passes with 79 existing
+warnings; final harness-only rebuild/tag checks pass with eight old warnings:
+local/reports/player-construction-handoff-build.log and
+player-construction-final.log. No unchanged full-chain rebuild.
+
+Normal host still expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+player-construction-native-baseline.log. No title/frame/gameplay/saves/normal
+audio or CPU fallback. Private files ignored; nothing published. Next: actual
+outer processing in the newly created worker, without declaring playback ready.
