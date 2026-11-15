@@ -2298,3 +2298,36 @@ occurred. Native code still stops at unavailable AVCODEC; no fake provider was
 installed. Source review/whitespace and tracked game/audio asset audits pass.
 The private SND0, generated code and executables remain ignored. Nothing is
 published; the title-screen milestone is not reached.
+### Stateful SAS PCM mixing stage — 2026-11-15
+
+Added an original isolated SasPcmMixer backend for up to 32 signed mono PCM
+voices at unity pitch, with explicit per-voice/per-frame Q30 envelope input,
+signed dry/send gains, source loop/pause/end/restart state, stereo input mixing,
+raw four-plane buses and 64-bit saturation. It registers no PSP SAS API or
+module provider. The VCS fallback envelope ramps and unverified effects were
+not copied or treated as PSP behavior; missing envelope/effect processing stays
+explicit. Unsupported nonzero wet sends in stereo-dry mode are refused.
+
+All ranges/layout/gains/envelopes are checked before staged voice rendering and
+output commit. Tests cover exact signed two-voice values, source/end/canaries,
+loop/pause/resume/restart, 32-voice clipping, zero/variable envelope gains,
+raw dry/send bus order, input mixing, per-instance isolation and split-grain
+invariance with two changing voice-major envelopes. Eleven failures preserve
+all RAM and cursor/status state, including a late invalid envelope, late-voice
+aliased overlap and late wet send. Bad controls and active replacement preserve
+prior configuration; subsequent valid render confirms no partial gain update.
+Both initial and strengthened runs passed; -Wall -Wextra has no warnings.
+Evidence: local/reports/sas-pcm-check.log.
+
+Reran the unchanged native module-contract executable:
+local/reports/sas-pcm-native-baseline.log. AVCODEC is still unavailable, with
+full CPU/RAM preserved and all three requests pending; no game PC advancement
+or module availability is claimed. Core/game code and corpus (190 routines)
+are unchanged, so old corpora were not rebuilt again for this isolated unlinked
+backend addition. Future Build-ModuleContractProbe.ps1 reproductions now call
+the new mixer tests. Scope: docs/sas-pcm-review.md.
+
+Next: real envelope/VAG behavior and the required PSP SAS control/render ABI,
+then genuine provider registration. Pitch resampling, ADSR/key-on/key-off,
+noise, wet effects and playback remain unsupported. No interpreter/JIT,
+in-game audio, rendered frame, title screen, gameplay, saves or publishing.

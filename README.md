@@ -377,3 +377,9 @@ private disc-menu sample from your ISO. Real nonzero PCM decoding passes.
 The game host still refuses unavailable AVCODEC; no PSP module is reported
 loaded before its backend contract is ready. See
 [module and decoder review](docs/module-contract-review.md).
+
+`scripts/Test-SasPcmMixer.ps1` tests the new stateful PCM mixing stage: 32
+voices, explicit envelope gains, looping/pause, clipping, stereo input and raw
+dry/effect planes. It rejects unsupported effects and bad buffers before
+advancing voices. It does not register PSP SAS APIs or make a module available;
+the game still stops at AVCODEC. See [SAS PCM review](docs/sas-pcm-review.md).

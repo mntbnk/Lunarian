@@ -1553,3 +1553,11 @@ the user's private disc-menu sample. It has explicit malformed/input/decode
 errors and no host-file lookup. It is not wired to PSP ATRAC APIs, streaming,
 loop/seek/trimming or playback, and it does not imply module availability.
 Scope: [module and decoder review](module-contract-review.md).
+### Isolated SAS PCM mixing backend
+
+SasPcmMixer now provides stateful 32-voice PCM dry/send mixing with explicit
+envelope input, signed gains, looping/pause/end state, raw plane layout,
+stereo input and saturation. Validation/staging preserves guest RAM and voice
+positions on unsupported input. No PSP SAS ABI, ADSR or reverb result is faked;
+no module provider is registered. The native AVCODEC stop is unchanged.
+Tests and exact limits: [SAS PCM review](sas-pcm-review.md).

@@ -105,3 +105,9 @@ new memory decoding identifies and decodes it as ATRAC3+. This is a static
 comparison against observed sample metadata, not an executed VCS compatibility
 test or proof of the in-game archive formats. Avoid that bitrate/size heuristic
 in the FFIV decoder ABI adaptation.
+Follow-up: an isolated [stateful PCM mixing stage](sas-pcm-review.md) now passes
+real sample-value, loop/pause, raw-bus, saturation and transactional failure
+tests. It deliberately requires explicit envelope input and adds no PSP SAS
+imports/provider. VCS fallback ADSR ramps/effects are not treated as verified
+PSP behavior. Native module availability and the current AVCODEC stop remain
+unchanged; full SAS/ATRAC ABI work is still required.
