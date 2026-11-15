@@ -1811,3 +1811,11 @@ inactive-source ring/control/volume path and unlocked mutex states pass;
 no decoder call or successful audio submission occurs. Output remains unbound,
 with channel reservation, queue/waits, consumption and timing still missing.
 Normal boot remains AVCODEC-blocked. See [outer worker review](player-outer-review.md).
+
+Output2 queue groundwork now passes isolated tests (2026-11-15): bounded
+two-descriptor 512-frame stereo state, deferred guest-buffer reads, explicit
+wait receipts and frame-driven FIFO/gain consumption. A native reserve prefix
+using checked manager RAM performs a real diagnostic reservation, then stops at
+missing SDK initialization 08A1E944. Blocking output remains unbound; there is
+no DMA/event/scheduler or Windows device integration. See
+[Output2 queue review](output2-channel-review.md).

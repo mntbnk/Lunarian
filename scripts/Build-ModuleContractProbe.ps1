@@ -21,6 +21,7 @@ if($LASTEXITCODE -ne 0){throw 'Private codec sample extraction failed'}
 & "$PSScriptRoot/Test-AtracIdleDecode.ps1"
 & "$PSScriptRoot/Build-AtracManagerContextProbe.ps1"
 & "$PSScriptRoot/Build-PlayerConstructionProbe.ps1"
+& "$PSScriptRoot/Build-Output2ReserveProbe.ps1"
 & "$PSScriptRoot/Test-SasPcmMixer.ps1"
 & "$PSScriptRoot/Test-VagDecoder.ps1"
 & "$PSScriptRoot/Test-SasEnvelope.ps1"

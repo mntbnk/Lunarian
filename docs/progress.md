@@ -3347,3 +3347,27 @@ AVCODEC exit ten with CPU/RAM/semaphore intact: player-outer-native-baseline.log
 Main corpus190, unchanged full chain not rerun. No title/frame/gameplay/saves/
 normal audio or CPU fallback. Private files ignored, nothing published.
 Next: real Output2 reservation/setup and channel queue/wait requirements.
+
+### Bounded Output2 queue and real reservation prefix — 2026-11-15
+
+Inspected the pinned audio API, hardware mixer/event code and error definitions.
+Rejected early PCM copying: queued descriptors must read guest samples later.
+Added an unbound frame-driven 512-frame stereo channel model with two slots,
+first immediate/second wait/third busy behavior, guarded receipts, late FIFO
+consumption, channel gain and explicit unsupported cases. It does not schedule
+threads, advance a clock, implement DMA timing or send sound to Windows.
+
+Synthetic PCM tests pass partial boundaries, late writes, aliases, gain/rounding,
+error ordering, null waits, release guards and stale receipts. A separate full
+native initializer unit now reuses real checked manager RAM, exposes unbound
+reserve, then performs one actual diagnostic 512-frame reservation. It stops
+at untranslated SDK initialization 08A1E944 with exact CPU/RAM; no ready state,
+initializer return or successful audio submission is claimed.
+
+Final clean build/tests: local/reports/output2-reserve-final.log; error log
+empty. Added suite to main module build, unchanged full chain not rerun. Normal
+host remains expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+output2-native-baseline.log. Main corpus190 unchanged; worker202 and reserve1
+probes separate. No title/frame/gameplay/saves/normal audio or CPU fallback.
+Private files ignored; nothing published. Limits/reference/next SDK and event
+integration: docs/output2-channel-review.md.

@@ -67,7 +67,7 @@ identifies the output NID as Output2 blocking and treats it as a queued SRC
 channel operation with call cost, busy/error handling and blocking semantics.
 Its reserve operation establishes a stereo channel and sample count. These
 are emulator-reference semantics, not PSP hardware measurements. Proper
-reservation/lifetime, owned PCM submission, queue capacity, waits, consumption
+reservation/lifetime, deferred guest-buffer reads, queue capacity, waits, consumption
 and timing still need review and implementation before any normal output
 provider or Windows sink is enabled.
 
@@ -98,3 +98,8 @@ Next: review the real Output2 reserve/setup path and design a bounded channel
 queue/wait model, retaining explicit failure for unreserved or unsupported
 operation. Loaded-source decoding, control variants, shared-ME/mixer timing
 and normal multi-thread/module integration remain separate gaps.
+
+Follow-up: output2-channel-review.md records the bounded frame-driven queue
+and native reserve prefix. Early PCM copying at submission was rejected after
+inspecting the reference's deferred guest-memory reads. Normal output remains
+unbound; a successful isolated reservation does not complete SDK initialization.
