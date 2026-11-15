@@ -1617,3 +1617,11 @@ no guessed 64-byte clear or driver pointer is used. Synthetic test layouts
 exercise exact commit, identity, real mixer-derived queries and rollback, and
 are never installed in the game. This adapter remains unbound in the FFIV
 host. Scope: [core adapter review](sas-core-services-review.md).
+### Actual FFIV SAS initialization wrapper
+
+A separate probe now executes the game's recompiled 08A27818 wrapper against
+the guarded adapter. Static callers supply grain 512; the real import receives
+core 08B08980, 32 voices, stereo and 44100 Hz. Exact missing-layout refusal,
+invalid-grain epilogue and already-initialized game guard pass with full-RAM
+checks. This is isolated AOT evidence, not normal-boot progress or a successful
+PSP init. Scope: [game init investigation](sas-game-init-review.md).

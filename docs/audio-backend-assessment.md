@@ -147,3 +147,9 @@ Private Media Engine pointers/defaults remain unverified. The new isolated
 adapter gates valid init on a real layout implementation; no production one
 is supplied. Runtime-dispatch tests use marked synthetic layouts for exact
 commit/query/lifetime tests. No game binding/provider or native progress.
+Follow-up: [actual game init investigation](sas-game-init-review.md) finds
+24 direct SAS call sites covering 18 of the 27 imports, and traces the static
+512-frame initialization caller chain. An isolated recompiled wrapper verifies
+real argument placement, missing-layout refusal and error/guard return paths.
+This narrows interface priorities; it does not prove other imports unused,
+resolve opaque guest layout or enable a provider. The normal boot stop remains.

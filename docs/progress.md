@@ -2527,3 +2527,34 @@ scheduling. Strict backend bounds are not full PSP error parity. Pitch/source
 timing, effects, playback and ATRAC bindings remain. No fake provider,
 interpreter/JIT, in-game sound, frame, title screen, gameplay, saves or
 publishing. Private assets and generated game code remain ignored.
+### Actual FFIV SAS init caller inspection and isolated AOT probe — 2026-11-15
+
+Added hash-checked inspection of relocated executable J/JAL targets. Found 24
+direct SAS call sites, 18 distinct NIDs from 27 imports, all with MIPS26 sites.
+Indirect calls and runtime reachability remain unproven. Only two of six VCS
+binding gaps appear in this direct scan; do not assume all imported APIs must
+be implemented before the title screen, or that unmatched imports are unused.
+
+Traced 0892C518 -> 08A1E944 -> 08A27818 -> init import 08A2F340. Static caller
+supplies block size 512; wrapper uses core 08B08980, 32 voices, stereo and
+44100 Hz, including real delay-slot argument placement. Flag is 08AF93F0.
+The SDK-sized object fits BSS, but its firmware-private representation remains
+unverified. No guessed Media Engine driver pointers or fake init success.
+
+A new isolated one-routine AOT probe executes actual wrapper code to the guarded
+SAS import. Exact arguments/import frame, missing-layout stop, invalid-grain
+return epilogue and wrapper already-initialized guard pass. Full RAM matches
+exactly five real saved stack words; core/flag/unrelated bytes remain unchanged.
+All builds/tests pass without warnings. Initial exploratory input was 256;
+final reproduction uses the statically traced 512. Evidence:
+local/reports/sas-game-init-probe.log and sas-*-callers.log, sas-calls-inspection.log.
+Private disassembly/CSV/generated code stay in local/sas-inspection.
+
+Normal boot remains 190 routines; this additional routine is an isolated
+inspection probe, not canonical boot advancement. Native baseline still stops
+at AVCODEC: local/reports/sas-game-init-native-baseline.log. No full old corpus
+rebuild for this unlinked addition; future full builds include the new probe.
+Scope: docs/sas-game-init-review.md. Next: core-memory references/defaults or
+a justified opaque-core strategy before enabling layout, then observed SAS
+controls and genuine codec/module services. No interpreter/JIT, in-game sound,
+frame, title screen, gameplay, saves or publishing.
