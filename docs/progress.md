@@ -2740,3 +2740,26 @@ only; PCM setup, changed active sources, render/timing/output remain gaps.
 No title screen/in-game audio or interpreter/JIT; assets/generated code stay
 ignored and nothing published. Review: docs/sas-source-identity-review.md.
 No full old corpus rebuild for isolated unlinked work; build chain includes it.
+### Correct held-key state — 2026-11-15
+
+Review reproduced a real bug: automatic sustain-to-release was mistaken for
+explicit key-off, allowing duplicate key-on and potentially rejecting valid
+key-off. A guarded actual-wrapper regression deliberately lands at that grain
+boundary and failed before the fix (local/reports/sas-key-state-before-fix.log).
+The mixer now tracks key state separately: start/restart sets it, explicit off
+and completion clear it, pause/automatic phase transitions preserve it. Service
+and release-restart checks use the bit, within existing staged transactions.
+
+The targeted wrapper test now passes duplicate rejection, valid off/restart,
+and automatic completion/fresh start. Backend cases cover pause, stop, EOF and
+full-state/RAM refusal. Existing source identity/release/malformed-content and
+46-wrapper checks pass, as do PCM, quantization, default adapter and guarded
+missing-layout regressions. Logs: sas-key-state-voices.log, -probe.log, -pcm.log,
+-quantization.log, -adapter.log and -gated.log under local/reports/. Normal boot
+still refuses AVCODEC (expected exit 10), preserving CPU/RAM, requests and held
+semaphore: -native.log. No provider/normal sound adapter enabled; corpus 190.
+No in-game audio/frame/title screen or interpreter/JIT fallback. Synthetic
+backend rendering only; changed active sources, PCM setup, render/timing/output
+remain gaps. Nothing published; assets/generated code stay ignored. Review:
+docs/sas-key-state-review.md. No full old corpus rebuild for isolated unlinked
+work; existing build chain includes these tests.

@@ -23,7 +23,7 @@ public:
     };
     struct Status {
         std::uint64_t cursor=0;
-        bool configured=false,playing=false,paused=false,ended=false;
+        bool configured=false,playing=false,paused=false,ended=false,keyed=false;
         bool operator==(const Status &)const=default;
     };
     struct Output {
@@ -68,7 +68,7 @@ public:
         if(voice.envelope.status().configured) {
             voice.envelope.key_on();voice.start_delay=voice.is_vag?33:32;
         }
-        voice.status.cursor=0;voice.status.playing=true;voice.status.ended=false;
+        voice.status.cursor=0;voice.status.playing=true;voice.status.ended=false;voice.status.keyed=true;
         if(voice.is_vag)voice.vag.restart();
         voices_[index]=voice;
     }
@@ -82,17 +82,17 @@ public:
     // Ordinary start() retains its strict stopped-source contract.
     void restart_released_vag(std::size_t index) {
         valid_index(index);auto voice=voices_[index];
-        if(!voice.is_vag || !voice.status.configured || !voice.status.playing || voice.status.paused ||
+        if(!voice.is_vag || !voice.status.configured || !voice.status.playing || voice.status.paused || voice.status.keyed ||
            !voice.envelope.status().configured || voice.envelope.status().phase!=SasEnvelope::Phase::release)
             throw std::runtime_error("SAS VAG release restart state unsupported");
         voice.envelope.end();voice.envelope.key_on();voice.vag.restart();
-        voice.start_delay=33;voice.status.cursor=0;voice.status.ended=false;
+        voice.start_delay=33;voice.status.cursor=0;voice.status.ended=false;voice.status.keyed=true;
         voices_[index]=voice;
     }
     void release(std::size_t index) {
         valid_index(index);auto &voice=voices_[index];
         if(!voice.status.playing)throw std::runtime_error("SAS owned envelope release state unsupported");
-        voice.envelope.key_off();voice.start_delay=0;
+        voice.envelope.key_off();voice.start_delay=0;voice.status.keyed=false;
     }
     void envelope_rates(std::size_t index,std::uint32_t mask,std::array<std::uint32_t,4> values){
         valid_index(index);voices_[index].envelope.rates(mask,values);
@@ -215,7 +215,7 @@ private:
     };
     std::array<Voice,voice_count> voices_{};
     static void finish(Voice &voice){
-        voice.status.playing=false;voice.status.ended=true;voice.start_delay=0;voice.envelope.end();
+        voice.status.playing=false;voice.status.ended=true;voice.status.keyed=false;voice.start_delay=0;voice.envelope.end();
     }
     static void valid_index(std::size_t index){if(index>=voice_count)throw std::runtime_error("SAS PCM voice index unsupported");}
     // Main RAM only: VRAM has additional mirrors outside this overlap model.

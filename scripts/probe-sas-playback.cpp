@@ -143,6 +143,20 @@ int main(int argc,char **argv){try{
     uninterrupted.render_enveloped(mem,{out+4096,64,ff4::SasPcmMixer::Layout::raw_four_planes});
     for(unsigned i=0;i<512;++i)check(mem.load8(out+i)==mem.load8(out+4096+i),"identical source setup changed subsequent predictor PCM");
     check(host().mixer==uninterrupted,"identical source setup changed subsequent hidden state");
+    // An automatic sustain-to-release transition is not an explicit key-off.
+    // Arrange it at the last frame of a grain so the distinction is observable.
+    call(0x08a279cc,{6,4096,4096,0,0},0,true);
+    call(0x08a2f388,{core,6,15,0,1,5,1},0);
+    call(0x08a2f318,{core,6,15,(E::maximum+29)/30,E::maximum,0,0},0);
+    call(0x08a2f358,{core,6,1},0);
+    call(0x08a27a80,{6,source,32,1},0,true);call(0x08a27918,{6},0,true);
+    host().mixer.render_enveloped(mem,{out,64,ff4::SasPcmMixer::Layout::raw_four_planes});
+    check(host().mixer.status(6).playing && host().mixer.status(6).keyed && host().mixer.envelope_status(6).phase==E::Phase::release,"automatic release must keep key state at a live release boundary");
+    call(0x08a27918,{6},0x80420016,true,true);
+    call(0x08a27954,{6},0,true);call(0x08a27918,{6},0,true);
+    host().mixer.render_enveloped(mem,{out,128,ff4::SasPcmMixer::Layout::raw_four_planes});
+    check(!host().mixer.status(6).playing && !host().mixer.status(6).keyed,"automatic completion must clear playing and key state");
+    call(0x08a27954,{6},0x80420016,true,true);call(0x08a27918,{6},0,true);
     // Identical parameters do not confer adapter ownership on a manual fixture.
     host().mixer.configure_vag(mem,5,source+256,32,true);
     host().mixer.envelope(5,host().controls[5].envelope);host().mixer.start(5);

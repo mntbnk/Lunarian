@@ -208,10 +208,7 @@ struct SasCoreServices {
                         next.vag_sources[voice]=true;
                     }else{
                         if(!next.vag_sources[voice]){rt.stop("SAS playback source unavailable");return;}
-                        // In this bounded VAG model EOF clears playing and
-                        // release clears key state without stopping playback.
-                        const bool keyed=status.playing && next.mixer.envelope_status(voice).phase!=SasEnvelope::Phase::release;
-                        if(status.paused || (nid==0x76f01aca?keyed:!keyed)){cpu.set_gpr(2,0x80420016);return;}
+                        if(status.paused || (nid==0x76f01aca?status.keyed:!status.keyed)){cpu.set_gpr(2,0x80420016);return;}
                         try{
                             if(nid==0x76f01aca){
                                 if(status.playing)next.mixer.restart_released_vag(voice);

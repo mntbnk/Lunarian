@@ -161,5 +161,24 @@ int main(){try{
         m.render_enveloped(mem,{out,64});control.render_enveloped(mem,{out+1024,64});
         same_output(mem,out,out+1024,256);check(m==control,"repair after envelope failure equals untouched source/envelope control");
     }
-    std::cout<<"Owned SAS voice tests passed: PCM/VAG EOF, start/pause/release/restart, 32 voices, split grains, real sample gains and full-state/RAM rollback\n";
+    {
+        block(mem,vag,0,6,0x11);block(mem,vag+16,0,3,0x11);
+        M m;m.configure_vag(mem,0,vag,32,true);
+        E::Parameters p{{C::increase,(E::maximum+29)/30},{C::decrease,E::maximum},{C::direct,0},{C::decrease,0},1};
+        m.envelope(0,p);m.start(0);check(m.status(0).keyed,"start sets key state");
+        m.render_enveloped(mem,{out,64});
+        check(m.status(0).playing && m.status(0).keyed && m.envelope_status(0).phase==P::release,"automatic release must not fake key-off");
+        const auto automatic=m;const auto memory=ram(mem);
+        rejects([&]{m.restart_released_vag(0);},"keyed automatic release must refuse retrigger");
+        check(m==automatic && ram(mem)==memory,"automatic-release refusal preserves full state/RAM");
+        m.pause(0,true);m.render_enveloped(mem,{out,64});check(m.status(0).keyed,"pause preserves held key");
+        m.pause(0,false);auto completed=m;completed.render_enveloped(mem,{out,64});
+        check(!completed.status(0).playing && !completed.status(0).keyed,"automatic completion clears key state");
+        m.release(0);check(m.status(0).playing && !m.status(0).keyed,"explicit key-off clears key while release plays");
+        m.restart_released_vag(0);check(m.status(0).keyed,"release restart sets held key");
+        m.stop(0);check(!m.status(0).playing && !m.status(0).keyed,"immediate backend stop clears key");
+        m.start(0);m.configure_vag(mem,1,vag,16);m.envelope(1,flat());m.start(1);
+        m.render_enveloped(mem,{out,64});check(m.status(1).ended && !m.status(1).keyed,"source EOF clears key state");
+    }
+    std::cout<<"Owned SAS voice tests passed: PCM/VAG EOF, distinct key/envelope state, start/pause/release/restart, 32 voices, split grains, real sample gains and full-state/RAM rollback\n";
 }catch(const std::exception &e){std::cerr<<"OWNED VOICE TEST FAILURE: "<<e.what()<<'\n';return 1;}}

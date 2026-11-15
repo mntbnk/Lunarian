@@ -1670,3 +1670,8 @@ Follow-up (2026-11-15): identical VAG setup now preserves full decoder/envelope
 state during playback, pause, release and EOF. Changed active sources remain
 unsupported; normal boot is unchanged. See
 [identical-source review](sas-source-identity-review.md).
+
+
+Correction (2026-11-15): automatic release no longer implies key-off. The mixer
+tracks held-key state explicitly, with actual-wrapper regression coverage.
+See [key-state review](sas-key-state-review.md). Normal boot is unchanged.

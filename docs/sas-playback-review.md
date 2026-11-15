@@ -5,6 +5,10 @@ during an unfinished VAG release, and [identical source setup](sas-source-identi
 preserves playback without reset. Their refusals below describe this earlier
 checkpoint. Changed active sources and normal-boot/render gaps remain.
 
+Correction: [key-state review](sas-key-state-review.md) replaces the original
+envelope-phase inference below with explicit held-key state. Automatic release
+does not imply that the game requested key-off.
+
 Four additional host services now handle bounded raw VAG registration, key-on,
 key-off and pause masks. The isolated guarded AOT probe calls FFIV's actual
 source/key wrappers and generated pause import. Core bytes stay poisoned and
