@@ -261,3 +261,8 @@ Follow-up (2026-11-15): actual built-in boot script data now yields a literal
 an isolated probe. Current CPU and allocation context remain fixtures; the
 transition is captured, never completed. The 222 MHz sound estimate remains
 opt-in and does not cover this request. See [boot-script review](boot-script-clock-review.md).
+Follow-up (2026-11-15): actual PAC1 archive containers now have three fully
+decoded ATRAC3+ representatives, with deterministic and failure regressions.
+The main game's fully-buffered ATRAC setup/ATRAC3 fallback path is inspected;
+module-load timing and PSP ID/sample/loop ABI remain missing. No normal module
+provider enabled. See [archive audio review](archive-audio-review.md).

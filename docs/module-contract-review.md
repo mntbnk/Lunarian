@@ -97,3 +97,8 @@ rejection and native full CPU/RAM preservation at the unavailable module.
 Earlier probes keep their exact stops. No unexpected build/execution failure
 occurred. Whitespace and tracked asset audits pass; the private sample and
 all binaries/generated bodies remain excluded. Nothing is published.
+Follow-up (2026-11-15): actual PAC1 archive containers now have three fully
+decoded ATRAC3+ representatives, with deterministic and failure regressions.
+The main game's fully-buffered ATRAC setup/ATRAC3 fallback path is inspected;
+module-load timing and PSP ID/sample/loop ABI remain missing. No normal module
+provider enabled. See [archive audio review](archive-audio-review.md).

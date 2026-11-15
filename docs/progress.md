@@ -3042,3 +3042,28 @@ or full unchanged corpus rebuild. Existing executable baseline remains AVCODEC
 exit 10 with CPU/RAM/semaphore intact: boot-script-normal-baseline.log. No
 title/frame/audio/gameplay/saves or CPU interpreter/JIT. Nothing published.
 Detailed evidence/limits: docs/boot-script-clock-review.md.
+### Actual archive ATRAC3+ samples and module requirements — 2026-11-15
+
+Added reproducible read-only exact-ISO archive inspection. PAC0 has no plain
+RIFF/WAVE signatures; PAC1 has 153 complete containers across block alignments
+376/560/744. Fully decoded one representative per layout as ATRAC3+, with real
+nonzero PCM. All three pass existing deterministic/owned-source/guest-preserve,
+EOF and malformed/range/corrupt-packet/recovery regressions. No archive index or
+filename mapping, comprehensive codec coverage or guest playback claimed.
+
+Reproduced direct maps for all ten main ATRAC imports and inspected setup:
+GetAtracID(ATRAC3+) -> SetData, with release/reallocate ATRAC3 on WRONG_CODECTYPE.
+Required fully-buffered ID/sample/loop ABI is now concrete. Actual runtime
+source pointers are uncaptured; ATRAC3 remains unavailable in supplied FFmpeg.
+Reviewed pinned PPSSPP module loader: real integration also needs load-result
+scheduling (its model uses 25000 us), beyond current immediate contract tests.
+No provider enabled or fake successful module/decoder service introduced.
+
+Initial scan passed with two indentation warnings, corrected and retained in
+local/reports/archive-audio-first-run.log. Final integrated scan and three
+sample regressions pass: archive-audio-integrated.log. Existing native host
+still AVCODEC exit 10 with CPU/RAM/held semaphore intact:
+archive-audio-native-baseline.log. Corpus 190; no unchanged full rebuild.
+No title/frame/playback/gameplay/saves or CPU fallback. All private containers,
+reports and binaries ignored; nothing published. Review and next bounded ATRAC
+ABI work: docs/archive-audio-review.md.
