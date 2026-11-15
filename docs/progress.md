@@ -3198,3 +3198,29 @@ with CPU/RAM/semaphore intact: atrac-caller-native-baseline.log. Main corpus
 190 unchanged; no full old rebuild. No title/frame/in-game audio/gameplay/saves.
 All private assets/generated code ignored; nothing published. Review and next
 outer-manager/config trace: docs/atrac-caller-review.md.
+### Shared-manager defaults and native 512-frame refills — 2026-11-15
+
+Traced the config pointer's initialization and outer source-processing path.
+Actual constructor 0892BF90 stores 512 frames/2048-byte stride, correcting the
+prior 64/256 fixture as evidence for default configuration. Constructor prefix
+now executes natively and stops at a genuine missing-in-probe manager lock,
+with exact prologue/default RAM writes. That helper exists in the normal boot
+corpus; full allocator/initializer context is not claimed or faked here.
+
+Added a fifth guarded AOT unit and separate default-grain tests, reading the
+actual stored defaults into a caller fixture. Both ring indices on four real
+samples pass 16 more full native calls: short-first-chunk repeated decode waits,
+partial cached-prefix refill and leftover paths, with exact full RAM/CPU,
+stream byte slices, accounting and event counts. First/second event counts are
+menu 1/1, align376 2/0, align560 1/0, align744 1/0. Delay remains 400us fixture;
+normal manager/source initialization and full outer processing remain untested.
+
+Initial expanded run clean: local/reports/atrac-manager-defaults-first-run.log.
+Final with constructor-output-fed values and pinned constructor call map passes:
+atrac-manager-defaults-final.log. Existing 64-frame/budget/EOF/opaque guard tests
+still run and pass. Main host remains AVCODEC exit 10 with CPU/RAM/semaphore
+intact: atrac-manager-defaults-native-baseline.log. Main corpus 190, no unchanged
+full rebuild; five-unit probe remains separate. No title/frame/in-game audio/
+gameplay/saves or CPU fallback. Private assets ignored; nothing published.
+Review and next actual initialization/outer-context work:
+docs/atrac-manager-defaults-review.md.

@@ -128,3 +128,8 @@ config/copy/fill helpers now pass isolated decode/wait/resume, cached grain,
 ring wrap and genuine EOF tests on four samples. Manager initialization and
 400us delay remain fixtures; no normal binding/provider or title progress
 claimed. See [native caller review](atrac-caller-review.md).
+Follow-up (2026-11-15): the actual shared-manager constructor proves 512-frame/
+2048-byte defaults before its explicit missing-in-probe allocator boundary.
+Native caller tests now cover those values and multiple/refill decode waits
+on all four sources. Full manager initialization, outer processing and real
+timing remain missing. See [manager defaults review](atrac-manager-defaults-review.md).

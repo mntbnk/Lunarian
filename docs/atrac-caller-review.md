@@ -114,3 +114,9 @@ coverage. Real 333-MHz ATRAC latency/shared-ME scheduling, SetData/module timing
 normal multi-thread integration, cached-loop hardware parity, ATRAC3 fallback
 and Windows audio output remain incomplete. The 222-MHz SAS estimate remains
 inapplicable to the known boot clock request.
+
+Follow-up (2026-11-15): the actual shared-manager constructor proves 512-frame/
+2048-byte defaults before its explicit missing-in-probe allocator boundary.
+Native caller tests now cover those values and multiple/refill decode waits
+on all four sources. Full manager initialization, outer processing and real
+timing remain missing. See [manager defaults review](atrac-manager-defaults-review.md).
