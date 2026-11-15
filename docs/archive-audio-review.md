@@ -113,3 +113,10 @@ loop behavior, transactional guest outputs and explicit unsupported cases.
 Keep module availability gated until its actual callable services and timing
 are ready. The known boot request remains 333/333/166; it supplies no basis to
 enable the separate 222-MHz SAS timing estimate.
+
+Follow-up (2026-11-15): a bounded complete-buffer ATRAC3+ playback layer now
+normalizes observed fact/loop metadata and returns real trimmed float PCM,
+with finite/infinite cached loops and transactional failures tested on four
+private samples. PSP IDs/output ABI, integer conversion, loop-seam parity and
+service timing remain missing; no provider enabled. See
+[buffered playback review](buffered-atrac-review.md).

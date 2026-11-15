@@ -266,3 +266,9 @@ decoded ATRAC3+ representatives, with deterministic and failure regressions.
 The main game's fully-buffered ATRAC setup/ATRAC3 fallback path is inspected;
 module-load timing and PSP ID/sample/loop ABI remain missing. No normal module
 provider enabled. See [archive audio review](archive-audio-review.md).
+Follow-up (2026-11-15): a bounded complete-buffer ATRAC3+ playback layer now
+normalizes observed fact/loop metadata and returns real trimmed float PCM,
+with finite/infinite cached loops and transactional failures tested on four
+private samples. PSP IDs/output ABI, integer conversion, loop-seam parity and
+service timing remain missing; no provider enabled. See
+[buffered playback review](buffered-atrac-review.md).

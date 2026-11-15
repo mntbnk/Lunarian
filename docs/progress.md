@@ -3067,3 +3067,28 @@ archive-audio-native-baseline.log. Corpus 190; no unchanged full rebuild.
 No title/frame/playback/gameplay/saves or CPU fallback. All private containers,
 reports and binaries ignored; nothing published. Review and next bounded ATRAC
 ABI work: docs/archive-audio-review.md.
+### Bounded trimmed ATRAC playback groundwork — 2026-11-15
+
+Added strict complete-buffer ATRAC3+ metadata parsing and a separate real PCM
+playback layer. Observed fact offsets normalize delay/sample count and loops;
+other layouts/offset conventions refuse explicitly. Caches bounded decoded
+float PCM (128 MiB per track), trims leading/trailing frames, reports bounded
+packet-aligned chunks and supports finite/infinite cached loop replay. Failed
+replacement preserves live data/cursor; short output preserves destination and
+state. No PSP imports, IDs, integer output, timing or module provider enabled.
+
+Four private samples pass every-scalar comparisons against an independently
+decoded raw timeline: full trimmed playback, one finite repeat where present,
+infinite wrap, no-loop/EOF, source ownership and metadata/decode/budget failure
+recovery. Synthetic metadata normalization plus 14 unsupported/malformed cases,
+duplicate fact and unopened state pass. Initial pass emitted one indentation
+warning; corrected and retained in local/reports/buffered-atrac-first-run.log.
+Final stronger checks pass: buffered-atrac-final.log. Reference-based offsets
+and cached replay do not establish PSP decoder warm-up/seam or timing parity.
+
+Full build chain now prepares archive samples then runs the new tests. Existing
+native host still AVCODEC exit 10 with CPU/RAM/semaphore intact:
+buffered-atrac-native-baseline.log. Main corpus unchanged at 190; no full old
+corpus rebuild. No title/frame/in-game audio/gameplay/saves or CPU fallback.
+Private assets ignored; nothing published. Evidence, bounds, eager-decode
+tradeoff and next ID/guest-output ABI work: docs/buffered-atrac-review.md.
