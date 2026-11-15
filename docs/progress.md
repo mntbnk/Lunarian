@@ -2593,3 +2593,37 @@ Next: broaden reviewed direct-access detection before assessing a host-managed
 opaque core and real defaults/control state. Keep layout/module gates closed.
 Scope: docs/sas-memory-audit-review.md. No in-game audio, frame, title screen,
 gameplay, saves or publishing. Private/generated files remain ignored.
+### Wider guarded SAS wrapper cluster — 2026-11-15
+
+Recompiled the contiguous 08A2775C–08A27E5C wrapper range as one isolated guarded
+unit. Forty-six scenarios across 18 entry points pass: actual forwarded
+arguments, enabled/disabled guards, effect mode branches, null/misaligned output,
+zero pitch and initialized-flag clear behavior. Reached 21/24 direct call sites.
+Three post-success init-loop calls remain untested; no fake init success used.
+
+The four effect wrappers use an explicitly synthetic output-mode query fixture,
+eight calls total, to exercise modes zero/one. It changes only v0. All other
+service callbacks halt at their boundary without successful results or DSP
+output. Seeded flags/poisoned core bytes are test preconditions, not completed
+PSP initialization. No test callbacks/providers are installed in normal boot.
+
+Full RAM matches exact saved-stack slots/one clear-flag word. Core poison stays
+untouched. HI/LO and FPU/VFPU bits/controls are preserved; captured service CPU
+cannot mutate after halt. An overlapping-stack positive control traps in the
+actual translated prologue before RAM/service effects. Pointer passing alone
+correctly does not trigger a dereference guard. Covered call metadata remains
+private in local/sas-wrapper-probe/covered-calls.csv.
+
+Extracted shared guard instrumentation for both probes. Valid transformation
+and seven unreviewed/duplicate forms are tested with preserved output on
+refusal. Wide wrapper tests and the original guarded init regression pass
+without warnings or unexpected build/runtime failure. Logs:
+local/reports/sas-wrapper-probe.log and sas-wrapper-init-regression.log.
+
+Normal 190-routine boot remains at unavailable AVCODEC with CPU/RAM, requests
+and semaphore preserved: local/reports/sas-wrapper-native-baseline.log. No full
+old corpus rebuild for isolated probes; future full builds include the wider
+test. Scope: docs/sas-wrapper-guard-review.md. Next: broaden reviewed access
+protection and establish host-core defaults/control ownership before changing
+layout policy. Codec/module, timing, effects and playback gaps remain. No
+interpreter/JIT, in-game audio, frame, title screen, gameplay, saves or publishing.

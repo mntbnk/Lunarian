@@ -159,3 +159,9 @@ pairs only construct its base, but reused low halves/computed aliases remain
 unresolved. The isolated init probe now catches direct scalar core access,
 including a verified actual-AOT positive control. This is not protection of
 the full boot corpus or permission to bypass layout/module gates.
+Follow-up: [the guarded wrapper cluster](sas-wrapper-guard-review.md) now covers
+18 entry points and 21/24 direct call sites across 46 controlled scenarios.
+No tested prefix/guard path accesses opaque core bytes. Mode-query responses
+are explicit test fixtures; other operations halt without fake DSP success.
+This supports further host-core work but does not enable layout/module gates
+or establish whole-game opaque-core safety. The normal boot stop is unchanged.

@@ -1634,3 +1634,12 @@ now surrounds scalar translated memory operations in the isolated game-init
 probe. Alias/partial-overlap tests and an actual AOT positive-control trap pass;
 the ordinary three probe cases still pass. The normal boot build is unguarded
 and unchanged. Scope: [memory audit review](sas-memory-audit-review.md).
+### Wider guarded wrapper probe
+
+An isolated 0x700-byte AOT unit now tests 18 game wrapper entry points in 46
+scenarios, reaching 21/24 direct SAS call sites. Exact argument forwarding,
+stack/flag writes, CPU preservation and guard-return paths pass with poisoned
+core bytes untouched. A marked mode-query fixture exercises effect branches;
+other service boundaries stop without successful results. Three post-init
+loop calls and normal-boot coverage remain unproven. Scope:
+[wrapper guard review](sas-wrapper-guard-review.md).
