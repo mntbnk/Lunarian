@@ -3122,3 +3122,30 @@ atrac-buffer-interface-native-baseline.log. Corpus 190; no unchanged full
 rebuild. No title/frame/in-game audio/gameplay/saves or CPU interpreter/JIT.
 Assets ignored; nothing published. Review, limits and next staged completion
 work: docs/atrac-buffer-interface-review.md.
+### Staged ATRAC decode completion — 2026-11-15
+
+Added an exclusive diagnostic ATRAC job: private RAM/cursor preparation keeps
+outputs, CPU result and live playback invisible. Complete requires the same
+caller, reached explicit deadline, lease token and unchanged full CPU/main RAM;
+then publishes real PCM/metadata, cursor and v0 only. EOF has its checked error
+write set. No PSP latency, HLE binding, virtual clock or thread resume added.
+
+Registry state is now privately shared so pending jobs survive facade lifetime.
+All operational methods/peer slots block under its diagnostic lease; read-only
+inspection remains. Cancel/destructor discard work without publication or
+undoing external state. Snapshot guards do not detect restored ABA changes;
+exclusivity is per registry, not the missing global SAS/ME coordinator.
+
+All four real samples pass context/output/foreign-runtime, blocked-operation,
+early/stale-caller, changed CPU/arguments/stack/FPU/VFPU and main-RAM refusals;
+full success/EOF writes, cancellation/destructor/retry/token and facade lifetime
+checks pass. First run clean: local/reports/atrac-decode-job-first-run.log.
+Stronger final suite: atrac-decode-job-final.log. Previous complete direct
+interface regression passes: atrac-decode-job-interface-regression.log.
+Full build chain includes new tests; no failure or warning suppressed.
+
+Existing normal binary remains at AVCODEC exit 10 with CPU/RAM/semaphore intact:
+atrac-decode-job-native-baseline.log. Main corpus 190; no unchanged full rebuild.
+No title/frame/in-game audio/gameplay/saves or CPU fallback. All private assets
+ignored; nothing published. Review and next validated wait/resume plus real
+latency/shared-ME work: docs/atrac-decode-job-review.md.

@@ -15,6 +15,7 @@ if($LASTEXITCODE -ne 0){throw 'Private codec sample extraction failed'}
 & "$PSScriptRoot/Inspect-ArchiveAudio.ps1" -IsoPath $IsoPath
 & "$PSScriptRoot/Test-BufferedAtrac.ps1"
 & "$PSScriptRoot/Test-AtracBufferInterface.ps1"
+& "$PSScriptRoot/Test-AtracDecodeJob.ps1"
 & "$PSScriptRoot/Test-SasPcmMixer.ps1"
 & "$PSScriptRoot/Test-VagDecoder.ps1"
 & "$PSScriptRoot/Test-SasEnvelope.ps1"

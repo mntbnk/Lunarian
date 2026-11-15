@@ -112,3 +112,9 @@ miss this. No guessed latency is installed. Loop-seam hardware parity, eager
 cache differences, complete module services and Windows output remain open.
 The real boot requests 333/333/166, so the optional 222-MHz SAS estimate remains
 inapplicable. Nothing published.
+
+Follow-up (2026-11-15): ATRAC decode can now prepare invisible scratch output
+and publish only at a checked diagnostic completion boundary, with registry
+leases, full CPU/RAM guards and cancellation tests on all four real samples.
+Deadlines remain fixtures; no HLE/provider, PSP latency or scheduler enabled.
+See [staged decode review](atrac-decode-job-review.md).

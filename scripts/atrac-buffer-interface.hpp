@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <type_traits>
+#include <limits>
 namespace ff4 {
 // Direct diagnostic adapter, NOT an HLE binding or utility-module provider.
 // Successful SetData/DecodeData imports still need scheduling/delay semantics.
@@ -13,15 +14,18 @@ public:
     static constexpr std::uint32_t no_data=0x80630010,no_loop=0x80630021,all_decoded=0x80630024;
     enum class Query {next_samples,output_channels,remaining_frames,sound_samples,second_buffer_needed};
     struct Outputs {std::uint32_t pcm,samples,finished,remaining;};
-    explicit AtracBufferInterface(psprecomp::GuestMemory &memory):memory_(&memory){}
+    explicit AtracBufferInterface(psprecomp::GuestMemory &memory):state_(std::make_shared<State>(&memory)){}
+    AtracBufferInterface(const AtracBufferInterface &)=delete;
+    AtracBufferInterface &operator=(const AtracBufferInterface &)=delete;
     static Outputs output_arguments(const psprecomp::AllegrexContext &cpu){return {cpu.gpr[5],cpu.gpr[6],cpu.gpr[7],cpu.gpr[8]};}
     std::uint32_t acquire(std::uint32_t codec){
+        require_idle();
         if(codec!=0x1000&&codec!=0x1001)return invalid_codec;
         if(codec==0x1001)throw std::runtime_error("ATRAC3 decoder unavailable in bounded interface");
-        for(unsigned i=0;i<slots_.size();++i)if(!slots_[i]){slots_[i].emplace();return i;}
+        for(unsigned i=0;i<state_->slots.size();++i)if(!state_->slots[i]){state_->slots[i].emplace();return i;}
         return no_id;
     }
-    std::uint32_t release(std::uint32_t id){if(!find(id))return bad_id;slots_[id].reset();return 0;}
+    std::uint32_t release(std::uint32_t id){require_idle();if(!find(id))return bad_id;state_->slots[id].reset();return 0;}
     bool allocated(std::uint32_t id)const{return find(id)!=nullptr;}
     unsigned position(std::uint32_t id)const{return ready(id).track->position();}
     int loops_remaining(std::uint32_t id)const{return ready(id).track->loops_remaining();}
@@ -56,6 +60,7 @@ public:
         return 0;
     }
     std::uint32_t set_loops(std::uint32_t id,int count){
+        require_idle();
         auto *slot=find(id);if(!slot)return bad_id;if(!slot->track)return no_data;
         if(!slot->track->info().loop)return no_loop;
         slot->track->set_loops(count);return 0;
@@ -88,15 +93,24 @@ public:
         *slot->track=std::move(candidate);return 0;
     }
 private:
-    const psprecomp::GuestMemory *memory_;
-    void require_memory(const psprecomp::GuestMemory &memory)const{if(&memory!=memory_)throw std::runtime_error("ATRAC interface belongs to another guest memory");}
+    friend class AtracDecodeJob;
     struct Slot {std::unique_ptr<BufferedAtracTrack> track;std::uint32_t source=0,length=0;};
     // Bounded baseline: the two ATRAC3+ slots in the inspected default table.
     // Other codec slots, firmware versions and Reinit are unsupported.
-    std::array<std::optional<Slot>,2> slots_;
+    struct State {
+        explicit State(const psprecomp::GuestMemory *owner):memory(owner){}
+        const psprecomp::GuestMemory *memory;
+        std::array<std::optional<Slot>,2> slots;
+        bool pending=false;std::uint64_t serial=0;
+    };
+    std::shared_ptr<State> state_;
+    void require_idle()const{if(state_->pending)throw std::runtime_error("ATRAC diagnostic decode pending");}
+    void require_memory(const psprecomp::GuestMemory &memory)const{
+        require_idle();if(&memory!=state_->memory)throw std::runtime_error("ATRAC interface belongs to another guest memory");
+    }
     struct Range {std::uint32_t address,bytes,alignment;};
-    Slot *find(std::uint32_t id){return id<slots_.size()&&slots_[id]?&*slots_[id]:nullptr;}
-    const Slot *find(std::uint32_t id)const{return id<slots_.size()&&slots_[id]?&*slots_[id]:nullptr;}
+    Slot *find(std::uint32_t id){return id<state_->slots.size()&&state_->slots[id]?&*state_->slots[id]:nullptr;}
+    const Slot *find(std::uint32_t id)const{return id<state_->slots.size()&&state_->slots[id]?&*state_->slots[id]:nullptr;}
     const Slot &ready(std::uint32_t id)const{const auto *slot=find(id);if(!slot||!slot->track)throw std::runtime_error("ATRAC track unavailable");return *slot;}
     static bool ram(const psprecomp::GuestMemory &memory,std::uint32_t address,unsigned bytes){
         const auto physical=psprecomp::GuestMemory::canonical(address);

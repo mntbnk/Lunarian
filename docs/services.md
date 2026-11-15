@@ -1757,3 +1757,8 @@ signed PCM transfers, metadata queries and checked guest buffers with source/
 alias/range refusals and independent playback cursors. SetData/DecodeData HLE
 imports remain unbound pending staged timing; no module provider enabled. See
 [buffer-interface review](atrac-buffer-interface-review.md).
+Follow-up (2026-11-15): ATRAC decode can now prepare invisible scratch output
+and publish only at a checked diagnostic completion boundary, with registry
+leases, full CPU/RAM guards and cancellation tests on all four real samples.
+Deadlines remain fixtures; no HLE/provider, PSP latency or scheduler enabled.
+See [staged decode review](atrac-decode-job-review.md).
