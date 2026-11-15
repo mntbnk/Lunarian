@@ -250,3 +250,9 @@ Follow-up (2026-11-15): the actual recompiled command dispatcher selects the
 clock handler through an unmodified relocated table for command 0x80. Command/
 argument data remain fixtures; normal clock provenance is still unresolved.
 See [indirect dispatch review](power-dispatch-review.md).
+
+Follow-up (2026-11-15): the native AOT command loop now fetches a synthetic
+clock/end stream and dispatches through the original relocated tables. All
+28 isolated branch cases pass. Actual script data and normal clock provenance
+remain unknown; no normal provider or successful clock transition added. See
+[command-stream review](power-command-stream-review.md).

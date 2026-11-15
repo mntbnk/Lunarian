@@ -63,3 +63,9 @@ code remain ignored; nothing published.
 Next: trace the caller/context that supplies command 0x80 and the actual argument
 stream before claiming real clock provenance. Clock stepping/transition waits,
 competing scheduler events and genuine codec/module services remain missing.
+
+Follow-up (2026-11-15): the native AOT command loop now fetches a synthetic
+clock/end stream and dispatches through the original relocated tables. All
+28 isolated branch cases pass. Actual script data and normal clock provenance
+remain unknown; no normal provider or successful clock transition added. See
+[command-stream review](power-command-stream-review.md).

@@ -3001,3 +3001,22 @@ CPU/RAM, requests/semaphore: power-dispatch-native.log. Corpus 190, no normal
 clock/sound provider enabled. No title screen/frame/in-game audio or Windows
 sound; private assets/generated code ignored and nothing published. Review and
 next real command-context/stream trace: docs/power-dispatch-review.md.
+### Clock command-stream loop — 2026-11-15
+
+Expanded the isolated power probe to seven AOT routines: actual command loop,
+unaligned word reader and real end handler now surround the previous dispatch
+chain. An explicit synthetic header/record/command stream reaches the unchanged
+relocated virtual dispatcher and clock handler, then executes the real end
+command on equal-CPU returning branches. No real script data/normal clock
+provenance is established. All 28 branch cases pass with exact RAM/stack and
+CPU checks; setter/unknown-clock paths stop without fabricated success.
+
+Initial instrumentation rejected the memoryless two-instruction end handler.
+Added explicit opt-in after review, keeping default and unsafe-path refusals;
+instrumentation tests pass. Failure and final results retained in local/reports/
+power-stream-probe.log and power-stream-final.log. Repeated existing native
+baseline: power-stream-native.log, expected exit 10 at unavailable AVCODEC,
+CPU/RAM and held semaphore preserved. No full unchanged corpus rebuild; normal
+corpus 190. No normal provider, title/frame/audio/gameplay/saves or CPU fallback.
+Private/generated files ignored; nothing published. Evidence, limitations and
+next real object/stream trace: docs/power-command-stream-review.md.

@@ -30,4 +30,13 @@ foreach($source in $bad){
     try{Write-SasGuardedUnit $inputFile $outputFile 'fixture'}catch{$refused=$true}
     if(-not $refused -or [IO.File]::ReadAllText($outputFile) -ne 'unchanged sentinel'){throw 'Unreviewed instrumentation path did not refuse before output mutation'}
 }
-Write-Output 'SAS instrumentation checks passed: reviewed transformation and seven unreviewed/duplicate-path refusals preserve output'
+[IO.File]::WriteAllText($inputFile,(Unit 'ctx.gpr[2]=4;'))
+Write-SasGuardedUnit $inputFile $outputFile 'fixture' -AllowMemoryless
+if([IO.File]::ReadAllText($outputFile) -notmatch 'SasAotMemoryGuard aot_mem\(raw_aot_view\)'){throw 'Explicit memoryless leaf instrumentation failed'}
+foreach($source in $bad | Select-Object -Index 0,1,2,3,4,6){
+    [IO.File]::WriteAllText($inputFile,$source);[IO.File]::WriteAllText($outputFile,'unchanged sentinel')
+    $refused=$false
+    try{Write-SasGuardedUnit $inputFile $outputFile 'fixture' -AllowMemoryless}catch{$refused=$true}
+    if(-not $refused -or [IO.File]::ReadAllText($outputFile) -ne 'unchanged sentinel'){throw 'Memoryless opt-in weakened memory/signature refusal'}
+}
+Write-Output 'SAS instrumentation checks passed: reviewed transformation, explicit memoryless leaf, default rejection and unchanged unsafe-path refusals'
