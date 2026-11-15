@@ -1780,3 +1780,11 @@ canonical boot harness; its real allocated/published manager now passes the
 same refill cases without rewriting the configuration or global pointer.
 Outer processing, source loading and real timing remain unintegrated. See
 [manager context review](atrac-manager-context-review.md).
+
+Staged complete-buffer loading is now covered by AtracSetDataJob (2026-11-15).
+It prepares real owned PCM privately, then requires exact caller/deadline and
+unchanged CPU/RAM before replacing the track and returning v0=0. It shares the
+exclusive registry lease with decode jobs. Four sample tests and old decode/
+idle regressions pass; failed/cancelled replacement retains old playback.
+This is not a normal SetData binding, shared-ME/mixer model or module provider.
+See [SetData job review](atrac-setdata-job-review.md).

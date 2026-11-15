@@ -3248,3 +3248,23 @@ preserved: atrac-manager-context-native-baseline.log. Main corpus 190; no
 unchanged full-chain rebuild, title/frame, gameplay, saves or normal audio.
 No CPU interpreter/JIT fallback. Private RAM/assets ignored; nothing published.
 Next: normal source creation/SetData and the outer source/control path.
+
+### Staged complete-buffer ATRAC loading — 2026-11-15
+
+Rechecked actual setup 0892A328, its SetData calls and ATRAC3 fallback, plus
+the pinned reference's mixer synchronization and codec/clock/ME-dependent
+delay. Added AtracSetDataJob: real bounded loading on private RAM, invisible
+fresh/replacement track until exact caller/deadline/CPU/RAM completion,
+v0-only publication and a lease shared with decode jobs. Cancellation and
+loader failures preserve old data/cursor and external state. This is isolated
+host staging, not an executed native setup call or normal SetData binding.
+
+All four real sample tests pass, including corrupt replacement, first PCM
+comparison, cross-operation exclusion, changed-state refusal and lifetime.
+Final: local/reports/atrac-setdata-job-final.log (four expected decoder errors
+from deliberately corrupt packets; no compiler warnings). Existing decode/idle
+regressions pass. Main build includes the suite; unchanged full chain not run.
+Normal host still expected AVCODEC exit ten with CPU/RAM/semaphore preserved:
+atrac-setdata-native-baseline.log. Main corpus 190, no title/frame/gameplay/
+saves/normal audio or CPU fallback. Private data ignored; nothing published.
+Review/limits/next native setup-wait integration: docs/atrac-setdata-job-review.md.

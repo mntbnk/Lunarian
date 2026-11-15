@@ -96,6 +96,7 @@ public:
     }
 private:
     friend class AtracDecodeJob;
+    friend class AtracSetDataJob;
     struct Slot {std::unique_ptr<BufferedAtracTrack> track;std::uint32_t source=0,length=0;};
     // Bounded baseline: the two ATRAC3+ slots in the inspected default table.
     // Other codec slots, firmware versions and Reinit are unsupported.
@@ -106,7 +107,7 @@ private:
         bool pending=false;std::uint64_t serial=0;
     };
     std::shared_ptr<State> state_;
-    void require_idle()const{if(state_->pending)throw std::runtime_error("ATRAC diagnostic decode pending");}
+    void require_idle()const{if(state_->pending)throw std::runtime_error("ATRAC diagnostic operation pending");}
     void require_memory(const psprecomp::GuestMemory &memory)const{
         require_idle();if(&memory!=state_->memory)throw std::runtime_error("ATRAC interface belongs to another guest memory");
     }

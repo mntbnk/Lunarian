@@ -61,6 +61,7 @@ public:
         job_.reset();
     }
 private:
+    friend class AtracSetDataJob;
     struct Job {
         psprecomp::Runtime *runtime=nullptr;std::shared_ptr<AtracBufferInterface::State> state;
         Caller caller{};std::uint32_t id=0;std::uint64_t deadline=0,serial=0;
