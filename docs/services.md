@@ -1599,3 +1599,12 @@ numeric-oracle sweeps and 32-voice dry/send clipping pass. These are reference
 arithmetic checks, not PSP hardware-parity proof. No SAS service/provider is
 bound and the native AVCODEC stop is unchanged. Remaining controls and exact
 limits: [quantization review](sas-quantization-review.md).
+### Packed and masked envelope backend controls
+
+Added SimpleADSR packed-word translation, selected rate/mode updates and
+bounded sustain updates. Controls preserve live envelope/source/decoder state;
+late invalid values cannot partially change earlier parameters. Independent
+packed vectors, all low words individually, all masks and live PCM/VAG changes
+pass. These are backend operations, not PSP bindings/default/error semantics.
+All game SAS imports remain unbound and AVCODEC availability unchanged. Scope:
+[envelope-control review](sas-envelope-controls-review.md).

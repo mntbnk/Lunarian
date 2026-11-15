@@ -135,3 +135,9 @@ inspected PPSSPP arithmetic but does not establish full PSP hardware parity.
 The six VCS binding gaps are now named in that review. PSP core/control ABI,
 packed/masked envelope controls, pitch/source timing and other services remain
 incomplete; no game provider is registered and the native gate is unchanged.
+Follow-up: [packed/masked envelope controls](sas-envelope-controls-review.md)
+now translate SimpleADSR and update selected live parameters transactionally.
+Tests cover all low words independently, masked validation and actual PCM/VAG
+behavior. PSP default/core/error/argument and paused key-off semantics still
+need an adapter; the backend is not a drop-in service implementation. No game
+provider or native checkpoint changes.

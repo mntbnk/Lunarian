@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -32,6 +33,43 @@ public:
         }
         if(value.sustain_level>maximum)throw std::runtime_error("SAS sustain level unsupported");
         parameters_=value;state_.configured=true;
+    }
+    Parameters parameters()const {
+        if(!state_.configured)throw std::runtime_error("SAS envelope parameters unconfigured");
+        return parameters_;
+    }
+    void rates(std::uint32_t mask,std::array<std::uint32_t,4> values) {
+        auto next=parameters();
+        std::array<Segment *,4> segments{&next.attack,&next.decay,&next.sustain,&next.release};
+        for(unsigned i=0;i<4;++i)if(mask&(1u<<i))segments[i]->rate=values[i];
+        configure(next);
+    }
+    void modes(std::uint32_t mask,std::array<std::uint32_t,4> values) {
+        auto next=parameters();
+        std::array<Segment *,4> segments{&next.attack,&next.decay,&next.sustain,&next.release};
+        for(unsigned i=0;i<4;++i)if(mask&(1u<<i))segments[i]->curve=static_cast<Curve>(values[i]&0x7fffffff);
+        configure(next);
+    }
+    void sustain_level(std::uint32_t value){auto next=parameters();next.sustain_level=value;configure(next);}
+    void simple(std::uint32_t first,std::uint32_t second){configure(decode_simple(first,second));}
+    static Parameters decode_simple(std::uint32_t first,std::uint32_t second) {
+        // Packed control words use their low 16 bits; bit 13 of the second
+        // word is reserved. This is format translation, not a PSP HLE binding.
+        if(second&0x2000)throw std::runtime_error("SAS packed envelope reserved bit unsupported");
+        const auto decay=(first>>4)&15,release=second&31;
+        const auto sustain_mode=(second>>14)&3;
+        const bool exponential_release=(second&32)!=0;
+        std::uint32_t release_rate=0;
+        if(release!=31) {
+            if(exponential_release)release_rate=release?1u<<(31-release):0x7fffffff;
+            else if(release==30)release_rate=maximum;
+            else release_rate=release==29?1u:1u<<(28-release);
+        }
+        return {{first&0x8000?Curve::bent:Curve::increase,packed_rate((first>>8)&127,26)},
+            {Curve::exponential_decrease,decay?1u<<(31-decay):0x7fffffff},
+            {static_cast<Curve>(sustain_mode),packed_rate((second>>6)&127,sustain_mode==3?24:26)},
+            {exponential_release?Curve::exponential_decrease:Curve::decrease,release_rate},
+            ((first&15)+1)*0x04000000u};
     }
     void key_on() {
         if(!state_.configured || state_.phase!=Phase::off)throw std::runtime_error("SAS envelope key-on state unsupported");
@@ -87,6 +125,12 @@ public:
     }
 private:
     Parameters parameters_{};Status state_;
+    static std::uint32_t packed_rate(std::uint32_t code,unsigned scale) {
+        if(code==127)return 0;
+        const auto numerator=std::uint64_t(7-code%4)*(std::uint64_t{1}<<scale);
+        const auto value=numerator/(std::uint64_t{1}<<(code/4));
+        return static_cast<std::uint32_t>(std::max<std::uint64_t>(value,1));
+    }
     // floor(delta * rate / 2^32), decomposed to avoid overflowing signed
     // multiplication even when an increasing sustain exceeds audible maximum.
     static std::int64_t scaled_delta(std::int64_t delta,std::uint32_t rate) {

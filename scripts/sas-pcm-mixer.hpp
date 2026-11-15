@@ -77,6 +77,16 @@ public:
         if(!voice.status.playing)throw std::runtime_error("SAS owned envelope release state unsupported");
         voice.envelope.key_off();voice.start_delay=0;
     }
+    void envelope_rates(std::size_t index,std::uint32_t mask,std::array<std::uint32_t,4> values){
+        valid_index(index);voices_[index].envelope.rates(mask,values);
+    }
+    void envelope_modes(std::size_t index,std::uint32_t mask,std::array<std::uint32_t,4> values){
+        valid_index(index);voices_[index].envelope.modes(mask,values);
+    }
+    void envelope_sustain(std::size_t index,std::uint32_t level){valid_index(index);voices_[index].envelope.sustain_level(level);}
+    void envelope_simple(std::size_t index,std::uint32_t first,std::uint32_t second){
+        envelope(index,SasEnvelope::decode_simple(first,second));
+    }
     SasEnvelope::Status envelope_status(std::size_t index)const{valid_index(index);return voices_[index].envelope.status();}
     void pause(std::size_t index,bool paused){valid_index(index);voices_[index].status.paused=paused;}
     // Immediate backend stop, not PSP KeyOff (which needs a real release envelope).

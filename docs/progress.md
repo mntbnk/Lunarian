@@ -2460,3 +2460,35 @@ Future full builds include Test-SasQuantization.ps1. Next: packed/masked ADSR
 and PSP core/control ABI; pitch/source timing, effects, playback and ATRAC APIs
 remain. No fake provider, interpreter/JIT, in-game audio, frame, title screen,
 gameplay, saves or publishing. Assets/generated game code remain ignored.
+### Packed and masked envelope controls — 2026-11-15
+
+Added original SimpleADSR packed decoding, masked rate/mode updates, bounded
+sustain updates and mixer forwarding. Packed words ignore upper halves and
+refuse reserved second-word bit 13. Special rate/release encodings are explicit.
+Masks update only selected stages, ignoring invalid unselected arguments and
+normalizing the selected mode sign bit. Complete validation precedes commit;
+updates preserve live phase, height, source position and VAG history. Masked
+operations require initial parameters; no guessed PSP defaults are invented.
+
+Four hand-calculated packed vectors and edge cases pass, along with all sustain
+levels/decay codes/modes, all 65536 low values of each word independently, all
+16 masks, late-invalid updates and full-state preservation. This is not the
+full packed-word pair cross-product or hardware-parity proof. Live masked
+release changes actual PCM output/completion; live packed VAG changes equal
+an explicit-parameter control in output and hidden state. Full RAM/mixer remain
+unchanged on bad controls. No warnings or compile/runtime failures.
+Evidence: local/reports/sas-envelope-controls-check.log. PCM, VAG, standalone
+envelope, voices and quantization regressions pass in sas-controls-*-regression.log.
+
+Native baseline remains unavailable AVCODEC with full CPU/RAM, held semaphore
+and pending requests: local/reports/sas-controls-native-baseline.log. No game-PC
+advancement. Corpus remains 190 routines; no full old corpus rebuild for this
+unlinked addition. Future full builds include Test-SasEnvelopeControls.ps1.
+Scope: docs/sas-envelope-controls-review.md.
+
+Next: reviewed PSP core/control adapter, identity/layout, argument/error ABI,
+pause/end masks and source-state preservation. The backend's paused key-off
+and bounded sustain rules are not a claim of exact PSP service semantics.
+Pitch/source timing, noise/effects, playback and ATRAC bindings remain. No
+provider, interpreter/JIT, in-game audio, frame, title screen, gameplay, saves
+or publishing. Private assets and generated game code stay out of Git.
