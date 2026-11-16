@@ -3705,3 +3705,26 @@ worker-construct-init-regression.log pass. Utility/capacity/metadata/callback
 suites pass. Full unchanged audio chain not rerun. No new dependency, framework
 patch, fallback or publishing. Next: truthful PSP controller configuration and
 remaining constructor calls. Scope/limits: docs/worker-constructor-review.md.
+
+### Controller configuration and preference-query continuation — 2026-11-16
+
+Inspected pinned controller initialization/setters, SDK and error constants.
+Added handler-owned mode/cycle-zero/idle-threshold state with previous-value
+returns and real range errors. Nonzero periodic sampling and Read/Peek remain
+unavailable; no samples or power events fabricated. Service tests pass.
+
+208-unit -ControllerConfig adds original halfword setters and executes actual
+mode1/cycle0/threshold100,-1 plus native reset.210-unit -ControllerUpdate adds
+complete update1B8 and preference helper88 bytes; it reaches missing
+sceImposeGetLanguageMode (24FD7BCF), PC08A2F640 RA0891E2E4 SP09FABE40 UID109.
+Exact setter-publication and final CPU/RAM, FPR12/VFPU, stack, saved-context and
+timer checks pass. Object global08AC9CD8 remains zero.
+
+First208 build passed; extended build hit a syntax error in a new check,
+corrected before successful210 execution. Logs: local/reports/controller-config-first.log,
+controller-config-native-first.log, controller-update-first.log,
+controller-update-final.log, controller-config-constructor-regression.log.
+Previous206 profile and utility/capacity/metadata/callback suites pass. Full
+unchanged audio chain not rerun. No framework patch, dependency, CPU fallback
+or publishing. Next: explicit PSP language/button preferences and native update.
+Details/limits: docs/controller-config-review.md.

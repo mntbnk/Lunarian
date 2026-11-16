@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,8 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($ControllerUpdate){$ControllerConfig=$true}
+if($ControllerConfig){$WorkerConstruct=$true}
 if($WorkerConstruct){$WorkerInit=$true}
 if($WorkerInit){$StorageMetadata=$true}
 if($StorageMetadata){$StorageScan=$true}
@@ -23,6 +25,8 @@ if($StorageScan){$out=Join-Path $root 'local/storage-scan-native'}
 if($StorageMetadata){$out=Join-Path $root 'local/storage-metadata-native'}
 if($WorkerInit){$out=Join-Path $root 'local/worker-init-native'}
 if($WorkerConstruct){$out=Join-Path $root 'local/worker-construct-native'}
+if($ControllerConfig){$out=Join-Path $root 'local/controller-config-native'}
+if($ControllerUpdate){$out=Join-Path $root 'local/controller-update-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -39,6 +43,10 @@ try{
     if($StorageMetadata){
         & "$PSScriptRoot/Test-StorageMetadata.ps1"
         $extraFlags += '-DFF4_STORAGE_METADATA_PROBE'
+    }
+    if($ControllerConfig){
+        & "$PSScriptRoot/Test-ControllerConfig.ps1"
+        $extraFlags += '-DFF4_CONTROLLER_CONFIG_PROBE'
     }
     $units=Import-Csv -LiteralPath "$root/local/dev-resume-probe/functions.csv"
     if($units.Count -ne 190){throw 'Expected the checked 190-routine DevModule corpus; run Build-DevResumeProbe.ps1 first'}
@@ -64,6 +72,14 @@ try{
         'worker_object_base,0x0891DAD8,0x34' | Add-Content -LiteralPath "$out/functions.csv"
         'worker_object_reset,0x0891E500,0x30' | Add-Content -LiteralPath "$out/functions.csv"
         'worker_object_configure,0x0891DBCC,0xD0' | Add-Content -LiteralPath "$out/functions.csv"
+    }
+    if($ControllerConfig){
+        'worker_field34_set,0x0891DBAC,0x10' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_field36_set,0x0891DBBC,0x10' | Add-Content -LiteralPath "$out/functions.csv"
+    }
+    if($ControllerUpdate){
+        'worker_object_update,0x0891E348,0x1B8' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_system_preferences,0x0891E2C0,0x88' | Add-Content -LiteralPath "$out/functions.csv"
     }
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or

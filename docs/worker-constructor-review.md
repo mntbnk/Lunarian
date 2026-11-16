@@ -1,5 +1,10 @@
 # Native allocation and partial constructor — 2026-11-16
 
+Follow-up: `-ControllerConfig` now retains the actual sampling settings and
+executes native field resets; `-ControllerUpdate` continues to the unbound PSP
+language/button-preference query. Earlier profiles remain available. See the
+[configuration review](controller-config-review.md).
+
 Reproduce with `scripts/Build-AvcodecLoadProbe.ps1 -WorkerConstruct -IsoPath
 '<your ISO path>'`. It generates 206 unique game routines and 217 import
 wrappers in ignored local/worker-construct-native. Earlier profile flags remain

@@ -39,6 +39,9 @@
 #ifdef FF4_STORAGE_METADATA_PROBE
 #include "storage-metadata-checks.hpp"
 #endif
+#ifdef FF4_CONTROLLER_CONFIG_PROBE
+#include "controller-config-checks.hpp"
+#endif
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
 #include "player-construction-checks.hpp"
 #endif
@@ -414,6 +417,9 @@ int main(int argc, char **argv) {
 #endif
 #ifdef FF4_STORAGE_METADATA_PROBE
                                             if(dev_resume)ff4::check_native_storage_metadata(runtime,threads);
+#endif
+#ifdef FF4_CONTROLLER_CONFIG_PROBE
+                                            if(dev_resume)ff4::check_native_controller_config(runtime,threads);
 #endif
                                             return 10;
                                         }
