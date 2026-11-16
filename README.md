@@ -13,6 +13,9 @@ back through the setting service, then executes the input-update routine up to
 its unsupported blocking controller read for eight samples. Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
 or renderer. See the [controller input review](docs/controller-input-review.md).
+The [controller sample-buffer component](docs/controller-samples-review.md) is
+tested separately; timed sampling, read/wakeup integration and PC input remain
+to be connected.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

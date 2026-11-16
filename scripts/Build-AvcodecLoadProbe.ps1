@@ -56,6 +56,7 @@ try{
         & "$PSScriptRoot/Test-SystemPreferences.ps1"
         $extraFlags += '-DFF4_SYSTEM_PREFERENCES_PROBE'
     }
+    if($ControllerInput){ & "$PSScriptRoot/Test-ControllerSamples.ps1" }
     $units=Import-Csv -LiteralPath "$root/local/dev-resume-probe/functions.csv"
     if($units.Count -ne 190){throw 'Expected the checked 190-routine DevModule corpus; run Build-DevResumeProbe.ps1 first'}
     Get-Content -LiteralPath "$root/local/dev-resume-probe/functions.csv" | Set-Content -LiteralPath "$out/functions.csv"

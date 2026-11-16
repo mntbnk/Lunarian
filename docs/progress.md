@@ -3780,3 +3780,29 @@ Next: sample queue, explicit input/timestamp source, shared sampling state and
 controller wait/wakeup integration without skipping earlier timers. Later
 analog/remap/repeat paths are compiled but not exercised. Scope and backend
 requirements: docs/controller-input-review.md.
+
+### Isolated controller sample buffer — 2026-11-16
+
+Added ControllerSamples with64 historical records, explicit constructor seed,
+at most63 unread after overflow, newest partial reads and non-consuming peeks.
+Shared controller-config state controls future digital/analog samples. Supplied
+64-bit sample times must advance; serialized PSP timestamps wrap at32 bits.
+Prepared transfers are read-only and consumption rejects stale, cross-queue,
+empty-wait and repeat plans. No HLE, guest writes, device source, timer or wait
+delivery is attached; only fixture tests supply records. The initialization seed
+is explicit reference policy, not a claim of observed PC input.
+
+Focused warning-enabled tests pass for history/read behavior, overflow after200
+appends, empty wait indication, atomic refusals, little-endian16-byte layout,
+live sampling-mode HLE changes, configuration lifetime and timestamp boundaries.
+First compilation failed because the new script lacked bundled-tool PATH for
+the assembler; added scoped PATH setup/restoration. Logs:
+local/reports/controller-samples-first.log, controller-samples-final.log,
+controller-samples-native-regression.log. Final suite adds maximum64-bit time
+and shared-state lifetime cases. Native211 rebuild passes all existing exact
+CPU/RAM/context/timer checks and still stops at missing ReadBufferPositive.
+Utility/capacity/metadata/callback/controller/preferences prerequisites pass;
+unchanged full audio suite not rerun. No dependencies/framework patches/fallback
+or publication. Next: timed sample source and controller wait/wakeup delivery,
+then validated HLE publication (including PSP button masking/negative reads).
+Review: docs/controller-samples-review.md.
