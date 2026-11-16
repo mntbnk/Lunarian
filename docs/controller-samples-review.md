@@ -63,3 +63,25 @@ then validated guest publication. The component currently advances no clock,
 parks or wakes no threads, writes no guest RAM and supplies no real PC input.
 The existing native import stop remains deliberate. No framework patch,
 dependency, interpreter/JIT fallback or publication was added.
+
+## Isolated cycle-zero clock — 2026-11-16
+
+ControllerSamplingClock now uses the existing ThreadServices diagnostic vblank
+phase (60000/1001 Hz, rounded up to microseconds). This is shared project timing
+policy, not new evidence of physical PSP timing. Construction targets the next
+boundary strictly after its explicit starting time. Only an exact-deadline call
+with caller-supplied input appends a record. Early, late, duplicate, unsupported
+configuration and exhausted-clock calls leave both deadline and queue unchanged.
+Late events are refused rather than reconstructing historical input. No host
+device provider, virtual-time advancement or controller wait is added.
+
+The sample suite additionally checks the first six exact deadlines, boundary
+initialization, single-record publication, analog-mode sharing, refusal/retry
+and64-bit clock exhaustion. First run exposed a test-fixture mistake: it tried
+to commit an empty read on the next iteration. Corrected the fixture to consume
+its explicit seed once and use non-consuming plans to test refusal atomicity;
+added exception diagnostics. Final warning-enabled suite passes, evidence:
+local/reports/controller-sampling-clock-final.log. Production clock logic was
+unchanged by that correction. The native game host does not include or invoke
+the clock; unchanged native/audio builds were not rerun for this isolated step.
+Next: event-source ownership and controller wait/wakeup integration.

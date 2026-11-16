@@ -3806,3 +3806,18 @@ unchanged full audio suite not rerun. No dependencies/framework patches/fallback
 or publication. Next: timed sample source and controller wait/wakeup delivery,
 then validated HLE publication (including PSP button masking/negative reads).
 Review: docs/controller-samples-review.md.
+
+### Bounded controller sampling-clock checkpoint — 2026-11-16
+
+Added isolated ControllerSamplingClock using the existing diagnostic vblank
+phase. Only an exact deadline plus explicit supplied input appends a sample;
+early/late/duplicate/configuration/exhaustion refusals preserve clock and queue.
+It advances no thread time, supplies no PC input and binds no game import.
+Extended sample tests pass first-six-deadline, boundary, publication, mode,
+retry/refusal and64-bit exhaustion checks. First run had an empty-read fixture
+mistake; corrected seed consumption/non-consuming refusal probes and added
+exception diagnostics. Final evidence: local/reports/controller-sampling-clock-final.log.
+No native/audio rerun: neither includes the new isolated component. No new
+dependency, fallback or publication. Stopped at this tested checkpoint to keep
+the requested increment small. Next: event ownership and controller wait/wakeup
+delivery. Details: docs/controller-samples-review.md.

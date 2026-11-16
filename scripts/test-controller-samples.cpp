@@ -1,9 +1,10 @@
 #include "controller-samples.hpp"
+#include "controller-sampling-clock.hpp"
 #include <iostream>
 static void check(bool b,const char *why){if(!b)throw std::runtime_error(why);}
 using Queue=ff4::ControllerSamples;
 static std::shared_ptr<ff4::ControllerConfigServices::State> config(){return std::make_shared<ff4::ControllerConfigServices::State>();}
-int main(){
+int main(){try{
     {Queue q(config(),{0,128,128},0);check(q.unread()==1,"explicit seed unread");
      auto initial=q.prepare(8,false);check(initial && initial->samples().size()==1 && initial->samples()[0].timestamp==0,"partial initial read");
      check(q.commit(*initial) && !q.unread() && !q.commit(*initial),"consume once");
@@ -40,5 +41,26 @@ int main(){
      check(!weak.expired() && q.append({1,0,0},std::numeric_limits<std::uint64_t>::max()),"shared state lifetime and maximum time");
      auto p=q.prepare(1,true);check(p->samples()[0].timestamp==0xffffffffu && !q.append({2,0,0},1) && q.commit(*p),"full time cannot wrap backwards");}
     {bool threw=false;try{Queue q(nullptr,{0,0,0},0);}catch(const std::invalid_argument &){threw=true;}check(threw,"missing shared configuration refused");}
-    std::cout<<"Controller sample ring: partial/newest reads, non-consuming peeks, wrap/overflow, empty wait indication, atomic plans, ABI and shared-mode sampling passed\n";
-}
+    {Queue q(config(),{0,128,128},0);ff4::ControllerSamplingClock clock(q,0);
+     auto seed=q.prepare(1,false);check(q.commit(*seed),"consume seed before clock events");
+     for(const auto deadline:{16684ull,33367ull,50050ull,66734ull,83417ull,100100ull}){
+         check(clock.next_deadline()==deadline,"clock exact diagnostic cadence");
+         auto before=q.prepare(1,true);const auto unread=q.unread();
+         check(!clock.sample_at(deadline-1,{1,0,0}) && !clock.sample_at(deadline+1,{1,0,0}) &&
+               clock.next_deadline()==deadline && q.unread()==unread,"early/late event leaves clock and queue unchanged");
+         check(q.commit(*before),"refused event preserves prepared transfer");
+         check(clock.sample_at(deadline,{0x4000,0,255}),"exact scheduled sample");
+         auto record=q.prepare(8,false);check(record->samples().size()==1 && record->samples()[0].timestamp==deadline && record->samples()[0].buttons==0x4000,"clock publishes supplied sample once");
+         check(!clock.sample_at(deadline,{1,0,0}) && q.commit(*record),"duplicate deadline refused atomically");
+     }}
+    {auto s=config();Queue q(s,{0,128,128},16684);ff4::ControllerSamplingClock clock(q,16684);
+     check(clock.next_deadline()==33367,"clock created on boundary targets next event");
+     auto initial=q.prepare(1,false);check(q.commit(*initial),"consume explicit seed");
+     s->cycle=5555;check(!clock.sample_at(33367,{1,2,3}) && clock.next_deadline()==33367 && !q.unread(),"unsupported periodic mode preserves deadline");
+     s->cycle=0;s->mode=1;check(clock.sample_at(33367,{1,2,3}),"retry exact event after configuration restored");
+     auto p=q.prepare(1,true);check(p->samples()[0].x==2 && p->samples()[0].y==3,"clock respects shared analog state");}
+    {const auto maximum=std::numeric_limits<std::uint64_t>::max();Queue q(config(),{0,128,128},maximum);
+     ff4::ControllerSamplingClock clock(q,maximum);auto initial=q.prepare(1,false);
+     check(!clock.next_deadline() && !clock.sample_at(maximum,{1,0,0}) && q.commit(*initial),"clock exhaustion refuses without mutation");}
+    std::cout<<"Controller sample ring and clock: read/peek/overflow, atomic plans, ABI, shared mode, exact cadence and early/late/duplicate/exhausted-event refusals passed\n";
+}catch(const std::exception &error){std::cerr<<"Controller sample test failure: "<<error.what()<<'\n';return 1;}}
