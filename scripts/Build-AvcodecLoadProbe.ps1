@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,9 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($MainReady){$MainTail=$true}
+if($MainTail){$MainProcess=$true;$out=Join-Path $root 'local/main-tail-probe'}
+if($MainReady){$out=Join-Path $root 'local/main-ready-probe'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 try{
@@ -17,6 +20,11 @@ try{
     Get-Content -LiteralPath "$root/local/dev-resume-probe/functions.csv" | Set-Content -LiteralPath "$out/functions.csv"
     'main_root_object_get,0x088F6A84,0x10' | Add-Content -LiteralPath "$out/functions.csv"
     if($MainProcess){'main_root_process,0x088F74CC,0x1EC' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($MainTail){'main_root_tail,0x088F70F0,0x88' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($MainReady){
+        'main_root_state_zero,0x088F6B30,0x60' | Add-Content -LiteralPath "$out/functions.csv"
+        'memstick_device_get,0x088FE4B4,0x10' | Add-Content -LiteralPath "$out/functions.csv"
+    }
     & "$root/build/framework/psp_recomp.exe" $elf "$out/functions.csv" "$out/generated.cpp"
     if($LASTEXITCODE -ne 0){throw 'AVCODEC continuation generation failed'}
     & "$bin/g++.exe" -std=c++20 -O0 -DFF4_MEDIA_PROBE -DFF4_MODULE_CONTRACT -DFF4_AVCODEC_LOAD_PROBE "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -lbcrypt -o "$out/avcodec-load-probe.exe"

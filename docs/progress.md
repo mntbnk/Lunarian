@@ -3556,3 +3556,26 @@ local/reports/main-process-getter-regression.log. Utility state/timing tests
 pass; full unchanged audio chain not rerun. No new dependency, CPU fallback or
 publishing. Next: inspect/translate088F70F0 and its actual flag/service path.
 Detailed evidence/limits: docs/main-process-review.md.
+
+### Native tail return, state predicate and device getter — 2026-11-16
+
+Inspected and added complete original bodies: tail088F70F0/88 bytes, predicate
+088F6B30/60 bytes and memory-stick device getter088FE4B4/10 bytes. Separate
+-MainTail(193 units) and -MainReady(195 units) profiles extend the existing
+Build-AvcodecLoadProbe command, retaining prior outputs/checkpoints.
+
+Actual tail byte3A is clear. Native code reads it under its mutex and returns;
+the real processing epilogue restores the caller's stack/saved registers.
+Native predicate sees object word10 zero and returns one; main retrieves and
+passes the actual memory-stick device to missing processor088FEB8C. Full entry/
+final CPU/RAM predictions and saved contexts pass. Three lock/unlock pairs
+leave guest and host ownership released. Exact stop UID100 PC088FEB8C,
+RA088F0F18 SP09FDFA00. Time16684, SoundMain16800 and DevModule41684 unchanged.
+
+Final195-unit build/tests: local/reports/main-ready-final.log. Separate193-unit
+regression: local/reports/main-tail-regression.log; initial tail exploration
+also passed. Corrected one stale log sentence about the predicate being missing
+when its extended profile now translates it. Nonzero tail/status path remains
+untested, including unbound LoadExec NIDBD2F1094. No fake service, new dependency,
+CPU fallback or publication; full unchanged audio chain not rerun. Next: inspect
+actual memory-stick device processing088FEB8C. See docs/main-tail-review.md.

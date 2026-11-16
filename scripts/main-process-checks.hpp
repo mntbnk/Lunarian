@@ -20,7 +20,10 @@ struct MainProcessObservationScope {
 inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &threads,
     const LwMutexServices &mutexes,const psprecomp::AllegrexContext &expected_entry,const std::vector<std::uint8_t> &ram_before){
     auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("Main process mismatch: ")+why+": "+rt.stop_reason());};
-    unsigned entries=0,locks=0,unlocks=0;
+    unsigned entries=0,tail_entries=0,predicate_entries=0,device_entries=0,locks=0,unlocks=0;
+    const bool tail=rt.has_function(0x088f70f0);
+    const bool predicate=rt.has_function(0x088f6b30);
+    check(!predicate || (tail && rt.has_function(0x088fe4b4)),"complete predicate/getter profile");
     const auto root=rt.memory().load32(0x08ac9670),object=rt.memory().load32(root),sync=rt.memory().load32(root+4);
     const auto host_locks=mutexes.locks,host_unlocks=mutexes.unlocks,host_creates=mutexes.creates;
     const auto pending=rt.memory().load32(0x08ac967c),counter=rt.memory().load32(0x08ac9678),sp=expected_entry.gpr[29];
@@ -39,6 +42,30 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
     for(const auto [reg,value]:{std::pair{2u,0u},{4u,object},{5u,1u},{6u,sync},{7u,0x08aca278u},
                                {16u,object},{17u,0x08ad0000u},{29u,sp-16},{31u,0x088f76a4u}})expected_cpu.set_gpr(reg,value);
     expected_cpu.pc=0x088f70f0;
+    const auto expected_tail_entry=expected_cpu;
+    const auto tail_entry_ram=tail?expected_ram:std::vector<std::uint8_t>{};
+    if(tail){
+        check(rt.memory().load8(object+0x3a)==0,"actual tail flag-clear path");
+        write(sp-32,object);write(sp-28,0x08ad0000);write(sp-24,0x088f76a4);
+        write(sp-48,0x088f7124);write(sp-64,0);write(sp-60,0x08932018);
+        expected_cpu.set_gpr(2,object);expected_cpu.set_gpr(4,object);
+        expected_cpu.set_gpr(16,expected_entry.gpr[16]);expected_cpu.set_gpr(17,expected_entry.gpr[17]);
+        expected_cpu.set_gpr(29,sp);expected_cpu.set_gpr(31,0x088f0f00);expected_cpu.pc=0x088f6b30;
+    }
+    const auto expected_predicate_entry=expected_cpu;
+    const auto predicate_entry_ram=predicate?expected_ram:std::vector<std::uint8_t>{};
+    auto expected_device_entry=expected_cpu;
+    if(predicate){
+        check(rt.memory().load32(object+16)==0,"actual predicate state-zero path");
+        write(sp-16,expected_entry.gpr[16]);write(sp-12,expected_entry.gpr[17]);
+        write(sp-8,expected_entry.gpr[18]);write(sp-4,0x088f0f00);
+        write(sp-32,0x088f6b74);write(sp-48,0x08ad0000);write(sp-44,0x08932018);
+        expected_device_entry.set_gpr(2,1);expected_device_entry.set_gpr(4,0);
+        expected_device_entry.set_gpr(31,0x088f0f10);expected_device_entry.pc=0x088fe4b4;
+        const auto device=rt.memory().load32(rt.memory().load32(0x08ac9720));
+        expected_cpu=expected_device_entry;expected_cpu.set_gpr(2,device);expected_cpu.set_gpr(4,device);
+        expected_cpu.set_gpr(31,0x088f0f18);expected_cpu.pc=0x088feb8c;
+    }
     std::map<std::uint32_t,psprecomp::AllegrexContext> contexts;
     for(const auto &[id,t]:threads.threads)contexts[id]=t.context;
     std::cout << "MAIN PROCESS BEFORE object=" << std::hex << object << " sync=" << sync << " counter=" << rt.memory().load32(0x08ac9678)
@@ -51,6 +78,18 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
         }
         if(pc==0x08931f54)++locks;
         if(pc==0x08931fbc)++unlocks;
+        if(tail && pc==0x088f70f0){
+            ++tail_entries;check(ThreadServices::same_context(cpu,expected_tail_entry) &&
+                std::equal(tail_entry_ram.begin(),tail_entry_ram.end(),runtime.memory().bytes().begin()),"tail entry full CPU/RAM");
+        }
+        if(predicate && pc==0x088f6b30){
+            ++predicate_entries;check(ThreadServices::same_context(cpu,expected_predicate_entry) &&
+                std::equal(predicate_entry_ram.begin(),predicate_entry_ram.end(),runtime.memory().bytes().begin()),"predicate entry full CPU/RAM");
+        }
+        if(predicate && pc==0x088fe4b4){
+            ++device_entries;check(ThreadServices::same_context(cpu,expected_device_entry) &&
+                std::equal(expected_ram.begin(),expected_ram.end(),runtime.memory().bytes().begin()),"native predicate result and device getter entry");
+        }
     };
     psprecomp::set_runtime_pre_dispatch_hook(&observe_main_process_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_main_process_chain);
     rt.run(rt.cpu().pc,10000);
@@ -58,13 +97,17 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
               << " pc=" << rt.cpu().pc << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29]
               << " locks=" << locks << " unlocks=" << unlocks << " counter=" << rt.memory().load32(0x08ac9678)
               << " pending=" << rt.memory().load32(0x08ac967c) << " flags=" << rt.memory().load32(object+20) << '\n';
-    check(entries==1 && locks==1 && unlocks==1 && threads.current_id()==0x100 &&
-          rt.stop_reason()=="No recompiled function registered at 0x088F70F0","exact processing path and tail boundary");
+    check(entries==1 && tail_entries==unsigned(tail) && predicate_entries==unsigned(predicate) && device_entries==unsigned(predicate) &&
+          locks==(predicate?3u:(tail?2u:1u)) && unlocks==locks && threads.current_id()==0x100 &&
+          rt.stop_reason()==(predicate?"No recompiled function registered at 0x088FEB8C":(tail?"No recompiled function registered at 0x088F6B30":"No recompiled function registered at 0x088F70F0")),
+          "exact processing path and next boundary");
     check(ThreadServices::same_context(rt.cpu(),expected_cpu),"complete predicted CPU");
     check(std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"complete predicted RAM writes");
-    check(mutexes.locks==host_locks+1 && mutexes.unlocks==host_unlocks+1 && mutexes.creates==host_creates &&
+    check(mutexes.locks==host_locks+locks && mutexes.unlocks==host_unlocks+unlocks && mutexes.creates==host_creates &&
           rt.memory().load32(sync+8)==0 && rt.memory().load32(sync+24)==0 && rt.memory().load32(sync+28)==0,"released host/guest lightweight mutex");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved thread contexts");
     std::cout << "Native main processing copied pending flags, advanced counter and released its mutex; complete predicted CPU/RAM and saved contexts passed\n";
+    if(tail)std::cout << "Native tail read its clear flag under a second mutex pair; actual processing epilogue restored caller stack/registers\n";
+    if(predicate)std::cout << "Native state-zero predicate returned one under a third mutex pair; main passed the actual memory-stick device to its next untranslated processor\n";
 }
 }

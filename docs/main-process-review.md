@@ -1,5 +1,10 @@
 # Native main-object processing — 2026-11-16
 
+Follow-up: `-MainTail` now executes the tail's actual flag-clear path and returns
+to its caller. `-MainReady` also translates the native state predicate and device
+getter, reaching0x088FEB8C. The192-unit profile below remains available. See the
+[tail/state-check review](main-tail-review.md).
+
 Reproduce with `scripts/Build-AvcodecLoadProbe.ps1 -MainProcess -IsoPath
 '<your ISO path>'`. The optional switch uses a separate ignored output folder,
 local/main-process-probe, preserving the preceding getter-only profile. The
