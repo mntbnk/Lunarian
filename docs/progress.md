@@ -3461,3 +3461,26 @@ output2-timed-idle-native-baseline.log. Main190 unchanged; no title/frame/
 gameplay/saves/normal audio or CPU fallback. Private files ignored, nothing
 published. Detailed scope and next instruction-boundary integration:
 docs/output2-timed-idle-review.md.
+
+### Normal module gate scope and timing refusal — 2026-11-16
+
+Reviewed pinned PPSSPP utility and JPEG implementation. Utility load-time
+state/resources and delayed results are separate from later audio operations;
+requiring complete audio output before implementing any module load was too
+broad. This corrects our work priority, without claiming module compatibility.
+Main imports have no direct Audiocodec/Videocodec/JPEG entry; this says nothing
+conclusive about bundled movie modules or indirect use.
+
+Normal UtilityModuleServices now refuses missing completion timing before
+provider initialization, including duplicate requests. Immediate test success
+requires explicit synchronous-fixture mode. Added independently runnable
+Test-UtilityModules.ps1 and used it in the full module build. Warning-enabled
+tests pass; freshly rebuilt normal host preserves its existing expected exit10
+at unavailable AVCODEC, full CPU/RAM, semaphore and pending requests. Logs:
+local/reports/module-gate-audit-tests.log and module-gate-audit-native.log.
+
+No title-screen advance, new game routine, normal provider or CPU fallback.
+Full unchanged audio chain not rerun. README's stale startup status corrected.
+Next: delayed loader integration with the actual multi-thread boot state,
+preserving SoundMain's earlier timer; then justified module-specific load-time
+providers and the next real missing service. See docs/module-load-gate-review.md.

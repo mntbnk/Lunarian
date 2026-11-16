@@ -1,5 +1,12 @@
 # Module capability contract and real memory decoding — 2026-11-15
 
+2026-11-16 correction: the original broad backend prerequisite below is not a
+complete description of module loading. See the [load-gate review](module-load-gate-review.md)
+for pinned reference evidence, separate load-time and media-operation contracts,
+the missing timed completion, and revised normal-boot priorities. Immediate
+success in state tests now requires explicit synchronous-fixture mode; normal
+completion remains unavailable. Historical test results below retain their scope.
+
 The new reproducible entry is `scripts/Build-ModuleContractProbe.ps1 -IsoPath
 '<your ISO path>'`. It runs the preceding game regression chain, extracts only
 PSP_GAME/SND0.AT3 into ignored local/codec-fixtures, tests actual decoding and

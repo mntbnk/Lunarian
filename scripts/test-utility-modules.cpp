@@ -8,7 +8,7 @@ struct FixtureBackend:ff4::UtilityModuleBackend {
 };
 struct Fixture {
     psprecomp::Runtime rt;ff4::UtilityModuleServices modules;
-    Fixture(){
+    explicit Fixture(ff4::UtilityModuleServices::CompletionMode mode=ff4::UtilityModuleServices::CompletionMode::synchronous_fixture):modules(mode){
         for(unsigned i=1;i<32;++i){rt.cpu().gpr[i]=0x12340000+i;rt.cpu().set_fpr_bits(i,0x7fc00000+i);}
         rt.cpu().pc=0x08810000;
         rt.register_function(0x08810000,[](auto &rt,auto &cpu){
@@ -28,6 +28,24 @@ struct Fixture {
     }
 };
 int main(){
+    {
+        Fixture f(ff4::UtilityModuleServices::CompletionMode::unavailable);
+        f.refusal(0x300,"Utility module backend unavailable: 0x00000300");
+        auto backend=std::make_shared<FixtureBackend>();
+        f.modules.provide(0x300,backend);f.modules.provide(0x301,backend);f.modules.provide(0x302,backend);
+        f.refusal(0x300,"Utility module load timing unavailable: 0x00000300");
+        f.refusal(0x301,"Utility module load timing unavailable: 0x00000301");
+        f.refusal(0x302,"Utility module dependency unavailable: 0x00000300");
+        check(!backend->calls && f.modules.state->loaded.empty() && !f.modules.state->loads && !f.modules.state->duplicates,
+              "normal mode cannot initialize or complete a module without timing");
+        // Synthetic pre-existing state checks that the duplicate/dependency
+        // paths cannot bypass the normal-mode timing refusal either.
+        f.modules.state->loaded.insert(0x300);
+        f.refusal(0x300,"Utility module load timing unavailable: 0x00000300");
+        f.refusal(0x302,"Utility module load timing unavailable: 0x00000302");
+        check(!backend->calls && !f.modules.state->duplicates && f.modules.state->loaded==std::set<std::uint32_t>{0x300},
+              "timing refusal preserves existing module state");
+    }
     {
         Fixture f;f.refusal(0x300,"Utility module backend unavailable: 0x00000300");
         check(f.modules.state->loaded.empty() && f.modules.state->unavailable==1,"unavailable is not loaded");
@@ -58,10 +76,11 @@ int main(){
     }
     {
         Fixture f;std::weak_ptr<FixtureBackend> weak;
-        {ff4::UtilityModuleServices temporary;auto provider=std::make_shared<FixtureBackend>();weak=provider;
+        {ff4::UtilityModuleServices temporary(ff4::UtilityModuleServices::CompletionMode::synchronous_fixture);auto provider=std::make_shared<FixtureBackend>();weak=provider;
          temporary.provide(0x300,provider);temporary.bind(f.rt);}
         check(!weak.expired(),"runtime must own backend after facade destruction");f.success(0x300,0);f.success(0x300,0x80111102);
     }
     std::cout << "Synthetic provider load/duplicate/dependency/failure/retry/lifetime and full CPU/RAM refusal checks passed\n";
     std::cout << "Fixture providers are not installed in the game host\n";
+    std::cout << "Normal completion refuses missing timing, including duplicate and dependency-satisfied paths, before provider initialization\n";
 }

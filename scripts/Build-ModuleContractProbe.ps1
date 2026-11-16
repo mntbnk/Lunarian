@@ -40,10 +40,7 @@ if($LASTEXITCODE -ne 0){throw 'Private codec sample extraction failed'}
 & "$PSScriptRoot/Test-SasRenderJob.ps1"
 & "$PSScriptRoot/Inspect-SasMemory.ps1"
 & "$PSScriptRoot/Inspect-SasCallsites.ps1"
-& "$bin/g++.exe" -std=c++20 "-I$root/external/framework-1/include" "$PSScriptRoot/test-utility-modules.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-utility-modules.exe"
-if($LASTEXITCODE -ne 0){throw 'Module contract test compilation failed'}
-& "$out/test-utility-modules.exe"
-if($LASTEXITCODE -ne 0){throw 'Module contract tests failed'}
+& "$PSScriptRoot/Test-UtilityModules.ps1"
 & "$bin/g++.exe" -std=c++20 -O0 -DFF4_MEDIA_PROBE -DFF4_MODULE_CONTRACT "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$root/local/dev-resume-probe/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -lbcrypt -o "$out/module-contract-probe.exe"
 if($LASTEXITCODE -ne 0){throw 'Module contract native compilation failed'}
 $previousIsoPath=$env:FF4_ISO_PATH
