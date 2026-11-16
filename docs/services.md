@@ -1826,3 +1826,10 @@ real modeled mutex creation to the existing SAS guest-layout refusal
 opaque-core option is not enabled and no normal provider is added. This connects
 previously separate checks rather than establishing sound readiness. See
 [SDK chain review](output2-sdk-chain-review.md).
+
+Exclusive Output2 import/event integration now passes isolated tests
+(2026-11-16): real first-return/second-wait behavior, exact sample/queue/CPU
+completion and guarded thread resumption. It supports one worker with explicit
+fixture events; there is no DMA phase, call-cost model, normal output binding,
+general cancellation or Windows sink. Pending destruction reports unresolved
+state instead of faking completion. See [Output2 wait review](output2-idle-review.md).

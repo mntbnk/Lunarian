@@ -3392,3 +3392,27 @@ module-chain rebuild. Main190, outer worker202 and reserve/SDK3 probes remain
 separate. No title/frame/gameplay/saves/audio or CPU fallback. Private files
 ignored, nothing published. Next event integration and scope limits:
 docs/output2-sdk-chain-review.md.
+
+### Output2 exclusive thread wait/completion — 2026-11-16
+
+Added a controlled one-worker adapter between the tested descriptor model and
+ThreadServices. Actual import trampolines now exercise first immediate return,
+second queued wait, exact guarded PCM/event completion and native return to the
+caller. A private event candidate prevents failed resume from consuming samples;
+the channel lease blocks outside mutation while pending. No default audio clock,
+normal output binding, periodic DMA or multi-thread provider was enabled.
+
+Synthetic sample tests cover repeated/partial/null waits, late reads before the
+wait, ordinary errors, exact CPU/RAM/time and 22 request guards. Destruction of
+a pending driver explicitly leaves an unresolved thread/queue, never a fake
+cancellation. One test's attempted zero write was a no-op; fixed to toggle the
+byte and retain strict changed-RAM refusal. Final clean build/tests:
+local/reports/output2-idle-final.log. Descriptor and reserve/SDK/SAS-refusal
+regressions pass: output2-idle-reserve-regression.log. Main build includes suite;
+unchanged full chain not rerun. Import-only probe has zero game-body units.
+
+Normal baseline still expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+output2-idle-native-baseline.log. Main190 unchanged, no title/frame/gameplay/
+saves/normal audio or CPU fallback. Private files ignored; nothing published.
+Limits, fixture timing and next clock/multi-thread integration:
+docs/output2-idle-review.md.

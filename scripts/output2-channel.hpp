@@ -24,6 +24,7 @@ public:
     Output2Channel(const Output2Channel &)=delete;Output2Channel &operator=(const Output2Channel &)=delete;
     View view()const{return {state_.reserved,state_.count,state_.played,state_.volume,state_.completion,state_.wait,state_.addresses,state_.serial};}
     std::uint32_t reserve(std::uint32_t requested){
+        require_idle();
         requested&=0x7fffffff;
         if(requested<17||requested>4111)return invalid_size;
         if(state_.reserved)return already_reserved;
@@ -31,11 +32,13 @@ public:
         state_.reserved=true;return 0;
     }
     std::uint32_t release_idle(){
+        require_idle();
         if(!state_.reserved)return not_reserved;
         if(state_.count||state_.wait)throw std::runtime_error("Output2 active release/wakeup unsupported");
         const auto serial=state_.serial;state_=State{};state_.serial=serial;return 0;
     }
     Reply submit(unsigned volume,std::uint32_t address,Caller caller){
+        require_idle();
         if(volume>max_volume)return {invalid_volume};
         if(!state_.reserved)return {not_reserved};
         if(state_.count==2)return {busy};
@@ -62,6 +65,7 @@ public:
     // Returns stereo 32-bit accumulator samples for frames actually consumed.
     // No empty-queue silence, clipping, rate conversion or device writes.
     std::vector<std::int32_t> consume(unsigned requested){
+        require_idle();
         if(!state_.reserved)throw std::runtime_error("Output2 consumption requires reservation");
         if(!requested||requested>2*frames)throw std::runtime_error("Output2 diagnostic consumption bound exceeded");
         auto next=state_;std::vector<std::int32_t> output;output.reserve(requested*2);
@@ -81,17 +85,22 @@ public:
         state_=next;return output;
     }
     std::uint32_t take_completion(Caller caller,std::uint64_t ticket){
+        require_idle();
         if(!state_.wait||!state_.wait->ready||state_.wait->caller!=caller||state_.wait->ticket!=ticket)
             throw std::runtime_error("Output2 diagnostic completion unavailable");
         const auto result=state_.wait->result;state_.wait.reset();return result;
     }
 private:
+    friend class Output2Idle;
     struct State {
         bool reserved=false;std::array<std::uint32_t,2> addresses{};
         unsigned count=0,played=0,volume=0;bool completion=false;
         std::uint64_t serial=0;std::optional<Receipt> wait;
+        bool operator==(const State &)const=default;
     } state_;
+    bool leased_=false;
     psprecomp::GuestMemory &memory_;
+    void require_idle()const{if(leased_)throw std::runtime_error("Output2 exclusive event pending");}
     void validate(std::uint32_t address)const{
         const auto physical=psprecomp::GuestMemory::canonical(address);
         if((address&1)||physical<psprecomp::GuestMemory::kPhysicalBase||
