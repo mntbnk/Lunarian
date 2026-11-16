@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($StorageScan){$StorageCapacity=$true}
 if($StorageCapacity){$MemstickRequest=$true}
 if($MemstickRequest){$MemstickProcess=$true}
 if($MemstickProcess){$MainReady=$true}
@@ -15,6 +16,7 @@ if($MainReady){$out=Join-Path $root 'local/main-ready-probe'}
 if($MemstickProcess){$out=Join-Path $root 'local/memstick-process-probe'}
 if($MemstickRequest){$out=Join-Path $root 'local/memstick-request-probe'}
 if($StorageCapacity){$out=Join-Path $root 'local/storage-capacity-native'}
+if($StorageScan){$out=Join-Path $root 'local/storage-scan-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -40,6 +42,16 @@ try{
     }
     if($MemstickProcess){'memstick_device_process,0x088FEB8C,0x1DC' | Add-Content -LiteralPath "$out/functions.csv"}
     if($MemstickRequest){'memstick_start_request,0x088FE5AC,0xA0' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($StorageScan){
+        'memstick_file_scan,0x088FE844,0x348' | Add-Content -LiteralPath "$out/functions.csv"
+        'storage_path_build,0x08902310,0x8C' | Add-Content -LiteralPath "$out/functions.csv"
+        'string_copy,0x089FFEA8,0x44' | Add-Content -LiteralPath "$out/functions.csv"
+    }
+    $selected=Import-Csv -LiteralPath "$out/functions.csv"
+    if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
+       @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){
+        throw 'Duplicate function name/address in continuation corpus'
+    }
     & "$root/build/framework/psp_recomp.exe" $elf "$out/functions.csv" "$out/generated.cpp"
     if($LASTEXITCODE -ne 0){throw 'AVCODEC continuation generation failed'}
     & "$bin/g++.exe" -std=c++20 -O0 -DFF4_MEDIA_PROBE -DFF4_MODULE_CONTRACT -DFF4_AVCODEC_LOAD_PROBE @extraFlags "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -lbcrypt -o "$out/avcodec-load-probe.exe"

@@ -3622,3 +3622,25 @@ outputs, arithmetic bounds and old callback tests pass through Test-StorageCapac
 No runtime failure, new dependency, framework patch, CPU fallback or publishing.
 Full unchanged audio chain not rerun. Next: inspect088FE844 and real path/IO
 requirements. Policy and limitations: docs/storage-capacity-review.md.
+
+### Native scan/path construction to installation Getstat — 2026-11-16
+
+Added complete scan088FE844/348 bytes, path builder08902310/8C and original copy
+089FFEA8/44. Original append already exists in the canonical corpus. New
+-StorageScan profile contains200 unique AOT units/217 wrappers. First build
+mistakenly duplicated append and failed; removed it and added pre-generation
+name/numeric-address uniqueness checks. No body override or guest-path fixture.
+
+Actual native code clears scan flags/signature and builds
+ms0:/PSP/SAVEDATA/ULUS10560Install/PARAM.SFO from actual string/table/global
+sources. It stops at missing sceIoGetstat, PC08A2F990 RA088FE8D4 SP09FDF810.
+Full predicted CPU/RAM, bounded native path, stack frames, unchanged metadata
+buffer and saved contexts pass. Capacity publication remains checked; held
+device lock, time16684 and earlier deadlines unchanged.
+
+Logs: local/reports/storage-scan-first.log (duplicate build failure),
+storage-scan-second.log (first corrected native success), storage-scan-final.log
+and storage-scan-capacity-regression.log. Utility/capacity/callback suites pass;
+full unchanged audio chain not rerun. No dependency, framework patch, host file
+lookup/read/write, CPU fallback or publication added. Next: real ms0: path
+mapping and metadata/error results. Details: docs/storage-scan-review.md.

@@ -1,5 +1,9 @@
 # Host-backed storage capacity and native resume — 2026-11-16
 
+Follow-up: `-StorageScan` now translates the device scan/path-building prefix
+and reaches the real installation-metadata Getstat request. Capacity-only
+behavior below remains reproducible. See the [scan review](storage-scan-review.md).
+
 Reproduce with `scripts/Build-AvcodecLoadProbe.ps1 -StorageCapacity -IsoPath
 '<your ISO path>'`. It retains the197-routine corpus/217 wrappers, runs utility,
 capacity and callback regressions, builds the native profile and checks the new
