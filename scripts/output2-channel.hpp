@@ -92,6 +92,7 @@ public:
     }
 private:
     friend class Output2Idle;
+    friend class Output2Timeline;
     struct State {
         bool reserved=false;std::array<std::uint32_t,2> addresses{};
         unsigned count=0,played=0,volume=0;bool completion=false;

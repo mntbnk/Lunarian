@@ -1833,3 +1833,10 @@ completion and guarded thread resumption. It supports one worker with explicit
 fixture events; there is no DMA phase, call-cost model, normal output binding,
 general cancellation or Windows sink. Pending destruction reports unresolved
 state instead of faking completion. See [Output2 wait review](output2-idle-review.md).
+
+An explicit ideal-sample Output2 timeline now passes independent tests
+(2026-11-16): phase-preserving 64-frame deadlines, ongoing queue consumption,
+late FIFO catch-up, restart epochs and atomic overflow/stale-event refusal.
+It remains separate from the fixture wait adapter and normal HLE services;
+CPU-cycle rounding, shared audio phase and actual scheduler integration are
+not implemented. See [sample-clock timeline review](output2-timeline-review.md).

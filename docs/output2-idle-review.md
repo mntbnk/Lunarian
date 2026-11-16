@@ -89,3 +89,7 @@ nothing published.
 Next: establish an actual audio-clock/event phase and integrate appropriate
 multi-thread ownership before connecting native worker output to this model.
 SDK/SAS representation and module capability gates remain unresolved.
+
+Follow-up: output2-timeline-review.md adds an independently tested sample-clock
+timeline which consumes blocks without a waiter. This adapter is not yet wired
+to that timeline; its 200us/150us policies remain fixtures.

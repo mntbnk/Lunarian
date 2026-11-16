@@ -3416,3 +3416,24 @@ output2-idle-native-baseline.log. Main190 unchanged, no title/frame/gameplay/
 saves/normal audio or CPU fallback. Private files ignored; nothing published.
 Limits, fixture timing and next clock/multi-thread integration:
 docs/output2-idle-review.md.
+
+### Phase-preserving sample-clock Output2 timeline — 2026-11-16
+
+Reviewed pinned 64-frame/44100-Hz audio events and idle/late scheduling. Added
+an explicitly ideal rational sample clock and private-queue timeline: first
+submission arms phase, ordinary/busy submissions retain it, individual due
+ticks consume late-read PCM with original deadlines, and draining/restarting
+creates a fresh epoch. Backward/early/stale events and missed-deadline
+submissions are refused; candidate staging protects queue and phase on overflow.
+
+4410-deadline tests and sample/FIFO/late-catch-up cases pass without warnings:
+local/reports/output2-timeline-final.log. Existing wait, descriptor and native
+reserve/SDK/SAS-refusal regressions pass. Main build includes suite; unchanged
+full chain not rerun. This timeline is standalone, not connected to the earlier
+fixture wait adapter, CPU cycles, real scheduler or normal output provider.
+
+Normal host remains expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+output2-timeline-native-baseline.log. Main190 unchanged; no new game routine,
+title/frame/gameplay/saves/normal audio or CPU fallback. Private files ignored,
+nothing published. Scope and next instruction/event integration:
+docs/output2-timeline-review.md.
