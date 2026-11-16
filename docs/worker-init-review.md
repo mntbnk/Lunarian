@@ -1,5 +1,10 @@
 # Native worker flag and VFPU setup — 2026-11-16
 
+Follow-up: `-WorkerConstruct` now executes the initializer's real allocation and
+partial constructor chain, stopping at unsupported controller sampling-mode
+configuration. The 201-unit profile remains available. See the
+[constructor review](worker-constructor-review.md).
+
 Reproduce: `scripts/Build-AvcodecLoadProbe.ps1 -WorkerInit -IsoPath
 '<your ISO path>'`. This includes preceding profiles and uses separate ignored
 local/worker-init-native output. Known input hashes are checked;201 unique AOT

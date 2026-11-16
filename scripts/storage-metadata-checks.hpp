@@ -1,5 +1,6 @@
 #pragma once
 #include "storage-metadata-services.hpp"
+#include "worker-constructor-checks.hpp"
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -46,10 +47,12 @@ inline void check_native_storage_metadata(psprecomp::Runtime &rt,ThreadServices 
     check(rt.memory().load32(0x08ac96c8)!=0 && rt.memory().load32(0x08ac96d8)!=0,"actual device/decode readiness globals");
     const bool initialize=rt.has_function(0x0892b02c);
     unsigned flag_entries=0;
+    std::unique_ptr<WorkerConstructorChecks> constructor_checks;
     WorkerInitObservationScope observation_scope;
     if(initialize){
         const auto entry=worker_expected;
         worker_init_observer=[&,entry](auto &runtime,auto &cpu,unsigned pc){
+            if(constructor_checks)constructor_checks->observe(runtime,cpu,pc);
             if(pc==0x0892b02c){
                 ++flag_entries;check(ThreadServices::same_context(cpu,entry) &&
                     std::equal(expected_ram.begin(),expected_ram.end(),runtime.memory().bytes().begin()),"flag-set entry full CPU/RAM");
@@ -68,19 +71,26 @@ inline void check_native_storage_metadata(psprecomp::Runtime &rt,ThreadServices 
         worker_expected.vfpu[119]=0;
         for(unsigned lane=120;lane<=126;++lane)worker_expected.vfpu[lane]=0;
         worker_expected.vfpu[127]=1;
+        if(rt.has_function(0x0891e60c)){
+            auto ram=expected_ram;ram.at(0x08aca0b4-psprecomp::GuestMemory::kPhysicalBase)=1;
+            constructor_checks=std::make_unique<WorkerConstructorChecks>(rt,threads,worker_expected,ram);
+        }
         psprecomp::set_runtime_pre_dispatch_hook(&observe_worker_init_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_worker_init_chain);
     }
     rt.run(rt.cpu().pc,10000);
     std::cout<<"METADATA WAIT WORKER STOP: "<<rt.stop_reason()<<" uid="<<std::hex<<threads.current_id().value_or(0xffffffff)
              <<" pc="<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
     if(initialize)expected_ram.at(0x08aca0b4-psprecomp::GuestMemory::kPhysicalBase)=1;
+    if(constructor_checks){check(flag_entries==1,"flag setter observed before constructor");constructor_checks->verify(rt);}
+    else{
     check(flag_entries==unsigned(initialize) &&
           rt.stop_reason()==(initialize?"No recompiled function registered at 0x0891E60C":"No recompiled function registered at 0x0892B02C") && threads.current_id()==0x109 &&
           ThreadServices::same_context(rt.cpu(),worker_expected) && std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"exact native worker CPU/RAM prefix");
+    }
     check(threads.virtual_us==16684 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x106).delay_until==16800 &&
           threads.threads.at(0x102).delay_until==41684,"earlier timers remain pending");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x100?expected:contexts.at(id)),"saved contexts after worker execution");
     std::cout<<"Native main worker passed its real readiness getters while metadata caller waited; exact CPU/RAM and pending timer checks passed\n";
-    if(initialize)std::cout<<"Original flag setter and native VFPU initialization matched all128 lanes/control bits; only the expected global byte changed\n";
+    if(initialize && !constructor_checks)std::cout<<"Original flag setter and native VFPU initialization matched all128 lanes/control bits; only the expected global byte changed\n";
 }
 }

@@ -3683,3 +3683,25 @@ publication; full unchanged audio chain not rerun. Inspected next initializer's
 104-byte allocation and constructor chain0891E530 ->0891DAD8/0891E500; these
 bodies remain untranslated. Next: translate/check real allocation/construction,
 without fabricated object publication. See docs/worker-init-review.md.
+
+### Native allocator and partial constructor chain — 2026-11-16
+
+Added five complete bodies in -WorkerConstruct (206 units): initializer0891E60C,
+constructor0891E530, base0891DAD8, reset0891E500 and configuration0891DBCC.
+Original code requests104 bytes, gets112-byte payload and restores allocator
+mode. Complete heap accounting passes:131->132 blocks, used496368->496480;
+all old live payloads preserved. Allocation writes confined to owned heap/stack
+regions; ABI/FPU/VFPU checked. Exact subsequent object/stack/CPU predictions pass.
+
+Native chain stops at missing sceCtrlSetSamplingMode, argument1, PC08A2F6D0,
+RA0891DBF0 SP09FABE60 UID109. Object global08AC9CD8 remains zero, constructor
+unfinished. Earlier timers and saved contexts unchanged. First check wrongly
+expected the mode getter to return a manager pointer; inspected089312C0 and
+corrected its boolean-mode expectation, adding full restored-mode verification.
+
+Evidence: local/reports/worker-construct-first.log, worker-construct-abi.log,
+worker-construct-second.log; final worker-construct-final.log and prior201-unit
+worker-construct-init-regression.log pass. Utility/capacity/metadata/callback
+suites pass. Full unchanged audio chain not rerun. No new dependency, framework
+patch, fallback or publishing. Next: truthful PSP controller configuration and
+remaining constructor calls. Scope/limits: docs/worker-constructor-review.md.

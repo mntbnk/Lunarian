@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($WorkerConstruct){$WorkerInit=$true}
 if($WorkerInit){$StorageMetadata=$true}
 if($StorageMetadata){$StorageScan=$true}
 if($StorageScan){$StorageCapacity=$true}
@@ -21,6 +22,7 @@ if($StorageCapacity){$out=Join-Path $root 'local/storage-capacity-native'}
 if($StorageScan){$out=Join-Path $root 'local/storage-scan-native'}
 if($StorageMetadata){$out=Join-Path $root 'local/storage-metadata-native'}
 if($WorkerInit){$out=Join-Path $root 'local/worker-init-native'}
+if($WorkerConstruct){$out=Join-Path $root 'local/worker-construct-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -56,6 +58,13 @@ try{
         'string_copy,0x089FFEA8,0x44' | Add-Content -LiteralPath "$out/functions.csv"
     }
     if($WorkerInit){'main_worker_flag_set,0x0892B02C,0x10' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($WorkerConstruct){
+        'worker_object_init,0x0891E60C,0x84' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_object_construct,0x0891E530,0x4C' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_object_base,0x0891DAD8,0x34' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_object_reset,0x0891E500,0x30' | Add-Content -LiteralPath "$out/functions.csv"
+        'worker_object_configure,0x0891DBCC,0xD0' | Add-Content -LiteralPath "$out/functions.csv"
+    }
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){
