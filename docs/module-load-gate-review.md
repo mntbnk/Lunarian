@@ -1,5 +1,11 @@
 # Module-load gate review — 2026-11-16
 
+Follow-up: the [shared-scheduler timed-result binding](module-timed-wait-review.md)
+now implements the bounded ready-thread wait and tests load/duplicate timing.
+Read-only preflight also passes on the real DevModule state. Default completion
+and normal module providers remain unavailable; the next-work list below is the
+plan as recorded at the time of this audit.
+
 Normal boot has not moved beyond the 0x300 request. This review corrects the
 scope of that blocker: completing all audio playback is not established as a
 prerequisite to implementing utility-module loading. Earlier isolated audio

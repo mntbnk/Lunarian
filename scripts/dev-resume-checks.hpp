@@ -69,6 +69,11 @@ inline void check_dev_resume(psprecomp::Runtime &rt,ThreadServices &threads,cons
           modules.state->attempts==1 && modules.state->last_module==0x300 && modules.state->unavailable==1 &&
           !modules.state->loads && !modules.state->duplicates && modules.state->loaded.empty() && modules.state->backends.empty());
     std::cout << "Actual utility loader capability gate preserved full CPU/RAM and refused unavailable AVCODEC without fake success\n";
+    check(threads.can_request_timed_result(rt,rt.cpu(),25000) &&
+          ThreadServices::same_context(rt.cpu(),before) && std::equal(bytes.begin(),bytes.end(),mem.bytes().begin()) &&
+          threads.virtual_us==16684 && threads.timer_serial==83 && !threads.pending_handoff &&
+          threads.threads.at(0x106).delay_until==16800);
+    std::cout << "Actual DevModule boundary accepts read-only timed-result preflight with earlier SoundMain timer retained; no load/wait committed\n";
 #endif
 }
 }

@@ -215,6 +215,41 @@ struct ThreadServices {
             if (std::bit_cast<std::uint32_t>(a.vfpu[i])!=std::bit_cast<std::uint32_t>(b.vfpu[i])) return false;
         return true;
     }
+    // A timed HLE result is distinct from DelayThread: exact supplied duration,
+    // arbitrary result bits, and no use of the guest's argument registers.
+    // This bounded path requires another ready thread; idle completion remains
+    // the responsibility of the existing idle/event engine.
+    bool can_request_timed_result(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx,std::uint64_t duration) const {
+        const auto from=current_id(),to=best_ready();
+        if (!allow_wait_switches || !from || !to || *from==*to || !duration ||
+            virtual_us>UINT64_MAX-duration || timer_serial==UINT64_MAX ||
+            !valid_switch_call(rt,ctx) || !has_pending_callbacks || has_pending_callbacks(*from) ||
+            !threads.at(*from).started || !threads.at(*to).started ||
+            ready_queue.empty() || ready_id!=ready_queue.front()) return false;
+        std::set<std::uint32_t> queued;
+        for (const auto id:ready_queue) if (!queued.insert(id).second) return false;
+        std::set<std::uint64_t> orders;
+        for (const auto &[id,t]:threads) {
+            const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.delay_until.has_value())+unsigned(t.waiting_umd.has_value());
+            if (active>1 || (active && !t.started) || (t.vblank_wait && !t.delay_until) ||
+                t.ready!=queued.contains(id)) return false;
+            if (t.delay_until && (!allow_multiple_timers || *t.delay_until<=virtual_us ||
+                !t.timer_order || t.timer_order>timer_serial || !orders.insert(t.timer_order).second)) return false;
+        }
+        return true;
+    }
+    bool request_timed_result(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,
+                              std::uint64_t duration,std::uint32_t result) {
+        if (!can_request_timed_result(rt,ctx,duration)) {
+            rt.stop("Timed HLE result scheduling unavailable"); return false;
+        }
+        const auto from=*current_id();
+        if (!request_wait(rt,ctx,WaitKind::delay)) return false;
+        ctx.set_gpr(2,result); threads.at(from).context=ctx;
+        pending_handoff->deadline=virtual_us+duration; ++delays;
+        return true;
+    }
     // Diagnostic virtual time, no automatic CPU accounting or idle engine.
     // Multiple deadlines are opt-in. Unknown stops never advance the clock.
     void bind_delay(psprecomp::Runtime &runtime) {

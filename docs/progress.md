@@ -3484,3 +3484,26 @@ Full unchanged audio chain not rerun. README's stale startup status corrected.
 Next: delayed loader integration with the actual multi-thread boot state,
 preserving SoundMain's earlier timer; then justified module-specific load-time
 providers and the next real missing service. See docs/module-load-gate-review.md.
+
+### Shared-scheduler utility-module waits — 2026-11-16
+
+Added a bounded timed-result helper to ThreadServices and bind_timed to the
+utility loader. Explicit durations avoid DelayThread argument rewriting and
+overhead. Handoffs remain staged until native frames unwind; existing timers
+and priority scheduling control actual caller resumption. Default binding
+remains unavailable and no normal module provider is registered.
+
+Warning-enabled state/timing tests pass: exact reference-policy deadline41684,
+earlier SoundMain-shaped timer16800, no early resume, repeated duplicate66684,
+concurrent independent load/duplicate callers, 12 refusal guards and failed
+initialization. Output: local/reports/module-timed-wait-final.log. Existing
+delay/vblank/idle-delay/idle-sleep regressions were rebuilt and pass. Full
+unchanged audio chain not rerun.
+
+Fresh normal host passes read-only timed-result preflight at the actual
+DevModule boundary, preserving CPU/RAM, earlier timer and existing startup/
+semaphore checks: local/reports/module-timed-wait-native.log, expected exit10.
+The preflight does not commit a wait/load. Main corpus190 unchanged; all module
+providers in the timed tests are synthetic. No CPU fallback, publishing or new
+dependency. Next: reviewed 0x300 load-time state/provider and actual timed
+continuation. Details and remaining limits: docs/module-timed-wait-review.md.

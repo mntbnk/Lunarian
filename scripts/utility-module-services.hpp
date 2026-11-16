@@ -1,5 +1,6 @@
 #pragma once
 #include "psprecomp/runtime.hpp"
+#include "thread-services.hpp"
 #include <iomanip>
 #include <map>
 #include <memory>
@@ -38,16 +39,39 @@ public:
         state->backends.emplace(id,std::move(backend));
     }
     void bind(psprecomp::Runtime &rt){
+        bind_handler(rt,nullptr,0);
+    }
+    // Scheduler must outlive this runtime's handler, as with other thread HLEs.
+    // The caller explicitly supplies reference-policy timing; it is not a
+    // measured PSP latency and receives no DelayThread overhead adjustment.
+    void bind_timed(psprecomp::Runtime &rt,ThreadServices &threads,std::uint64_t duration){
+        if(!duration)throw std::runtime_error("Utility module delay must be positive");
+        bind_handler(rt,&threads,duration);
+    }
+private:
+    void bind_handler(psprecomp::Runtime &rt,ThreadServices *threads,std::uint64_t duration){
         // Runtime owns state/providers through this capture, even after a
         // temporary service facade leaves scope.
-        rt.register_hle("sceUtility",0x2a2b3de0,[shared=state,mode=completion_mode](auto &rt,auto &cpu){
+        rt.register_hle("sceUtility",0x2a2b3de0,[shared=state,mode=completion_mode,threads,duration](auto &rt,auto &cpu){
             const auto id=cpu.gpr[4];
             if(shared->attempts>=8192){rt.stop("Utility module attempt capacity exceeded");return;}
             ++shared->attempts;shared->last_module=id;
             if(!supported(id)){rt.stop("Utility module ID unsupported: "+hex(id));return;}
+            const auto can_complete=[&]{
+                if(threads){
+                    if(threads->can_request_timed_result(rt,cpu,duration))return true;
+                    rt.stop("Utility module timed wait unsupported: "+hex(id));return false;
+                }
+                if(mode==CompletionMode::synchronous_fixture)return true;
+                rt.stop("Utility module load timing unavailable: "+hex(id));return false;
+            };
+            const auto complete=[&](std::uint32_t result){
+                if(threads)return threads->request_timed_result(rt,cpu,duration,result);
+                cpu.set_gpr(2,result);return true;
+            };
             if(shared->loaded.contains(id)){
-                if(mode!=CompletionMode::synchronous_fixture){rt.stop("Utility module load timing unavailable: "+hex(id));return;}
-                ++shared->duplicates;cpu.set_gpr(2,already_loaded);return;
+                if(!can_complete() || !complete(already_loaded))return;
+                ++shared->duplicates;return;
             }
             if(id==0x302 && !shared->loaded.contains(0x300)){
                 rt.stop("Utility module dependency unavailable: "+hex(0x300));return;
@@ -56,7 +80,7 @@ public:
             if(found==shared->backends.end()){
                 ++shared->unavailable;rt.stop("Utility module backend unavailable: "+hex(id));return;
             }
-            if(mode!=CompletionMode::synchronous_fixture){rt.stop("Utility module load timing unavailable: "+hex(id));return;}
+            if(!can_complete())return;
             try {
                 if(!found->second->initialize()){
                     ++shared->failures;rt.stop("Utility module backend initialization failed: "+hex(id));return;
@@ -66,7 +90,8 @@ public:
             }catch(...){
                 ++shared->failures;rt.stop("Utility module backend initialization threw an unknown exception: "+hex(id));return;
             }
-            shared->loaded.insert(id);++shared->loads;cpu.set_gpr(2,0);
+            if(!complete(0))return;
+            shared->loaded.insert(id);++shared->loads;
         });
     }
 };
