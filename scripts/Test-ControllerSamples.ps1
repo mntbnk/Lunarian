@@ -10,4 +10,8 @@ try{
     if($LASTEXITCODE -ne 0){throw 'Controller sample test compilation failed'}
     & "$out/test-controller-samples.exe"
     if($LASTEXITCODE -ne 0){throw 'Controller sample tests failed'}
+    & "$bin/g++.exe" -std=c++20 -Wall -Wextra -Wpedantic "-I$root/external/framework-1/include" "$PSScriptRoot/test-controller-scheduling.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-controller-scheduling.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller scheduling test compilation failed'}
+    & "$out/test-controller-scheduling.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller scheduling tests failed'}
 }finally{$env:PATH=$previous}

@@ -85,3 +85,27 @@ local/reports/controller-sampling-clock-final.log. Production clock logic was
 unchanged by that correction. The native game host does not include or invoke
 the clock; unchanged native/audio builds were not rerun for this isolated step.
 Next: event-source ownership and controller wait/wakeup integration.
+
+## Idle scheduler deadline guard — 2026-11-16
+
+The clock now exposes resume_idle_before_sample, delegating actual idle thread
+resumption to ThreadServices with the controller deadline as its external event
+limit. An optional other event further restricts that limit. A thread timer
+strictly before sampling may resume; equal or later timers are refused so the
+event owner can handle sampling first. Already-due/exhausted clocks also refuse.
+This prevents skipping samples; it delivers none and implements no reader wakeups.
+
+New tests invoke the actual delay service to stage an idle wait, then exercise
+the real ThreadServices transition. They verify earlier-timer resumption and
+the retained owner deadline, plus refusal for equal/later timers, an earlier
+external event and unknown stops. Refusal checks cover CPU/RAM, saved contexts,
+timers, counters, pending wait, sampling deadline and buffer-plan validity.
+The first fixture expected18110 instead of the correctly produced18010;
+corrected that expectation after inspecting bind_delay's ten-microsecond policy.
+No scheduler policy changed.
+
+Both warning-enabled suites pass through scripts/Test-ControllerSamples.ps1.
+Evidence: local/reports/controller-scheduling-final.log. The native host still
+does not use the isolated clock; unchanged native/audio builds were not rerun.
+Next: sample-event delivery at a safe boundary and controller wait/wakeup
+ownership, followed by guest read publication.

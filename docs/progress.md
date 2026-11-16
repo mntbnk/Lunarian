@@ -3821,3 +3821,20 @@ No native/audio rerun: neither includes the new isolated component. No new
 dependency, fallback or publication. Stopped at this tested checkpoint to keep
 the requested increment small. Next: event ownership and controller wait/wakeup
 delivery. Details: docs/controller-samples-review.md.
+
+### Controller deadline guard for idle scheduling — 2026-11-16
+
+Added clock-owned resume_idle_before_sample using the existing ThreadServices
+external deadline guard. Earlier thread timers may resume; equal/later timers
+stop at the sample horizon. Other events take the earlier deadline; already-due
+or exhausted clocks refuse. No sample or reader wakeup is fabricated. Native
+host remains unchanged.
+
+Real delay-service/idle-transition fixtures verify earlier timer resumption and
+atomic equal/later/external/unknown-stop refusals with CPU/RAM, saved contexts,
+pending wait, counters and sampling state checks. Initial fixture expected18110
+instead of the existing delay policy's18010; corrected after inspecting bind_delay.
+Sample and scheduling suites pass: local/reports/controller-scheduling-final.log.
+Unchanged native/audio builds not rerun. No dependency, fallback or publication.
+Saved a bounded checkpoint for the user's remaining usage. Next: safe sample
+delivery and controller wait/wakeup ownership. Details: docs/controller-samples-review.md.
