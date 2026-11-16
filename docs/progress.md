@@ -3755,3 +3755,28 @@ helper's first branches: nonzero caller argument selects import08A2F6D8 with an
 eight-record stack buffer; zero selects08A2F6E0. Both sampling APIs remain unbound.
 Next: inspect the full input-update body and sample timing/backend requirements.
 Details and limits: docs/system-preferences-review.md.
+
+### Native controller-input read boundary — 2026-11-16
+
+Inspected complete0891DCFC..0891E2BC body and SDK/pinned PPSSPP controller
+sampling, read/peek, ring initialization and wait behavior. Added the complete
+5C4-byte AOT unit, giving211 routines/217 wrappers under -ControllerInput.
+Read-only observers preserve the old preference checkpoint at function entry.
+Native code creates its176-byte frame and reaches sceCtrlReadBufferPositive
+(1F803938): PC08A2F6D8 RA0891DE10 SP09FABDB0 UID109, eight-record stack buffer.
+Predicted full CPU/RAM and untouched sample-buffer checks pass. No read HLE,
+empty samples, substituted return or branch bypass was added. Object remains
+unpublished; saved contexts, time16684 and deadlines16800/17684/41684 preserved.
+
+First native attempt failed an expected stop-name assertion: framework resolves
+this import to its symbol, while the check expected numeric NID text. Corrected
+the assertion and separated stop/CPU/RAM failures; corrected run passes. Logs:
+local/reports/controller-input-native-first.log, controller-input-native-final.log.
+Earlier210 preference-only profile rebuilt with shared-check changes in
+controller-input-preferences-regression.log. Utility/capacity/metadata/callback/
+controller-config/preference service prerequisites pass; unchanged full audio
+suite not rerun. No dependency, framework patch, interpreter/JIT or publication.
+Next: sample queue, explicit input/timestamp source, shared sampling state and
+controller wait/wakeup integration without skipping earlier timers. Later
+analog/remap/repeat paths are compiled but not exercised. Scope and backend
+requirements: docs/controller-input-review.md.
