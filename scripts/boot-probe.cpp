@@ -33,6 +33,9 @@
 #ifdef FF4_AVCODEC_LOAD_PROBE
 #include "avcodec-load-checks.hpp"
 #endif
+#ifdef FF4_STORAGE_CAPACITY_PROBE
+#include "storage-capacity-checks.hpp"
+#endif
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
 #include "player-construction-checks.hpp"
 #endif
@@ -402,6 +405,9 @@ int main(int argc, char **argv) {
                                             }
 #ifdef FF4_AVCODEC_LOAD_PROBE
                                             if(dev_resume)ff4::check_avcodec_load(runtime,threads,mutexes);
+#endif
+#ifdef FF4_STORAGE_CAPACITY_PROBE
+                                            if(dev_resume)ff4::check_native_storage_capacity(runtime,threads,memory_stick);
 #endif
                                             return 10;
                                         }

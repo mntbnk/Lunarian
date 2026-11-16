@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($StorageCapacity){$MemstickRequest=$true}
 if($MemstickRequest){$MemstickProcess=$true}
 if($MemstickProcess){$MainReady=$true}
 if($MainReady){$MainTail=$true}
@@ -13,12 +14,20 @@ if($MainTail){$MainProcess=$true;$out=Join-Path $root 'local/main-tail-probe'}
 if($MainReady){$out=Join-Path $root 'local/main-ready-probe'}
 if($MemstickProcess){$out=Join-Path $root 'local/memstick-process-probe'}
 if($MemstickRequest){$out=Join-Path $root 'local/memstick-request-probe'}
+if($StorageCapacity){$out=Join-Path $root 'local/storage-capacity-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
+$previousStorage=$env:FF4_MEMSTICK_ROOT
 try{
     $env:PATH="$bin;$env:PATH";$env:FF4_ISO_PATH=(Resolve-Path -LiteralPath $IsoPath).Path
     New-Item -ItemType Directory -Force $out | Out-Null
     & "$PSScriptRoot/Test-UtilityModules.ps1"
+    $extraFlags=@()
+    if($StorageCapacity){
+        & "$PSScriptRoot/Test-StorageCapacity.ps1"
+        $env:FF4_MEMSTICK_ROOT=Join-Path $root 'local/memstick'
+        $extraFlags=@('-DFF4_STORAGE_CAPACITY_PROBE')
+    }
     $units=Import-Csv -LiteralPath "$root/local/dev-resume-probe/functions.csv"
     if($units.Count -ne 190){throw 'Expected the checked 190-routine DevModule corpus; run Build-DevResumeProbe.ps1 first'}
     Get-Content -LiteralPath "$root/local/dev-resume-probe/functions.csv" | Set-Content -LiteralPath "$out/functions.csv"
@@ -33,8 +42,8 @@ try{
     if($MemstickRequest){'memstick_start_request,0x088FE5AC,0xA0' | Add-Content -LiteralPath "$out/functions.csv"}
     & "$root/build/framework/psp_recomp.exe" $elf "$out/functions.csv" "$out/generated.cpp"
     if($LASTEXITCODE -ne 0){throw 'AVCODEC continuation generation failed'}
-    & "$bin/g++.exe" -std=c++20 -O0 -DFF4_MEDIA_PROBE -DFF4_MODULE_CONTRACT -DFF4_AVCODEC_LOAD_PROBE "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -lbcrypt -o "$out/avcodec-load-probe.exe"
+    & "$bin/g++.exe" -std=c++20 -O0 -DFF4_MEDIA_PROBE -DFF4_MODULE_CONTRACT -DFF4_AVCODEC_LOAD_PROBE @extraFlags "-I$root/external/framework-1/include" "$PSScriptRoot/boot-probe.cpp" "$out/generated.cpp" "$root/build/framework/libpsprecomp_core.a" -lbcrypt -o "$out/avcodec-load-probe.exe"
     if($LASTEXITCODE -ne 0){throw 'AVCODEC load compilation failed'}
     & "$out/avcodec-load-probe.exe" $elf --dev-resume
     if($LASTEXITCODE -ne 10){throw 'AVCODEC load checkpoint failed'}
-}finally{$env:PATH=$previousPath;$env:FF4_ISO_PATH=$previousIso}
+}finally{$env:PATH=$previousPath;$env:FF4_ISO_PATH=$previousIso;$env:FF4_MEMSTICK_ROOT=$previousStorage}

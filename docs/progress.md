@@ -3601,3 +3601,24 @@ ABI; its synthetic capacity is not a storage backend. Next: real local storage
 directory/free-space policy, validated guest buffers and errors, then native
 resume. No host storage, save support, new dependency, CPU fallback or publishing
 added; full unchanged audio chain not rerun. See docs/memstick-process-review.md.
+
+### Real host-volume capacity and native continuation — 2026-11-16
+
+Added optional directory-backed StorageCapacity and validated ms0: devctl02425818
+publication. local/memstick is ignored and used only as a query root; no files
+or save implementation added. Real capacity/available snapshots map to documented
+512-byte sectors/32KiB virtual clusters. Third-word total-cluster policy follows
+the inspected reference; hardware meaning/parity remains unverified. Rejects
+unrepresentable/inconsistent snapshots, invalid nested buffers and aliasing.
+
+New -StorageCapacity profile keeps197 AOT routines and passes the prior frozen
+refusal before enabling capacity. Read-only post-import observer verifies exact
+real reply. Native code sets root byte4 and reaches missing helper088FE844,
+RA088FEC60 SP09FDF9E0. Full CPU/RAM, held mutex and saved contexts pass; time16684
+and earlier timers retained. Final log: local/reports/storage-capacity-native-final.log;
+initial native run also passed. Real sampling,12 refusal guards, mirrored/end-RAM
+outputs, arithmetic bounds and old callback tests pass through Test-StorageCapacity.
+
+No runtime failure, new dependency, framework patch, CPU fallback or publishing.
+Full unchanged audio chain not rerun. Next: inspect088FE844 and real path/IO
+requirements. Policy and limitations: docs/storage-capacity-review.md.

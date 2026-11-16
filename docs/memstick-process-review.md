@@ -1,5 +1,9 @@
 # Native memory-stick startup request — 2026-11-16
 
+Follow-up: `-StorageCapacity` now supplies the observed query from a real local
+volume snapshot with explicit virtual geometry and reaches0x088FE844. Previous
+refusal profiles remain available. See the [capacity review](storage-capacity-review.md).
+
 Reproduce with `scripts/Build-AvcodecLoadProbe.ps1 -MemstickRequest -IsoPath
 '<your ISO path>'`. It validates the known ISO/ELF hashes, runs utility tests,
 generates197 game routines/217 wrappers, builds and checks the exact stop.
