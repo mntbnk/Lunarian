@@ -1840,3 +1840,10 @@ late FIFO catch-up, restart epochs and atomic overflow/stale-event refusal.
 It remains separate from the fixture wait adapter and normal HLE services;
 CPU-cycle rounding, shared audio phase and actual scheduler integration are
 not implemented. See [sample-clock timeline review](output2-timeline-review.md).
+
+A new exclusive adapter now connects that timeline to actual modeled thread
+waits and import returns (2026-11-16). Running-boundary ticks and intermediate
+waiting ticks preserve phase; only descriptor completion resumes the caller.
+Synthetic PCM and strict state/refusal tests pass. Instruction-time advances
+are still supplied by the harness; normal multi-thread events, SDK/SAS layout
+and device output remain missing. See [timed wait review](output2-timed-idle-review.md).

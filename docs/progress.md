@@ -3437,3 +3437,27 @@ output2-timeline-native-baseline.log. Main190 unchanged; no new game routine,
 title/frame/gameplay/saves/normal audio or CPU fallback. Private files ignored,
 nothing published. Scope and next instruction/event integration:
 docs/output2-timeline-review.md.
+
+### Timeline-connected Output2 thread waits — 2026-11-16
+
+Added Output2TimedIdle, joining the sample-clock timeline to a validated single
+worker. First output arms phase; running-boundary service consumes due blocks;
+a second queued call parks until its original descriptor deadline. Intermediate
+64-frame steps produce PCM without waking the caller. Late catch-up and a
+second wait retain phase, with exact CPU/RAM/queue/thread guards and transactional
+publication. The old 200us fixture adapter remains separate regression coverage.
+
+Tests pass anchored completion11710, late service/repeated completion23320,
+16 blocks/two wakes, null/restart, 18 request guards and partial unresolved
+destruction. One new test indentation warning was corrected. Final clean run:
+local/reports/output2-timed-idle-final.log. Existing timeline/fixture/descriptor/
+SDK-SAS regression suites pass. Main build includes suite; unchanged full chain
+not rerun. CPU-time advances remain explicit fixtures, not actual instruction
+accounting; zero game-body units in this new import probe. No normal provider,
+shared scheduler or Windows sink enabled.
+
+Normal baseline still expected AVCODEC exit ten with CPU/RAM/semaphore intact:
+output2-timed-idle-native-baseline.log. Main190 unchanged; no title/frame/
+gameplay/saves/normal audio or CPU fallback. Private files ignored, nothing
+published. Detailed scope and next instruction-boundary integration:
+docs/output2-timed-idle-review.md.

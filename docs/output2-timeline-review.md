@@ -82,3 +82,7 @@ fallback. Private files/generated code remain ignored; nothing published.
 Next: integrate this explicit profile with actual instruction/event boundaries
 and a validated caller wait, then handle shared/multi-thread audio ownership.
 The SDK/SAS representation and normal module capability gates remain unresolved.
+
+Follow-up: output2-timed-idle-review.md connects this timeline to an isolated
+validated worker and block-by-block waits. Native instruction accounting and
+normal multi-thread output remain unconnected.
