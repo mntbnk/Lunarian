@@ -401,7 +401,7 @@ int main(int argc, char **argv) {
                                                 }
                                             }
 #ifdef FF4_AVCODEC_LOAD_PROBE
-                                            if(dev_resume)ff4::check_avcodec_load(runtime,threads);
+                                            if(dev_resume)ff4::check_avcodec_load(runtime,threads,mutexes);
 #endif
                                             return 10;
                                         }

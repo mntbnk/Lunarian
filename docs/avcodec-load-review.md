@@ -1,5 +1,10 @@
 # AVCODEC load state and main continuation — 2026-11-16
 
+Follow-up: `-MainProcess` now selects a separate192-routine continuation that
+executes the processing body and reaches its missing tail helper. The default
+191-routine profile below remains reproducible. See the
+[main-processing review](main-process-review.md).
+
 `scripts/Build-AvcodecLoadProbe.ps1 -IsoPath '<your ISO path>'` now runs a
 191-routine boot-continuation profile. It validates the known ISO and ELF hashes,
 runs the utility state/timing tests, regenerates from the preceding 190-routine

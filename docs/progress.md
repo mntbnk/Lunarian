@@ -3533,3 +3533,26 @@ exit10 as failure; corrected the wrapper after inspecting its actual stop.
 No new dependency or CPU fallback, full unchanged audio chain not rerun, private
 data stays ignored and nothing published. Next: inspect/translate main processing
 088F74CC and its actual requirements. Details: docs/avcodec-load-review.md.
+
+### Native main-object processing — 2026-11-16
+
+Inspected the complete0x1EC-byte processing body088F74CC..088F76B4 and all direct
+call targets. Added it as the192nd AOT unit in optional Build-AvcodecLoadProbe
+-MainProcess, with separate ignored outputs. Existing sync wrappers support
+the real startup path; unprovided state helpers retain explicit missing stops.
+
+Actual native code increments counter0->1, copies pending flags10E4 to the
+object and performs one host/guest LW-mutex lock/unlock pair. It stops before
+untranslated tail helper088F70F0, RA088F76A4, SP09FDF9F0. Read-only dispatch/
+chain observers validate the earlier getter boundary without replacing code.
+All final CPU bits, independently predicted RAM stores, saved thread contexts
+and released host/guest lock state pass. Time16684, SoundMain16800 and parked
+DevModule41684 remain intact. Log: local/reports/main-process-final.log.
+
+An exploratory memory-difference printer used a base8MiB too high for labels;
+removed it and used GuestMemory::kPhysicalBase in final independent validation.
+The prior getter profile is rebuilt/run separately in
+local/reports/main-process-getter-regression.log. Utility state/timing tests
+pass; full unchanged audio chain not rerun. No new dependency, CPU fallback or
+publishing. Next: inspect/translate088F70F0 and its actual flag/service path.
+Detailed evidence/limits: docs/main-process-review.md.
