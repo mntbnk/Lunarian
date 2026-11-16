@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($SystemPreferences){$ControllerUpdate=$true}
 if($ControllerUpdate){$ControllerConfig=$true}
 if($ControllerConfig){$WorkerConstruct=$true}
 if($WorkerConstruct){$WorkerInit=$true}
@@ -27,6 +28,7 @@ if($WorkerInit){$out=Join-Path $root 'local/worker-init-native'}
 if($WorkerConstruct){$out=Join-Path $root 'local/worker-construct-native'}
 if($ControllerConfig){$out=Join-Path $root 'local/controller-config-native'}
 if($ControllerUpdate){$out=Join-Path $root 'local/controller-update-native'}
+if($SystemPreferences){$out=Join-Path $root 'local/system-preferences-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -47,6 +49,10 @@ try{
     if($ControllerConfig){
         & "$PSScriptRoot/Test-ControllerConfig.ps1"
         $extraFlags += '-DFF4_CONTROLLER_CONFIG_PROBE'
+    }
+    if($SystemPreferences){
+        & "$PSScriptRoot/Test-SystemPreferences.ps1"
+        $extraFlags += '-DFF4_SYSTEM_PREFERENCES_PROBE'
     }
     $units=Import-Csv -LiteralPath "$root/local/dev-resume-probe/functions.csv"
     if($units.Count -ne 190){throw 'Expected the checked 190-routine DevModule corpus; run Build-DevResumeProbe.ps1 first'}

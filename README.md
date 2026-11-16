@@ -8,9 +8,10 @@ memory-stick device request. After reading real local-volume capacity it builds
 the installation-metadata path and performs a real, timed metadata lookup.
 While that caller waits, another native worker sets its flag, initializes math
 registers, allocates an object and configures PSP sampling. Its next update
-reaches the unsupported language/button-preference query. Earlier
+reads explicit virtual English/Cross preferences, stores them and writes them
+back through the setting service, then reaches untranslated helper 0x0891DCFC. Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
-or renderer. See the [controller configuration review](docs/controller-config-review.md).
+or renderer. See the [system preference review](docs/system-preferences-review.md).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

@@ -3728,3 +3728,30 @@ Previous206 profile and utility/capacity/metadata/callback suites pass. Full
 unchanged audio chain not rerun. No framework patch, dependency, CPU fallback
 or publishing. Next: explicit PSP language/button preferences and native update.
 Details/limits: docs/controller-config-review.md.
+
+### Virtual PSP preferences and original update — 2026-11-16
+
+Added explicit handler-owned language/button preferences, default English1 and
+Cross1. This is virtual-console project policy, independent of Windows settings.
+Inspected SDK declarations/constants and pinned PPSSPP service/NID/state behavior;
+no reference code copied. Get writes two real retained values; Set retains new
+values. Unsupported buffers/values stop atomically without guessed PSP errors.
+All supported profiles, changed-value round trips, aliases, refusal cases,
+full CPU/RAM and captured-state lifetime tests pass.
+
+210-unit -SystemPreferences first checks the old missing-query checkpoint, then
+executes the original query/store/echo setter and update branch. Post-import and
+final exact CPU/RAM checks pass. Stops at untranslated0891DCFC, RA0891E39C,
+SP09FABE60 UID109; object58/5C/60=1 and byte64=1. Global08AC9CD8 remains zero.
+Saved contexts and time16684/deadlines16800,17684,41684 remain unchanged.
+
+First service/native runs pass. Review moved the expected saved-register read
+before execution; final source rebuilt and checked again. Evidence:
+local/reports/system-preferences-first.log, system-preferences-native-first.log,
+system-preferences-native-final.log. Existing utility/capacity/metadata/callback/
+controller suites pass. Full unchanged audio chain not rerun. No framework
+patch, dependency, interpreter/JIT fallback or publication. Inspected the next
+helper's first branches: nonzero caller argument selects import08A2F6D8 with an
+eight-record stack buffer; zero selects08A2F6E0. Both sampling APIs remain unbound.
+Next: inspect the full input-update body and sample timing/backend requirements.
+Details and limits: docs/system-preferences-review.md.
