@@ -1,5 +1,9 @@
 # Host metadata and native timed wait — 2026-11-16
 
+Follow-up: `-WorkerInit` now executes the flag setter and native VFPU setup,
+reaching initializer0x0891E60C while retaining all waits. The200-unit profile
+below remains reproducible. See the [worker review](worker-init-review.md).
+
 Reproduce: `scripts/Build-AvcodecLoadProbe.ps1 -StorageMetadata -IsoPath
 '<your ISO path>'`. It retains200 AOT units/217 wrappers and the prior frozen
 Getstat checkpoint before enabling the new service. Outputs remain ignored.

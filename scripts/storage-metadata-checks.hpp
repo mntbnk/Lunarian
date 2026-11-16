@@ -1,8 +1,15 @@
 #pragma once
 #include "storage-metadata-services.hpp"
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 namespace ff4 {
+inline std::function<void(psprecomp::Runtime &,psprecomp::AllegrexContext &,std::uint32_t)> worker_init_observer;
+inline void observe_worker_init_dispatch(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,std::uint32_t pc,std::int32_t){if(worker_init_observer)worker_init_observer(rt,cpu,pc);}
+inline void observe_worker_init_chain(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,std::uint32_t pc,std::uint32_t){if(worker_init_observer)worker_init_observer(rt,cpu,pc);}
+struct WorkerInitObservationScope {
+    ~WorkerInitObservationScope(){psprecomp::set_runtime_pre_dispatch_hook(nullptr);psprecomp::set_runtime_pre_chained_call_hook(nullptr);worker_init_observer={};}
+};
 inline void check_native_storage_metadata(psprecomp::Runtime &rt,ThreadServices &threads){
     auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("Native metadata mismatch: ")+why+": "+rt.stop_reason());};
     const auto root=std::getenv("FF4_MEMSTICK_ROOT");check(root && *root,"storage root");
@@ -37,14 +44,43 @@ inline void check_native_storage_metadata(psprecomp::Runtime &rt,ThreadServices 
     auto worker_expected=rt.cpu();worker_expected.set_gpr(2,1);worker_expected.set_gpr(4,1);
     worker_expected.set_gpr(31,0x0893297c);worker_expected.pc=0x0892b02c;
     check(rt.memory().load32(0x08ac96c8)!=0 && rt.memory().load32(0x08ac96d8)!=0,"actual device/decode readiness globals");
+    const bool initialize=rt.has_function(0x0892b02c);
+    unsigned flag_entries=0;
+    WorkerInitObservationScope observation_scope;
+    if(initialize){
+        const auto entry=worker_expected;
+        worker_init_observer=[&,entry](auto &runtime,auto &cpu,unsigned pc){
+            if(pc==0x0892b02c){
+                ++flag_entries;check(ThreadServices::same_context(cpu,entry) &&
+                    std::equal(expected_ram.begin(),expected_ram.end(),runtime.memory().bytes().begin()),"flag-set entry full CPU/RAM");
+            }
+        };
+        check(worker_expected.vfpu_ctrl[0]==0xe4 && worker_expected.vfpu_ctrl[1]==0xe4 && worker_expected.vfpu_ctrl[2]==0 &&
+              rt.memory().load8(0x08aca0b4)==0,"actual initial prefix/flag state");
+        worker_expected.set_gpr(1,0x40c90fdb);worker_expected.set_gpr(5,0x08ad0000);worker_expected.set_gpr(31,0x089329a8);
+        worker_expected.pc=0x0891e60c;
+        // Physical lanes in matrix7: scalar constants and zero/identity groups.
+        // Do not call the generated instruction's runtime helpers.
+        worker_expected.vfpu[112]=std::bit_cast<float>(0x40c90fdbu);
+        worker_expected.vfpu[113]=std::bit_cast<float>(0x437f0000u);
+        worker_expected.vfpu[114]=std::bit_cast<float>(0x40490fdbu);
+        worker_expected.vfpu[115]=std::bit_cast<float>(0x3f22f983u);
+        worker_expected.vfpu[119]=0;
+        for(unsigned lane=120;lane<=126;++lane)worker_expected.vfpu[lane]=0;
+        worker_expected.vfpu[127]=1;
+        psprecomp::set_runtime_pre_dispatch_hook(&observe_worker_init_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_worker_init_chain);
+    }
     rt.run(rt.cpu().pc,10000);
     std::cout<<"METADATA WAIT WORKER STOP: "<<rt.stop_reason()<<" uid="<<std::hex<<threads.current_id().value_or(0xffffffff)
              <<" pc="<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
-    check(rt.stop_reason()=="No recompiled function registered at 0x0892B02C" && threads.current_id()==0x109 &&
+    if(initialize)expected_ram.at(0x08aca0b4-psprecomp::GuestMemory::kPhysicalBase)=1;
+    check(flag_entries==unsigned(initialize) &&
+          rt.stop_reason()==(initialize?"No recompiled function registered at 0x0891E60C":"No recompiled function registered at 0x0892B02C") && threads.current_id()==0x109 &&
           ThreadServices::same_context(rt.cpu(),worker_expected) && std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"exact native worker CPU/RAM prefix");
     check(threads.virtual_us==16684 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x106).delay_until==16800 &&
           threads.threads.at(0x102).delay_until==41684,"earlier timers remain pending");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x100?expected:contexts.at(id)),"saved contexts after worker execution");
     std::cout<<"Native main worker passed its real readiness getters while metadata caller waited; exact CPU/RAM and pending timer checks passed\n";
+    if(initialize)std::cout<<"Original flag setter and native VFPU initialization matched all128 lanes/control bits; only the expected global byte changed\n";
 }
 }

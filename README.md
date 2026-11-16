@@ -1,14 +1,15 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-16: **boot investigation; no runnable game port or title screen**.
-The 200-routine main-continuation probe executes startup, memory management,
+The 201-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
 the installation-metadata path and performs a real, timed metadata lookup.
-While that caller waits, another native worker reaches missing helper0x0892B02C. Earlier
+While that caller waits, another native worker sets its flag, initializes math
+registers and reaches missing initializer0x0891E60C. Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
-or renderer. See the [metadata review](docs/storage-metadata-review.md).
+or renderer. See the [worker initialization review](docs/worker-init-review.md).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

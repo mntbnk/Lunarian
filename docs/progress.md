@@ -3665,3 +3665,21 @@ creation stayed wholly inside ignored test folders, then reparse tests passed.
 No framework patch, interpreter/JIT, publication or save support added. Full
 unchanged audio chain not rerun. Next: inspect0892B02C; preserve SoundMain16800
 before metadata17684 and DevModule41684. See docs/storage-metadata-review.md.
+
+### Native worker flag and math-register setup — 2026-11-16
+
+Added complete16-byte flag setter0892B02C as201st AOT unit in -WorkerInit.
+Read-only observers preserve/check the earlier200-unit checkpoint. Original
+code stores one to08ACA0B4, then its native worker initializes VFPU constants
+and zero/identity groups. Independent physical-lane bit predictions, all128
+lanes/control fields, whole CPU/RAM and saved contexts pass. Only the expected
+global byte changes in RAM. Exact stop0891E60C RA089329A8 SP09FABEA0 UID109.
+Time16684, SoundMain16800, metadata17684 and DevModule41684 retained.
+
+First native run passed: local/reports/worker-init-first.log. Prior metadata
+profile rebuilt/passed: worker-init-metadata-regression.log. Utility/capacity/
+metadata/callback suites pass. No new dependency/framework patch/fallback or
+publication; full unchanged audio chain not rerun. Inspected next initializer's
+104-byte allocation and constructor chain0891E530 ->0891DAD8/0891E500; these
+bodies remain untranslated. Next: translate/check real allocation/construction,
+without fabricated object publication. See docs/worker-init-review.md.
