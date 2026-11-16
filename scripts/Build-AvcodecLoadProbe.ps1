@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($StorageMetadata){$StorageScan=$true}
 if($StorageScan){$StorageCapacity=$true}
 if($StorageCapacity){$MemstickRequest=$true}
 if($MemstickRequest){$MemstickProcess=$true}
@@ -17,6 +18,7 @@ if($MemstickProcess){$out=Join-Path $root 'local/memstick-process-probe'}
 if($MemstickRequest){$out=Join-Path $root 'local/memstick-request-probe'}
 if($StorageCapacity){$out=Join-Path $root 'local/storage-capacity-native'}
 if($StorageScan){$out=Join-Path $root 'local/storage-scan-native'}
+if($StorageMetadata){$out=Join-Path $root 'local/storage-metadata-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -29,6 +31,10 @@ try{
         & "$PSScriptRoot/Test-StorageCapacity.ps1"
         $env:FF4_MEMSTICK_ROOT=Join-Path $root 'local/memstick'
         $extraFlags=@('-DFF4_STORAGE_CAPACITY_PROBE')
+    }
+    if($StorageMetadata){
+        & "$PSScriptRoot/Test-StorageMetadata.ps1"
+        $extraFlags += '-DFF4_STORAGE_METADATA_PROBE'
     }
     $units=Import-Csv -LiteralPath "$root/local/dev-resume-probe/functions.csv"
     if($units.Count -ne 190){throw 'Expected the checked 190-routine DevModule corpus; run Build-DevResumeProbe.ps1 first'}

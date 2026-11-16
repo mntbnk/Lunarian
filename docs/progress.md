@@ -3644,3 +3644,24 @@ and storage-scan-capacity-regression.log. Utility/capacity/callback suites pass;
 full unchanged audio chain not rerun. No dependency, framework patch, host file
 lookup/read/write, CPU fallback or publication added. Next: real ms0: path
 mapping and metadata/error results. Details: docs/storage-scan-review.md.
+
+### Real Getstat metadata and scheduler handoff — 2026-11-16
+
+Added contained ms0: metadata backend, real Windows attributes/size/local
+timestamps, preserved24 private stat bytes, genuine missing-file80010002, strict
+path/buffer/reparse guards and explicit unsupported host-error cases. Shared
+timed-result scheduling uses the reference1000us policy, not fake instant return.
+
+Actual PARAM.SFO absent: UID100 parks until17684. Worker109 resumes0893294C,
+executes real readiness getters and reaches missing0892B02C, RA0893297C,
+SP09FABEA0. Full CPU/RAM/context and unchanged earlier-timer checks pass.
+Caller has not resumed into its missing-file branch.200 AOT units unchanged.
+Final evidence: local/reports/storage-metadata-native-final.log. Actual file/
+directory/missing/readonly, fixed timestamps/microseconds, timed success/error
+and20 refusal cases pass; utility/capacity/callback suites also pass.
+
+Junction fixture creation was initially access-denied; separately approved
+creation stayed wholly inside ignored test folders, then reparse tests passed.
+No framework patch, interpreter/JIT, publication or save support added. Full
+unchanged audio chain not rerun. Next: inspect0892B02C; preserve SoundMain16800
+before metadata17684 and DevModule41684. See docs/storage-metadata-review.md.

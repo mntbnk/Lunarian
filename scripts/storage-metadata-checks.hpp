@@ -1,0 +1,50 @@
+#pragma once
+#include "storage-metadata-services.hpp"
+#include <cstdlib>
+#include <iostream>
+namespace ff4 {
+inline void check_native_storage_metadata(psprecomp::Runtime &rt,ThreadServices &threads){
+    auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("Native metadata mismatch: ")+why+": "+rt.stop_reason());};
+    const auto root=std::getenv("FF4_MEMSTICK_ROOT");check(root && *root,"storage root");
+    check(rt.stop_reason()=="Missing HLE import IoFileMgrForUser::sceIoGetstat" && rt.cpu().pc==0x08a2f990 &&
+          threads.current_id()==0x100 && threads.virtual_us==16684,"actual Getstat entry");
+    const auto before=rt.cpu();const auto bytes=rt.memory().bytes();std::vector<std::uint8_t> expected_ram(bytes.begin(),bytes.end());
+    const auto serial=threads.timer_serial;const auto queue=threads.ready_queue;
+    std::map<std::uint32_t,psprecomp::AllegrexContext> contexts;
+    for(const auto &[id,t]:threads.threads)contexts[id]=t.context;
+    StorageMetadataServices metadata(root);metadata.bind(rt,threads,1000);
+    rt.run(before.pc,10000);
+    check(metadata.state->queries==1 && metadata.state->last.has_value(),"host query recorded");
+    const auto &record=*metadata.state->last;
+    check(record.path=="ms0:/PSP/SAVEDATA/ULUS10560Install/PARAM.SFO" && record.output==before.gpr[5] &&
+          (record.value.result==0 || record.value.result==StorageMetadata::missing),"real query identity/result");
+    if(!record.value.result){
+        const auto offset=record.output-psprecomp::GuestMemory::kPhysicalBase;
+        std::copy(record.value.fields.begin(),record.value.fields.end(),expected_ram.begin()+offset);
+    }
+    auto expected=before;expected.set_gpr(2,record.value.result);expected.pc=before.gpr[31];
+    check(rt.stop_reason()=="Thread wait switch pending" && threads.pending_handoff && threads.pending_handoff->from==0x100 &&
+          threads.pending_handoff->deadline==17684 && threads.ready_queue==queue && threads.timer_serial==serial &&
+          ThreadServices::same_context(rt.cpu(),expected) && std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"exact staged metadata CPU/RAM/wait");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x100?expected:contexts.at(id)),"saved contexts before switch");
+    const auto selected=threads.pending_handoff->to;
+    check(selected==0x109 && contexts.at(selected).pc==0x0893294c,"actual ready main-worker selection");
+    check(threads.complete_handoff(rt) && threads.current_id()==selected && threads.virtual_us==16684 &&
+          threads.timer_serial==serial+1 && threads.threads.at(0x100).delay_until==17684 &&
+          threads.threads.at(0x106).delay_until==16800 && threads.threads.at(0x102).delay_until==41684,"metadata wait/earlier timers");
+    std::cout<<"Actual host Getstat result="<<std::hex<<record.value.result<<"; caller parked until17684; selected uid="<<selected
+             <<" entry="<<rt.cpu().pc<<" sp="<<rt.cpu().gpr[29]<<'\n';
+    auto worker_expected=rt.cpu();worker_expected.set_gpr(2,1);worker_expected.set_gpr(4,1);
+    worker_expected.set_gpr(31,0x0893297c);worker_expected.pc=0x0892b02c;
+    check(rt.memory().load32(0x08ac96c8)!=0 && rt.memory().load32(0x08ac96d8)!=0,"actual device/decode readiness globals");
+    rt.run(rt.cpu().pc,10000);
+    std::cout<<"METADATA WAIT WORKER STOP: "<<rt.stop_reason()<<" uid="<<std::hex<<threads.current_id().value_or(0xffffffff)
+             <<" pc="<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
+    check(rt.stop_reason()=="No recompiled function registered at 0x0892B02C" && threads.current_id()==0x109 &&
+          ThreadServices::same_context(rt.cpu(),worker_expected) && std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"exact native worker CPU/RAM prefix");
+    check(threads.virtual_us==16684 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x106).delay_until==16800 &&
+          threads.threads.at(0x102).delay_until==41684,"earlier timers remain pending");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x100?expected:contexts.at(id)),"saved contexts after worker execution");
+    std::cout<<"Native main worker passed its real readiness getters while metadata caller waited; exact CPU/RAM and pending timer checks passed\n";
+}
+}

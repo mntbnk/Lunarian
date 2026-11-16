@@ -36,6 +36,9 @@
 #ifdef FF4_STORAGE_CAPACITY_PROBE
 #include "storage-capacity-checks.hpp"
 #endif
+#ifdef FF4_STORAGE_METADATA_PROBE
+#include "storage-metadata-checks.hpp"
+#endif
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
 #include "player-construction-checks.hpp"
 #endif
@@ -408,6 +411,9 @@ int main(int argc, char **argv) {
 #endif
 #ifdef FF4_STORAGE_CAPACITY_PROBE
                                             if(dev_resume)ff4::check_native_storage_capacity(runtime,threads,memory_stick);
+#endif
+#ifdef FF4_STORAGE_METADATA_PROBE
+                                            if(dev_resume)ff4::check_native_storage_metadata(runtime,threads);
 #endif
                                             return 10;
                                         }
