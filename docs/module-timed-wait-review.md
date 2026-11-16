@@ -1,5 +1,11 @@
 # Utility-module timed results — 2026-11-16
 
+Follow-up: the [0x300 load-state continuation](avcodec-load-review.md) now uses
+this scheduler binding on the actual DevModule import. Main resumes while the
+loader is parked and reaches its next untranslated processing routine. Other
+media/module services remain separate capabilities; historical results below
+describe the earlier timing-integration step.
+
 UtilityModuleServices can now bind load results to the existing shared thread
 scheduler with an explicitly supplied duration. This is the next implementation
 step from [the gate review](module-load-gate-review.md); the default binding

@@ -30,6 +30,13 @@ struct Fixture {
 int main(){
     {
         Fixture f(ff4::UtilityModuleServices::CompletionMode::unavailable);
+        f.modules.enable_avcodec_load_state();
+        f.refusal(0x300,"Utility module load timing unavailable: 0x00000300");
+        check(f.modules.state->loaded.empty() && f.modules.state->backends.empty() && !f.modules.state->loads,
+              "load-state opt-in cannot bypass timing");
+    }
+    {
+        Fixture f(ff4::UtilityModuleServices::CompletionMode::unavailable);
         f.refusal(0x300,"Utility module backend unavailable: 0x00000300");
         auto backend=std::make_shared<FixtureBackend>();
         f.modules.provide(0x300,backend);f.modules.provide(0x301,backend);f.modules.provide(0x302,backend);

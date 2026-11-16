@@ -23,6 +23,7 @@ struct UtilityModuleServices {
     struct State {
         std::map<std::uint32_t,std::shared_ptr<UtilityModuleBackend>> backends;
         std::set<std::uint32_t> loaded;
+        bool avcodec_load_state_enabled=false;
         unsigned attempts=0,loads=0,duplicates=0,unavailable=0,failures=0;
         std::uint32_t last_module=0;
     };
@@ -35,8 +36,16 @@ public:
         std::ostringstream out;out << "0x" << std::uppercase << std::hex << std::setw(8) << std::setfill('0') << id;return out.str();
     }
     void provide(std::uint32_t id,std::shared_ptr<UtilityModuleBackend> backend){
-        if(!supported(id) || !backend || state->backends.contains(id))throw std::runtime_error("Invalid/duplicate utility backend registration");
+        if(!supported(id) || !backend || state->backends.contains(id) || (id==0x300 && state->avcodec_load_state_enabled))throw std::runtime_error("Invalid/duplicate utility backend registration");
         state->backends.emplace(id,std::move(backend));
+    }
+    // Bounded HLE load contract for 0x300: loaded-state/dependency ownership,
+    // no guest allocation or load-time decoder action. This does not register
+    // any Audiocodec/Videocodec/JPEG/media API. Their unsupported imports stop.
+    void enable_avcodec_load_state(){
+        if(state->avcodec_load_state_enabled || state->backends.contains(0x300))
+            throw std::runtime_error("AVCODEC load-state contract already configured");
+        state->avcodec_load_state_enabled=true;
     }
     void bind(psprecomp::Runtime &rt){
         bind_handler(rt,nullptr,0);
@@ -77,11 +86,12 @@ private:
                 rt.stop("Utility module dependency unavailable: "+hex(0x300));return;
             }
             const auto found=shared->backends.find(id);
-            if(found==shared->backends.end()){
+            const bool load_state_only=id==0x300 && shared->avcodec_load_state_enabled;
+            if(!load_state_only && found==shared->backends.end()){
                 ++shared->unavailable;rt.stop("Utility module backend unavailable: "+hex(id));return;
             }
             if(!can_complete())return;
-            try {
+            if(!load_state_only)try {
                 if(!found->second->initialize()){
                     ++shared->failures;rt.stop("Utility module backend initialization failed: "+hex(id));return;
                 }

@@ -1,12 +1,12 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-16: **boot investigation; no runnable game port or title screen**.
-The normal 190-routine recompiled probe executes startup, memory management,
-worker scheduling and the UMD callback. It stops at DevModule's AVCODEC (0x300)
-load request. Separate audio probes exercise real native callers and decoding;
-they have not advanced normal boot. There is no complete FFIV executable or
-renderer. The [module gate review](docs/module-load-gate-review.md) corrects the
-loader scope and identifies the next boot work.
+The 191-routine AVCODEC continuation probe executes startup, memory management,
+worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
+DevModule waits while the main thread resumes through its object getter, stopping
+at untranslated processing routine 0x088F74CC. The older 190-routine unavailable
+module checkpoint remains reproducible. There is no complete FFIV executable or
+renderer. See the [AVCODEC continuation review](docs/avcodec-load-review.md).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

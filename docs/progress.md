@@ -3507,3 +3507,29 @@ The preflight does not commit a wait/load. Main corpus190 unchanged; all module
 providers in the timed tests are synthetic. No CPU fallback, publishing or new
 dependency. Next: reviewed 0x300 load-time state/provider and actual timed
 continuation. Details and remaining limits: docs/module-timed-wait-review.md.
+
+### AVCODEC load state and actual main continuation — 2026-11-16
+
+Implemented explicit built-in 0x300 HLE load-state opt-in, based on rechecked
+pinned utility/JPEG reference paths: no guest allocation or decoder load action,
+real loaded/dependency ownership and timed result. It registers no media API,
+uses no synthetic success backend, and cannot bypass timing. Tests retain the
+missing ATRAC/SAS boundaries and reject conflicting configurations.
+
+New Build-AvcodecLoadProbe validates private input hashes, regenerates191 game
+units/217 wrappers and builds/runs its own continuation profile. All older native
+checks first pass. Actual import parks DevModule until41684 and schedules main
+UID100 at16684, keeping SoundMain16800 and held semaphore/request state. Full
+CPU/RAM and saved contexts checked. First observed missing getter088F6A84 was
+inspected as a complete four-instruction leaf, then added to the AOT list.
+Main executes it and reaches untranslated processing088F74CC, RA088F0EF0,
+SP09FDFA00. Full predicted CPU and all RAM match; no timer advance or loader
+caller return is fabricated.
+
+Logs: local/reports/avcodec-load-final.log and avcodec-load-contract-final.log.
+State/timing tests including built-in load/duplicate, earlier timer, concurrent
+callers and refusals pass. First outer wrapper wrongly treated expected native
+exit10 as failure; corrected the wrapper after inspecting its actual stop.
+No new dependency or CPU fallback, full unchanged audio chain not rerun, private
+data stays ignored and nothing published. Next: inspect/translate main processing
+088F74CC and its actual requirements. Details: docs/avcodec-load-review.md.

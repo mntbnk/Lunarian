@@ -13,7 +13,7 @@ struct Fixture {
     ff4::UtilityModuleServices modules;
     std::shared_ptr<TimingBackend> backend=std::make_shared<TimingBackend>();
     bool interrupts=true,callbacks=false;
-    Fixture(){
+    explicit Fixture(bool use_avcodec_load_state=false){
         threads.allow_wait_switches=true;threads.allow_priority_handoff=true;threads.allow_multiple_timers=true;
         threads.can_handoff=[this]{return interrupts;};
         threads.has_pending_callbacks=[this](auto){return callbacks;};
@@ -32,7 +32,8 @@ struct Fixture {
         rt.cpu()=threads.threads.at(0x102).context;
         rt.cpu().gpr[4]=0x300;rt.cpu().gpr[5]=0x12345678;rt.cpu().gpr[2]=0xfeed;
         rt.cpu().set_fpr_bits(3,0x7fc01234);rt.cpu().vfpu_ctrl[0]=0x1234;
-        modules.provide(0x300,backend);modules.bind_timed(rt,threads,25000);
+        if(use_avcodec_load_state)modules.enable_avcodec_load_state();else modules.provide(0x300,backend);
+        modules.bind_timed(rt,threads,25000);
         rt.register_function(0x08820000,[](auto &rt,auto &cpu){rt.invoke_import("sceUtility",0x2a2b3de0,cpu);},"timed_module_fixture");
         rt.register_function(0x08820004,[](auto &rt,auto &cpu){
             check(cpu.gpr[2]==expected_result,"wrong delayed module result");
@@ -58,11 +59,11 @@ struct Fixture {
 };
 int main(){
     {
-        Fixture f;continuations=0;expected_result=0;
+        Fixture f(true);continuations=0;expected_result=0;
         auto expected=f.rt.cpu();expected.pc=expected.gpr[31];expected.set_gpr(2,0);
         const auto ram=f.rt.memory().bytes();const std::vector<std::uint8_t> bytes(ram.begin(),ram.end());
         f.call();
-        check(f.rt.stop_reason()=="Thread wait switch pending" && !continuations && f.backend->calls==1 &&
+        check(f.rt.stop_reason()=="Thread wait switch pending" && !continuations && !f.backend->calls && f.modules.state->backends.empty() &&
               f.modules.state->loaded.contains(0x300) && f.modules.state->loads==1 &&
               ff4::ThreadServices::same_context(expected,f.rt.cpu()) &&
               std::equal(bytes.begin(),bytes.end(),f.rt.memory().bytes().begin()),"load-time publication/parked context");
@@ -91,7 +92,7 @@ int main(){
         expected_result=ff4::UtilityModuleServices::already_loaded;
         f.call();
         check(f.threads.pending_handoff && f.threads.pending_handoff->deadline==66684 &&
-              f.backend->calls==1 && f.modules.state->duplicates==1 && continuations==1 &&
+              !f.backend->calls && f.modules.state->duplicates==1 && continuations==1 &&
               f.threads.complete_handoff(f.rt),"duplicate must wait without reinitializing");
         f.worker_boundary();
         check(f.threads.advance_time_at_boundary(f.rt,24999) && !f.threads.pending_handoff && continuations==1,
@@ -100,6 +101,15 @@ int main(){
         f.rt.run(f.rt.cpu().pc,1);
         check(continuations==2 && f.modules.state->loads==1 && f.threads.delays==2 &&
               f.threads.timer_serial==85,"duplicate delayed error result");
+        f.rt.cpu().gpr[4]=0x301;const auto unsupported_cpu=f.rt.cpu();
+        f.rt.invoke_import("sceUtility",0x2a2b3de0,f.rt.cpu());
+        check(f.rt.stop_reason()=="Utility module backend unavailable: 0x00000301" &&
+              ff4::ThreadServices::same_context(unsupported_cpu,f.rt.cpu()) &&
+              f.modules.state->loaded==std::set<std::uint32_t>{0x300},"AVCODEC load state advertised SAS support");
+        // An actual NID from the private main import inventory remains unbound.
+        f.rt.invoke_import("sceAtrac3plus",0x0e2a73ab,f.rt.cpu());
+        check(f.rt.stop_reason().starts_with("Missing HLE import sceAtrac3plus::") &&
+              ff4::ThreadServices::same_context(unsupported_cpu,f.rt.cpu()),"AVCODEC load state advertised decoder support");
     }
     {
         Fixture f;continuations=0;expected_result=0;bool duplicate_resumed=false;
@@ -158,9 +168,14 @@ int main(){
               !f.threads.delays && f.modules.state->loaded.empty() && f.backend->calls==1,"failed initialization cannot park or load");
         bool rejected=false;try{f.modules.bind_timed(f.rt,f.threads,0);}catch(const std::runtime_error &){rejected=true;}
         check(rejected,"zero duration accepted");
+        rejected=false;try{f.modules.enable_avcodec_load_state();}catch(const std::runtime_error &){rejected=true;}
+        check(rejected,"load-state/provider conflict accepted");
+        Fixture common(true);rejected=false;
+        try{common.modules.provide(0x300,common.backend);}catch(const std::runtime_error &){rejected=true;}
+        check(rejected,"provider/load-state conflict accepted");
     }
     std::cout << "Timed module load/duplicate continuations and exact 25000us reference-policy waits passed\n";
     std::cout << "Earlier SoundMain-shaped timer ran at16800 before loader41684; 12 refusal guards and initialization failure passed\n";
     std::cout << "Concurrent load/duplicate callers waited independently and both resumed at41684 without reinitialization\n";
-    std::cout << "Synthetic module providers/worker bodies only; no module provider installed in the game\n";
+    std::cout << "AVCODEC bookkeeping load and duplicate used no backend/guest allocation; worker bodies are fixtures, media APIs remain unbound\n";
 }

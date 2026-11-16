@@ -30,6 +30,9 @@
 #include "psprecomp/elf32.hpp"
 #include <iostream>
 #include <set>
+#ifdef FF4_AVCODEC_LOAD_PROBE
+#include "avcodec-load-checks.hpp"
+#endif
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
 #include "player-construction-checks.hpp"
 #endif
@@ -397,6 +400,9 @@ int main(int argc, char **argv) {
 #endif
                                                 }
                                             }
+#ifdef FF4_AVCODEC_LOAD_PROBE
+                                            if(dev_resume)ff4::check_avcodec_load(runtime,threads);
+#endif
                                             return 10;
                                         }
                                         check_recompiled_mutex(runtime,vblank_waits?0x100:(timed_waits?0x102:0x106));
