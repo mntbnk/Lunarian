@@ -3371,3 +3371,24 @@ output2-native-baseline.log. Main corpus190 unchanged; worker202 and reserve1
 probes separate. No title/frame/gameplay/saves/normal audio or CPU fallback.
 Private files ignored; nothing published. Limits/reference/next SDK and event
 integration: docs/output2-channel-review.md.
+
+### Output2 reservation connected to SDK/SAS gate — 2026-11-16
+
+Extended the reserve probe to three complete guarded units and a freshly
+modeled worker with stack reservations disjoint from captured game/heap/stacks.
+Actual SDK code now exposes CreateLwMutex, creates its SDK mutex through the
+existing service model, then calls the previously tested SAS wrapper. The
+known default SAS guest-layout refusal remains intact; no invented layout,
+successful core or initialized game flag is supplied.
+
+Exact full CPU/RAM checks cover native stack/counter writes, mutex workarea,
+unchanged core/flag/handle, retained empty channel and no scheduling/time.
+Fresh worker/mutex namespace seeds are explicit fixtures, not a restored boot.
+Expanded build and queue tests pass without warnings:
+local/reports/output2-sdk-final.log. Existing SAS initialization/opaque-access
+guard regression passes: output2-sdk-sas-regression.log. Normal host remains
+expected AVCODEC exit ten: output2-sdk-native-baseline.log; no full unchanged
+module-chain rebuild. Main190, outer worker202 and reserve/SDK3 probes remain
+separate. No title/frame/gameplay/saves/audio or CPU fallback. Private files
+ignored, nothing published. Next event integration and scope limits:
+docs/output2-sdk-chain-review.md.

@@ -1,5 +1,10 @@
 # Output2 queue and native reserve prefix — 2026-11-15
 
+Follow-up (2026-11-16): the separate probe now executes the real SDK mutex
+and SAS-init chain, preserving the known default SAS layout refusal. The
+one-unit checkpoint below is retained as history; current three-unit scope
+and context limits are in output2-sdk-chain-review.md.
+
 The actual game initializer 0892C4EC–0892C5B4 increments global 08ACA17C and
 requests a 512-frame Output2 reservation at 0892C50C. It then calls SDK setup
 08A1E944 with arguments 20/512, followed by additional SDK/channel setup and

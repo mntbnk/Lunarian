@@ -1819,3 +1819,10 @@ using checked manager RAM performs a real diagnostic reservation, then stops at
 missing SDK initialization 08A1E944. Blocking output remains unbound; there is
 no DMA/event/scheduler or Windows device integration. See
 [Output2 queue review](output2-channel-review.md).
+
+The Output2 reserve experiment now follows the original SDK initializer through
+real modeled mutex creation to the existing SAS guest-layout refusal
+(2026-11-16). Exact CPU/RAM and uninitialized core/flags pass; the guarded
+opaque-core option is not enabled and no normal provider is added. This connects
+previously separate checks rather than establishing sound readiness. See
+[SDK chain review](output2-sdk-chain-review.md).
