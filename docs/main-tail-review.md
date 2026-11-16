@@ -1,5 +1,9 @@
 # Native tail return and main state check — 2026-11-16
 
+Follow-up: `-MemstickProcess` and `-MemstickRequest` now execute the device body
+and startup helper, reaching the unsupported ms0: capacity devctl. Earlier
+profiles remain available. See the [device review](memstick-process-review.md).
+
 The next main-continuation profile executes three additional original game
 bodies. It returns through the processing epilogue and reaches the memory-stick
 device processor at0x088FEB8C. No new service, guessed result or host replacement

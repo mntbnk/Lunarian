@@ -1,6 +1,7 @@
 #pragma once
 #include "thread-services.hpp"
 #include "lwmutex-services.hpp"
+#include "memstick-process-checks.hpp"
 #include <cstring>
 #include <functional>
 #include <iostream>
@@ -23,6 +24,8 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
     unsigned entries=0,tail_entries=0,predicate_entries=0,device_entries=0,locks=0,unlocks=0;
     const bool tail=rt.has_function(0x088f70f0);
     const bool predicate=rt.has_function(0x088f6b30);
+    const bool memstick=rt.has_function(0x088feb8c);
+    check(!memstick || predicate,"complete memory-stick processor profile");
     check(!predicate || (tail && rt.has_function(0x088fe4b4)),"complete predicate/getter profile");
     const auto root=rt.memory().load32(0x08ac9670),object=rt.memory().load32(root),sync=rt.memory().load32(root+4);
     const auto host_locks=mutexes.locks,host_unlocks=mutexes.unlocks,host_creates=mutexes.creates;
@@ -66,6 +69,8 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
         expected_cpu=expected_device_entry;expected_cpu.set_gpr(2,device);expected_cpu.set_gpr(4,device);
         expected_cpu.set_gpr(31,0x088f0f18);expected_cpu.pc=0x088feb8c;
     }
+    std::unique_ptr<MemstickProcessChecks> memstick_checks;
+    if(memstick)memstick_checks=std::make_unique<MemstickProcessChecks>(rt,expected_cpu,expected_ram);
     std::map<std::uint32_t,psprecomp::AllegrexContext> contexts;
     for(const auto &[id,t]:threads.threads)contexts[id]=t.context;
     std::cout << "MAIN PROCESS BEFORE object=" << std::hex << object << " sync=" << sync << " counter=" << rt.memory().load32(0x08ac9678)
@@ -76,8 +81,9 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
             ++entries;check(ThreadServices::same_context(cpu,expected_entry) &&
                 std::equal(ram_before.begin(),ram_before.end(),runtime.memory().bytes().begin()),"getter entry full CPU/RAM");
         }
-        if(pc==0x08931f54)++locks;
-        if(pc==0x08931fbc)++unlocks;
+        if(pc==0x08931f54 && cpu.gpr[4]==sync)++locks;
+        if(pc==0x08931fbc && cpu.gpr[4]==sync)++unlocks;
+        if(memstick_checks)memstick_checks->observe(runtime,cpu,pc);
         if(tail && pc==0x088f70f0){
             ++tail_entries;check(ThreadServices::same_context(cpu,expected_tail_entry) &&
                 std::equal(tail_entry_ram.begin(),tail_entry_ram.end(),runtime.memory().bytes().begin()),"tail entry full CPU/RAM");
@@ -99,11 +105,15 @@ inline void check_native_main_process(psprecomp::Runtime &rt,ThreadServices &thr
               << " pending=" << rt.memory().load32(0x08ac967c) << " flags=" << rt.memory().load32(object+20) << '\n';
     check(entries==1 && tail_entries==unsigned(tail) && predicate_entries==unsigned(predicate) && device_entries==unsigned(predicate) &&
           locks==(predicate?3u:(tail?2u:1u)) && unlocks==locks && threads.current_id()==0x100 &&
-          rt.stop_reason()==(predicate?"No recompiled function registered at 0x088FEB8C":(tail?"No recompiled function registered at 0x088F6B30":"No recompiled function registered at 0x088F70F0")),
+          (memstick || rt.stop_reason()==(predicate?"No recompiled function registered at 0x088FEB8C":(tail?"No recompiled function registered at 0x088F6B30":"No recompiled function registered at 0x088F70F0"))),
           "exact processing path and next boundary");
-    check(ThreadServices::same_context(rt.cpu(),expected_cpu),"complete predicted CPU");
-    check(std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"complete predicted RAM writes");
-    check(mutexes.locks==host_locks+locks && mutexes.unlocks==host_unlocks+unlocks && mutexes.creates==host_creates &&
+    if(memstick_checks)memstick_checks->verify(rt);
+    else{
+        check(ThreadServices::same_context(rt.cpu(),expected_cpu),"complete predicted CPU");
+        check(std::equal(expected_ram.begin(),expected_ram.end(),rt.memory().bytes().begin()),"complete predicted RAM writes");
+    }
+    check(mutexes.locks==host_locks+locks+(memstick_checks?memstick_checks->locks:0) &&
+          mutexes.unlocks==host_unlocks+unlocks+(memstick_checks?memstick_checks->unlocks:0) && mutexes.creates==host_creates &&
           rt.memory().load32(sync+8)==0 && rt.memory().load32(sync+24)==0 && rt.memory().load32(sync+28)==0,"released host/guest lightweight mutex");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved thread contexts");
     std::cout << "Native main processing copied pending flags, advanced counter and released its mutex; complete predicted CPU/RAM and saved contexts passed\n";

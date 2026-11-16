@@ -3579,3 +3579,25 @@ when its extended profile now translates it. Nonzero tail/status path remains
 untested, including unbound LoadExec NIDBD2F1094. No fake service, new dependency,
 CPU fallback or publication; full unchanged audio chain not rerun. Next: inspect
 actual memory-stick device processing088FEB8C. See docs/main-tail-review.md.
+
+### Native memory-stick processing and capacity-query boundary — 2026-11-16
+
+Added complete processor088FEB8C/1DC bytes and startup helper088FE5AC/A0 bytes.
+Separate -MemstickProcess(196) and -MemstickRequest(197) profiles retain earlier
+checkpoints. Native startup request sets real device flags, unlocks, returns;
+processor clears the startup global, locks again and reaches ms0: devctl02425818.
+Existing callback-only handler refuses the device name. No capacity/result or
+request completion supplied. Exact stop UID100 PC08A2F948 RA088FEC10 SP09FDF9E0.
+
+All entry/final CPU/RAM predictions, saved contexts and host/guest mutex
+accounting pass. Main mutex released after3 pairs; device2 locks/1 unlock stays
+held at refusal. Clock/timers unchanged. Logs: local/reports/memstick-request-final.log
+and memstick-process-regression.log. First197-unit assertion expected command
+refusal; inspected real ms0: string/handler and corrected it to earlier name
+refusal. Also fixed checked-offset calculation in the expected-image builder.
+
+Pinned PPSSPP sceIo reference identifies the nested-pointer five-word capacity
+ABI; its synthetic capacity is not a storage backend. Next: real local storage
+directory/free-space policy, validated guest buffers and errors, then native
+resume. No host storage, save support, new dependency, CPU fallback or publishing
+added; full unchanged audio chain not rerun. See docs/memstick-process-review.md.

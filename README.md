@@ -1,13 +1,13 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-16: **boot investigation; no runnable game port or title screen**.
-The 195-routine main-continuation probe executes startup, memory management,
+The 197-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
-DevModule waits while the main thread processes pending flags, returns through
-the tail helper and checks object state. It then passes the actual memory-stick
-device to untranslated processor0x088FEB8C. Earlier checkpoint profiles remain
-reproducible. There is no complete FFIV executable or renderer. See the
-[tail and state-check review](docs/main-tail-review.md).
+DevModule waits while the main thread processes pending flags and starts the
+memory-stick device request. It reaches an unsupported `ms0:` capacity-control
+call. Earlier checkpoint profiles remain reproducible. There is no complete
+FFIV executable or renderer. See the
+[memory-stick processing review](docs/memstick-process-review.md).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
