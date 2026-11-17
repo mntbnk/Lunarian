@@ -3,8 +3,9 @@
 #include "thread-services.hpp"
 namespace ff4 {
 // Cycle-zero scheduling only. Uses the existing diagnostic vblank phase;
-// Sample delivery itself never advances time or wakes a thread. Idle scheduling
-// below delegates to ThreadServices with this clock as an external deadline.
+// Low-level sample_at never advances time. The bounded idle-event operation
+// advances only validated idle time, preserving the pending wait. No reader
+// wakeups or host device polling are implemented here.
 class ControllerSamplingClock {
 public:
     ControllerSamplingClock(ControllerSamples &samples,std::uint64_t start)
@@ -21,6 +22,34 @@ public:
     bool sample_at(std::uint64_t at,ControllerSamples::Input input){
         if(!next_ || at!=*next_ || !samples_.append(input,at))return false;
         next_=ThreadServices::next_vblank_deadline(at);return true;
+    }
+    // Call after Runtime::run unwinds. Bounded last-thread DelayThread path:
+    // preserve its staged wait and stop while delivering an earlier event.
+    // Equal-time timers and other external events are deliberately unresolved.
+    bool sample_idle_at_boundary(psprecomp::Runtime &rt,ThreadServices &threads,ControllerSamples::Input input,
+                                 std::optional<std::uint64_t> other_event={}){
+        const auto owner=threads.current_id();
+        if(!next_ || !owner || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
+           !threads.allow_idle_delay || !threads.allow_wait_switches || !threads.pending_idle_delay ||
+           threads.pending_idle_sleep || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
+           !threads.can_handoff || !threads.can_handoff() || !threads.has_pending_callbacks ||
+           threads.pending_idle_delay->from!=*owner || !threads.threads.at(*owner).started ||
+           !ThreadServices::same_context(rt.cpu(),threads.threads.at(*owner).context) ||
+           *next_<=threads.virtual_us || (other_event && *other_event<=*next_) ||
+           threads.pending_idle_delay->deadline<=*next_ || threads.timer_serial==UINT64_MAX ||
+           threads.pending_idle_delay->order!=threads.timer_serial+1)return false;
+        unsigned timers=1;std::set<std::uint64_t> orders{threads.pending_idle_delay->order};
+        for(const auto &[id,t]:threads.threads){
+            const auto active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.delay_until.has_value());
+            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) ||
+               (t.vblank_wait && !t.delay_until) || threads.has_pending_callbacks(id))return false;
+            if(t.delay_until && ((*t.delay_until<=*next_) || !t.timer_order || t.timer_order>threads.timer_serial ||
+               !orders.insert(t.timer_order).second || (++timers>1 && !threads.allow_multiple_timers)))return false;
+        }
+        const auto at=*next_;
+        if(!sample_at(at,input))return false;
+        threads.virtual_us=at;return true;
     }
 private:
     ControllerSamples &samples_;

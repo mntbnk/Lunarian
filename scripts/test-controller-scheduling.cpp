@@ -6,7 +6,7 @@ struct Fixture {
     ff4::ControllerConfigServices config;
     ff4::ControllerSamples samples{config.state,{0,128,128},16000};
     ff4::ControllerSamplingClock clock{samples,16000};
-    Fixture(unsigned child_deadline){
+    Fixture(unsigned child_deadline,unsigned usec=2000){
         threads.virtual_us=16000;threads.allow_idle_delay=true;threads.allow_wait_switches=true;threads.allow_multiple_timers=true;
         threads.can_handoff=[] {return true;};threads.has_pending_callbacks=[](auto){return false;};threads.bind_delay(rt);
         for(unsigned i=0;i<2;++i){
@@ -18,7 +18,7 @@ struct Fixture {
         }
         threads.timer_serial=1;rt.cpu()=threads.threads.at(0x100).context;
         psprecomp::set_runtime_thread_identity(0x100,"sample-timer-fixture");
-        rt.cpu().gpr[4]=2000;rt.invoke_import("ThreadManForUser",0x68da9e36,rt.cpu());
+        rt.cpu().gpr[4]=usec;rt.invoke_import("ThreadManForUser",0x68da9e36,rt.cpu());
         check(rt.stop_reason()=="Idle delay pending" && threads.pending_idle_delay,"stage actual idle-delay service");
     }
     void refused(std::optional<std::uint64_t> other={}){
@@ -44,5 +44,50 @@ int main(){try{
     for(unsigned deadline:{16684u,16685u}){Fixture f(deadline);f.refused();}
     {Fixture f(16683);f.refused(16682);}
     {Fixture f(16683);f.rt.stop("Untranslated guest function");f.refused();}
-    std::cout<<"Controller sampling horizon: earlier timer resumes, equal/later timers and earlier external event refuse atomically; unknown stop remains stopped\n";
+    {Fixture f(16685);const auto cpu=f.rt.cpu(),parent=f.threads.threads.at(0x100).context;
+     const auto pending=*f.threads.pending_idle_delay;auto stale=f.samples.prepare(1,true);
+     check(f.clock.sample_idle_at_boundary(f.rt,f.threads,{0x4000,10,20}) && f.threads.virtual_us==16684 &&
+           f.clock.next_deadline()==33367 && f.threads.pending_idle_delay->deadline==pending.deadline &&
+           f.threads.pending_idle_delay->order==pending.order && f.threads.current_id()==0x100 &&
+           f.threads.threads.at(0x101).delay_until==16685 && !f.threads.delays && !f.threads.expired_delays &&
+           ff4::ThreadServices::same_context(cpu,f.rt.cpu()) && ff4::ThreadServices::same_context(parent,f.threads.threads.at(0x100).context) &&
+           !f.samples.commit(*stale),"idle sample delivery must retain staged wait and CPU");
+     auto sample=f.samples.prepare(1,true);check(sample->samples()[0].timestamp==16684 && sample->samples()[0].buttons==0x4000,"delivered supplied sample");
+     const auto event=f.clock.resume_idle_before_sample(f.rt,f.threads);
+     check(event && event->to==0x101 && f.threads.virtual_us==16685 && f.threads.threads.at(0x100).delay_until==18010,"timer following sample resumes normally");}
+    for(unsigned fault=0;fault<12;++fault){
+        Fixture f(16685);std::optional<std::uint64_t> other;
+        switch(fault){
+            case 0:f.threads.threads.at(0x101).delay_until=16683;break;
+            case 1:f.threads.threads.at(0x101).delay_until=16684;break;
+            case 2:other=16684;break;
+            case 3:f.threads.pending_idle_delay->deadline=16684;break;
+            case 4:f.threads.can_handoff=[] {return false;};break;
+            case 5:f.threads.has_pending_callbacks=[](auto){return true;};break;
+            case 6:f.config.state->cycle=5555;break;
+            case 7:f.threads.pending_idle_delay->order=1;break;
+            case 8:f.rt.stop("Untranslated guest function");break;
+            case 9:f.rt.cpu().gpr[3]^=1;break;
+            case 10:f.threads.allow_multiple_timers=false;break;
+            case 11:other=16683;break;
+        }
+        const auto cpu=f.rt.cpu();const auto pending=*f.threads.pending_idle_delay;
+        const auto bytes=f.rt.memory().bytes();const std::vector<std::uint8_t> ram(bytes.begin(),bytes.end());auto valid=f.samples.prepare(1,true);
+        check(!f.clock.sample_idle_at_boundary(f.rt,f.threads,{1,2,3},other) && f.threads.virtual_us==16000 &&
+              f.clock.next_deadline()==16684 && f.threads.pending_idle_delay->deadline==pending.deadline &&
+              f.threads.pending_idle_delay->order==pending.order && !f.threads.delays && !f.threads.expired_delays &&
+              ff4::ThreadServices::same_context(cpu,f.rt.cpu()) && std::equal(ram.begin(),ram.end(),f.rt.memory().bytes().begin()) &&
+              f.samples.commit(*valid),"unsafe sample delivery mutated state");
+    }
+    {Fixture f(70000,50000);auto seed=f.samples.prepare(1,false);check(f.samples.commit(*seed),"consume initialization before event sequence");
+     for(const auto deadline:{16684ull,33367ull,50050ull}){
+         check(f.clock.sample_idle_at_boundary(f.rt,f.threads,{std::uint32_t(deadline),128,128}) &&
+               f.threads.virtual_us==deadline && f.threads.pending_idle_delay->deadline==66010,"multiple idle events preserve original delay");
+     }
+     auto records=f.samples.prepare(8,false);check(records->samples().size()==3 && records->samples()[0].timestamp==16684 && records->samples()[2].timestamp==50050,"no skipped or duplicate event samples");
+     check(!f.clock.sample_idle_at_boundary(f.rt,f.threads,{0,128,128}),"sample cannot skip intervening owner timer");
+     const auto event=f.clock.resume_idle_before_sample(f.rt,f.threads);
+     check(event && event->to==0x100 && f.threads.virtual_us==66010 && f.clock.next_deadline()==66734 &&
+           f.samples.commit(*records),"owner timer resumes after three sample events");}
+    std::cout<<"Controller sampling: timer horizons, idle sample delivery, repeated events, retained waits and atomic unsafe-event refusals passed\n";
 }catch(const std::exception &error){std::cerr<<"Controller scheduling failure: "<<error.what()<<'\n';return 1;}}

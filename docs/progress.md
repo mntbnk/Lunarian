@@ -3838,3 +3838,35 @@ Sample and scheduling suites pass: local/reports/controller-scheduling-final.log
 Unchanged native/audio builds not rerun. No dependency, fallback or publication.
 Saved a bounded checkpoint for the user's remaining usage. Next: safe sample
 delivery and controller wait/wakeup ownership. Details: docs/controller-samples-review.md.
+
+### Idle sample delivery and available-buffer HLE — 2026-11-17
+
+Added bounded sample_idle_at_boundary for an unwound last-thread DelayThread
+stop. Preflight validates owner CPU, pending wait, callback/interrupt permission,
+ready/thread/timer states and external deadlines. Supplied exact-deadline input
+appends one record and advances only idle time, retaining the original wait,
+contexts, counters and deadlines. Earlier/equal timers or other events refuse;
+no historical input is fabricated. Three samples within one wait then normal
+owner-timer resumption pass. Twelve invalid-event cases preserve state.
+
+Added separately bound ControllerReadServices for positive Read/Peek. Handlers
+require shared buffer and explicit read-context permission, preflight requested
+RAM span/count, serialize actual records with reference user-button mask, return
+actual partial counts and commit consumption only on supported publication.
+Peek preserves the read head. Empty reads stop explicitly with wait backend
+unavailable; buffers, CPU and unread head stay untouched. Negative/latch APIs,
+cycle costs, PC devices and controller wait/wakeup remain unimplemented. Native
+game does not bind these new handlers or consume fixture seeds/samples.
+
+Re-inspected pinned PPSSPP read/peek/wait/mask code; no reference code copied.
+Warning-enabled suites pass exact CPU/RAM/byte layout, analog/masking, aliases,
+partial/multiple records, end-of-RAM64-record peek, empty/context/size refusals,
+mandatory dependencies and captured-state lifetime. Logs local/reports:
+controller-delivery-first.log, controller-read-first.log,
+controller-delivery-services-final.log, controller-delivery-native-final.log.
+Native211/217 rebuild and all earlier CPU/RAM/context/timer checkpoints pass,
+still missing ReadBufferPositive. Utility/capacity/metadata/callback/controller/
+preference prerequisites pass; unchanged full audio suite not rerun. No new
+framework patch, dependency, interpreter/JIT or publication. Next: distinct
+controller wait kind and validated wait/wakeup ownership, simultaneous timer/
+sample ordering and real input source. Review: docs/controller-delivery-review.md.

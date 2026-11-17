@@ -1,6 +1,6 @@
 # FFIV PSP native Windows recompilation investigation
 
-Status, 2026-11-16: **boot investigation; no runnable game port or title screen**.
+Status, 2026-11-17: **boot investigation; no runnable game port or title screen**.
 The 211-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
@@ -13,9 +13,10 @@ back through the setting service, then executes the input-update routine up to
 its unsupported blocking controller read for eight samples. Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
 or renderer. See the [controller input review](docs/controller-input-review.md).
-The [controller sample-buffer component](docs/controller-samples-review.md) is
-and its cycle-zero clock are tested separately; event delivery, read/wakeup
-integration and PC input remain to be connected.
+The [sample buffer and clock](docs/controller-samples-review.md), bounded idle
+sample delivery and [available-buffer reads](docs/controller-delivery-review.md)
+are tested separately. Controller wait/wakeup, simultaneous-event ordering and
+PC input remain to be connected.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
