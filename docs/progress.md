@@ -3905,3 +3905,35 @@ cancellation and PC input remain unsupported. No dependency, interpreter/JIT,
 framework patch or publication. Next: simultaneous sample/timer ordering and
 remaining event ownership before real input/native integration.
 Review: docs/controller-wait-review.md.
+
+### End-of-vblank phase correction and ordinary timer ties — 2026-11-17
+
+Inspected pinned display event source, not just the Ctrl callback name. Found
+DisplayFireVblankEnd calls __CtrlVblank; the start callback does not. The earlier
+isolated clock had incorrectly reused display-start phase. Corrected it to the
+reference818us blank interval after the existing diagnostic begin cadence:
+first sample17502, then34185/50868/67552. Display16684 remains unchanged; the16800
+timer precedes sampling. Project boot origin/rounding remain explicit policy,
+not calibrated hardware timing. Updated fixture expectations and byte goldens.
+
+Added a post-preflight callback to idle timer resumption, used by the clock to
+commit a supplied sample immediately before equal-time ordinary timer expiry.
+No guest code runs between them; existing timer FIFO/priority rules remain.
+Pending controller readers still refuse this joint path because their priority
+must participate in a separate transition. Earlier/later timers, earlier/equal
+external events and invalid contexts/configuration refuse atomically.
+
+Fifth focused suite passes sample-before-native-reader-continuation, multiple
+timer FIFO/priority, duplicate refusal, twelve unsafe tie cases and preflight
+callback ordering. It also checks display16684 and software timer16800 resume
+without inserting input early. Earlier ring/read/wait suites pass corrected end
+phase. The first draft passed old-phase tests; source inspection exposed that
+conceptual error before commit and the timing was fixed. Logs local/reports:
+controller-timer-ties-first.log, controller-timer-phase-first.log,
+controller-timer-native-final.log, controller-timer-scheduler-regression.log.
+Native211/217 and nine scheduler suites pass; unchanged old suites emit some
+pre-existing warnings. Utility/capacity/metadata/callback/controller/preferences
+prerequisites pass. Full unchanged audio suites not rerun. Game controller
+backend stays disabled; no fixture input, new dependency, framework patch,
+interpreter/JIT or publication. Next: joint controller-reader/timer wake priority,
+remaining wait cases and real PC input. Review: docs/controller-timer-review.md.

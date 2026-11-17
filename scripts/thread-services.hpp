@@ -346,7 +346,8 @@ struct ThreadServices {
     // After native guest frames unwind only. External events at or before the
     // next thread timer must be handled by their own backend, never skipped.
     std::optional<Handoff> resume_idle_at_next_timer(psprecomp::Runtime &rt,
-        std::optional<std::uint64_t> external_deadline={}) {
+        std::optional<std::uint64_t> external_deadline={},
+        const std::function<bool(std::uint64_t)> &before_commit={}) {
         const auto from=current_id();
         const bool delay=pending_idle_delay.has_value();
         if ((delay?(!allow_idle_delay || pending_idle_sleep.has_value()):(!allow_idle_sleep || !pending_idle_sleep)) ||
@@ -384,7 +385,10 @@ struct ThreadServices {
         for (const auto id:due) if (threads.at(id).priority<threads.at(selected).priority) selected=id;
         const auto pc=threads.at(selected).context.pc;
         if (!pc || (pc&3) || !rt.memory().contains(pc,4)) return {};
-        // Everything above is validation. Commit park, expiry and selection together.
+        // Serialized external event at the selected time, after all validation.
+        // Callback must not change scheduler/CPU/RAM and must be atomic on false.
+        if (before_commit && !before_commit(*next)) return {};
+        // Commit park, expiry and selection after the validated external event.
         const auto deadline=delay?pending_idle_delay->deadline:0;
         auto &parent=threads.at(*from); parent.running=false;
         if (delay) {

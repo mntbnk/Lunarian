@@ -25,8 +25,9 @@ existing ThreadServices path.
 Equal-time sample/timer events, last-thread sleep, running-thread event delivery
 and controller-reader wakeups remain unsupported here. This strict subset avoids
 silently assigning an untested ordering to simultaneous events. The game has a
-vblank-related deadline at its first sample boundary, so general game integration
-still requires that ordering work. Only fixtures supply input; there is no PC
+vblank-related deadline which an earlier clock revision incorrectly tied to its
+first sample. See the [sampling phase correction](controller-timer-review.md).
+Only fixtures supply input; there is no PC
 device polling, historical reconstruction or implicit neutral sampling.
 
 ## Available-buffer PSP services

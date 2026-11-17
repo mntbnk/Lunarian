@@ -68,13 +68,13 @@ struct Fixture {
 int main(){try{
     {Fixture f;f.idle();auto expected=f.service.state->waiting->context;expected.set_gpr(2,1);
      f.deliver();const auto bytes=f.rt.memory().bytes();std::vector<std::uint8_t> ram(bytes.begin(),bytes.end());
-     const std::array<std::uint8_t,16> record{0x2c,0x41,0,0,0,0x40,0,0,7,249,0,0,0,0,0,0};
+     const std::array<std::uint8_t,16> record{0x5e,0x44,0,0,0,0x40,0,0,7,249,0,0,0,0,0,0};
      std::copy(record.begin(),record.end(),ram.begin()+0x2000);
      check(f.service.complete_idle_wait(f.rt) && f.threads->current_id()==0x100 &&
            ff4::ThreadServices::same_context(f.rt.cpu(),expected) && std::equal(ram.begin(),ram.end(),f.rt.memory().bytes().begin()) &&
            !f.threads->threads.at(0x100).waiting_controller && !f.service.state->waiting && !f.samples->unread() &&
            f.threads->threads.at(0x101).delay_until==66010 && f.threads->threads.at(0x101).timer_order==1 &&
-           f.threads->virtual_us==16684 && f.threads->completed_handoffs==2 && f.threads->completed_wait_switches==2 &&
+           f.threads->virtual_us==17502 && f.threads->completed_handoffs==2 && f.threads->completed_wait_switches==2 &&
            f.threads->idle_resumes==1 && f.threads->delays==1 && f.service.state->waits==1 && f.service.state->wakes==1 &&
            f.service.state->reads==1 && !f.threads->threads.at(0x100).wakeup_count,"complete read wake exact CPU/RAM/thread state");
      check(!f.service.complete_idle_wait(f.rt) && f.service.state->wakes==1,"duplicate completion");
@@ -89,7 +89,7 @@ int main(){try{
             case 6:*f.permitted=false;break;
             case 7:f.rt.stop("Untranslated guest function");break;
             case 8:f.service.state->waiting->count=0;break;
-            case 9:check(f.samples->append({1,2,3},16685),"second sample fixture");break;
+            case 9:check(f.samples->append({1,2,3},17503),"second sample fixture");break;
             case 10:f.threads->pending_idle_delay->from=0x999;break;
             case 11:f.threads->threads.at(0x100).waiting_controller=false;break;
         }

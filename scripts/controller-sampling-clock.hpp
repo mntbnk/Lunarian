@@ -2,14 +2,21 @@
 #include "controller-samples.hpp"
 #include "thread-services.hpp"
 namespace ff4 {
-// Cycle-zero scheduling only. Uses the existing diagnostic vblank phase;
+// Cycle-zero sampling occurs at vblank end, after the existing diagnostic
+// display-start phase. The pinned reference models an 818us blank interval.
 // Low-level sample_at never advances time. The bounded idle-event operation
 // advances only validated idle time, preserving the pending wait. No reader
 // wakeups or host device polling are implemented here.
 class ControllerSamplingClock {
 public:
     ControllerSamplingClock(ControllerSamples &samples,std::uint64_t start)
-        :samples_(samples),next_(ThreadServices::next_vblank_deadline(start)){}
+        :samples_(samples),next_(next_sample_deadline(start)){}
+    static std::optional<std::uint64_t> next_sample_deadline(std::uint64_t now){
+        constexpr std::uint64_t blank_us=818;
+        const auto begin=ThreadServices::next_vblank_deadline(now>=blank_us?now-blank_us:0);
+        if(!begin || *begin>UINT64_MAX-blank_us)return {};
+        return *begin+blank_us;
+    }
     std::optional<std::uint64_t> next_deadline() const {return next_;}
     std::optional<ThreadServices::Handoff> resume_idle_before_sample(psprecomp::Runtime &rt,ThreadServices &threads,
                                                                    std::optional<std::uint64_t> other_event={}) const {
@@ -21,7 +28,19 @@ public:
     // A late call is refused, rather than inventing historical samples.
     bool sample_at(std::uint64_t at,ControllerSamples::Input input){
         if(!next_ || at!=*next_ || !samples_.append(input,at))return false;
-        next_=ThreadServices::next_vblank_deadline(at);return true;
+        next_=next_sample_deadline(at);return true;
+    }
+    // Sample is committed before due timers are released, with no guest code
+    // running between them. Existing timer FIFO/priority selection is retained.
+    // Controller waiters need joint ready-queue arbitration and remain refused.
+    std::optional<ThreadServices::Handoff> sample_idle_with_timers(psprecomp::Runtime &rt,ThreadServices &threads,
+        ControllerSamples::Input input,std::optional<std::uint64_t> other_event={}){
+        if(!next_ || *next_<=threads.virtual_us || (other_event && *other_event<=*next_))return {};
+        for(const auto &[id,t]:threads.threads)if(t.waiting_controller || ((t.running || t.delay_until) && !t.started))return {};
+        const auto at=*next_;
+        return threads.resume_idle_at_next_timer(rt,other_event,[&](std::uint64_t timer){
+            return timer==at && sample_at(at,input);
+        });
     }
     // Call after Runtime::run unwinds. Bounded last-thread DelayThread path:
     // preserve its staged wait and stop while delivering an earlier event.

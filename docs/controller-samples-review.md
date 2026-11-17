@@ -1,5 +1,9 @@
 # Controller sample-buffer component — 2026-11-16
 
+Timing update: the initial clock sections below record an earlier diagnostic
+phase. See the [end-of-vblank correction](controller-timer-review.md) for current
+sample deadlines and coordinated ordinary timer expiry.
+
 Run `scripts/Test-ControllerSamples.ps1`. The existing ControllerInput native
 build now runs this suite as a prerequisite. This increment adds a separately
 tested buffer component; no controller read/peek HLE is bound and the game does

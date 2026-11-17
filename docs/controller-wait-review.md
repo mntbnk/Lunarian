@@ -1,5 +1,9 @@
 # Bounded controller read wait and wake — 2026-11-17
 
+The fixture timing below records the initial implementation. The subsequent
+[sampling phase correction](controller-timer-review.md) moves the first sample
+and reader wake to17502; the wait contract is unchanged.
+
 Reproduce with `scripts/Test-ControllerSamples.ps1`. Its fourth suite now covers
 an actual controller wait/handoff/delivery/wake sequence in synthetic native
 fixtures. The ControllerInput build also runs this suite. The game host still

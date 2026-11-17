@@ -16,8 +16,9 @@ or renderer. See the [controller input review](docs/controller-input-review.md).
 The [sample buffer and clock](docs/controller-samples-review.md), bounded idle
 sample delivery and [available-buffer reads](docs/controller-delivery-review.md)
 and a [bounded controller wait/wake path](docs/controller-wait-review.md) are
-tested separately. Simultaneous-event ordering, remaining wait cases and PC
-input still need work before this backend is enabled in the game.
+tested separately, including [end-of-vblank timing and ordinary timer ties](docs/controller-timer-review.md).
+Ties that also wake a controller reader, remaining wait cases and PC input still
+need work before this backend is enabled in the game.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

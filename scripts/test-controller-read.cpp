@@ -25,8 +25,8 @@ int main(){try{
      auto valid=f.samples->prepare(1,true);f.call(false,0x08002000,8,{},0,true);
      check(f.rt.stop_reason()=="Controller read wait backend unavailable" && f.samples->commit(*valid),"empty read must remain unsupported and atomic");}
     {Fixture f;f.config.state->mode=1;ff4::ControllerSamplingClock clock(*f.samples,0);
-     check(clock.sample_at(16684,{0xff004000,7,249}),"supply timed fixture record");
-     const std::vector<std::uint8_t> record{0x2c,0x41,0,0,0,0x40,0,0,7,249,0,0,0,0,0,0};
+     check(clock.sample_at(17502,{0xff004000,7,249}),"supply timed fixture record");
+     const std::vector<std::uint8_t> record{0x5e,0x44,0,0,0,0x40,0,0,7,249,0,0,0,0,0,0};
      f.call(true,0xa8002000,1,record,1);f.call(false,0x08002000,1,record,1);check(!f.samples->unread(),"read discards older record");}
     for(const auto args:{std::pair{0u,1u},{0x08001002u,1u},{0x04000000u,1u},{0x08001000u,0u},{0x08001000u,65u},{0x09fffff0u,2u}}){
         Fixture f;auto valid=f.samples->prepare(1,false);f.call(false,args.first,args.second,{},0,true);
