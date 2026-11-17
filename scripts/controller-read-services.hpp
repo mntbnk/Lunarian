@@ -1,19 +1,39 @@
 #pragma once
 #include "controller-samples.hpp"
+#include "thread-services.hpp"
 #include <functional>
 namespace ff4 {
-// Available-buffer path only. Empty reads stop until real controller wait/wake
-// integration exists. No seed, sample production or host device is supplied.
+// Buffered reads plus an opt-in bounded controller wait with a ready peer.
+// No seed, sample production or host device is supplied.
 struct ControllerReadServices {
+    struct WaitingRead {std::uint32_t owner,pointer,count;psprecomp::AllegrexContext context;};
     struct State {
         std::shared_ptr<ControllerSamples> samples;
         std::function<bool()> can_read;
-        unsigned reads=0,peeks=0,refused=0;
+        std::shared_ptr<ThreadServices> threads;
+        std::optional<WaitingRead> waiting;
+        unsigned reads=0,peeks=0,refused=0,waits=0,wakes=0;
     };
     std::shared_ptr<State> state;
-    ControllerReadServices(std::shared_ptr<ControllerSamples> samples,std::function<bool()> can_read)
-        :state(std::make_shared<State>(State{std::move(samples),std::move(can_read)})){
+    ControllerReadServices(std::shared_ptr<ControllerSamples> samples,std::function<bool()> can_read,std::shared_ptr<ThreadServices> threads={})
+        :state(std::make_shared<State>(State{std::move(samples),std::move(can_read),std::move(threads),{}})){
         if(!state->samples || !state->can_read)throw std::invalid_argument("Controller read backend requires buffer and context guard");
+    }
+    bool complete_idle_wait(psprecomp::Runtime &rt){
+        auto &s=*state;
+        if(!s.threads || !s.waiting || s.samples->unread()!=1 || s.samples->last_sample_time()!=s.threads->virtual_us ||
+           !s.can_read() || !s.threads->can_resume_idle_controller(rt,s.waiting->owner))return false;
+        const auto &request=*s.waiting;const auto &saved=s.threads->threads.at(request.owner).context;
+        if(!ThreadServices::same_context(saved,request.context) || !request.count || request.count>64 ||
+           (request.pointer&3) || psprecomp::GuestMemory::canonical(request.pointer)<psprecomp::GuestMemory::kPhysicalBase ||
+           !rt.memory().contains(request.pointer,std::size_t(request.count)*16))return false;
+        const auto transfer=s.samples->prepare(1,false);if(!transfer || transfer->needs_wait())return false;
+        auto record=transfer->samples()[0];record.buttons&=0x00ffffffu;const auto bytes=record.bytes();
+        if(!s.samples->commit(*transfer))return false;
+        rt.memory().copy_in(request.pointer,bytes);
+        // No scheduler state changed since preflight; single virtual CPU.
+        if(!s.threads->resume_idle_controller(rt,request.owner,1))throw std::runtime_error("Controller wake preflight invalidated");
+        s.waiting.reset();++s.reads;++s.wakes;return true;
     }
     void bind(psprecomp::Runtime &rt){
         for(const auto [nid,peek]:{std::pair{0x1f803938u,false},std::pair{0x3a622550u,true}}){
@@ -26,8 +46,18 @@ struct ControllerReadServices {
                     refuse("Controller sample destination/count unsupported");return;
                 }
                 if(!peek && !s->can_read()){refuse("Controller read context unsupported");return;}
+                if(!peek && s->waiting){refuse("Controller reader wake pending");return;}
                 const auto transfer=s->samples->prepare(count,peek);
-                if(!transfer || transfer->needs_wait()){refuse("Controller read wait backend unavailable");return;}
+                if(!transfer){refuse("Controller read transfer unsupported");return;}
+                if(transfer->needs_wait()){
+                    if(!s->threads){refuse("Controller read wait backend unavailable");return;}
+                    const auto owner=s->threads->current_id();
+                    if(!owner || !s->threads->can_request_controller_wait(runtime,cpu)){
+                        refuse("Controller read wait scheduling unavailable");return;
+                    }
+                    if(!s->threads->request_wait(runtime,cpu,ThreadServices::WaitKind::controller))return;
+                    s->waiting=WaitingRead{*owner,pointer,count,cpu};++s->waits;return;
+                }
                 std::vector<std::uint8_t> output;output.reserve(transfer->samples().size()*16);
                 for(auto record:transfer->samples()){
                     // Pinned reference user mask: system disc/media/remote

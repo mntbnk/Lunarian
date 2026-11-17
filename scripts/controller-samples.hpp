@@ -49,6 +49,7 @@ public:
         last_time_=at;++revision_;return true;
     }
     unsigned unread() const {return (write_+64-read_)%64;}
+    std::uint64_t last_sample_time() const {return last_time_;}
     std::optional<Transfer> prepare(unsigned count,bool peek) const {
         // Zero-count behavior is deliberately outside this component's contract.
         if(!count || count>64)return {};

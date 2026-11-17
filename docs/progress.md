@@ -3870,3 +3870,38 @@ preference prerequisites pass; unchanged full audio suite not rerun. No new
 framework patch, dependency, interpreter/JIT or publication. Next: distinct
 controller wait kind and validated wait/wakeup ownership, simultaneous timer/
 sample ordering and real input source. Review: docs/controller-delivery-review.md.
+
+### Distinct controller read wait and timed reader wake — 2026-11-17
+
+Added controller WaitKind and waiting_controller field; audited ThreadServices
+current/ready selection, starts, timer state counts, handoffs and unrelated wake
+guards. ControllerReadServices optionally owns the scheduler and retains one
+empty-read request and full saved CPU. With a ready peer it stages the distinct
+wait; actual switching occurs only after native unwind. No ready peer, invalid
+context or another pending read refuses without a fake return or output.
+
+After the peer stages an idle delay, one supplied sample at current virtual
+time can publish one record and wake the reader with return1, preserving the
+peer deadline/timer order. Validated wake checks retained owner/context/buffer,
+IRQ/callback state and all thread/timer states before publication. No queued
+record can be stolen by a second consuming read while wake is pending.
+
+Native fixture executes read -> unwind -> peer -> idle delay -> sample16684 ->
+reader wake/continuation. Exact CPU/RAM and masked bytes pass; peer stays delayed
+until66010. Twelve wake refusals, five unsafe-stage cases, duplicate wake, stolen
+sample prevention, WakeupThread credit isolation and semaphore wake isolation
+pass. Initial wait-test compilation used a capturing lambda where the framework
+requires a function pointer; fixed the fixture with an explicit active-fixture
+pointer. No framework workaround. Evidence local/reports/controller-wait-first.log,
+controller-wait-second.log, controller-wait-services-final.log and
+controller-wait-native-final.log. Nine old scheduler suites pass in
+controller-wait-scheduler-regression.log (some existing warnings in unchanged
+files). Native211/217 rebuild and utility/capacity/metadata/callback/controller/
+preference prerequisites pass; full unchanged audio suites not rerun.
+
+Game backend remains disabled. Last-thread reads, running-thread wakes, multiple
+readers/accumulated records, simultaneous events, negative/latch/cycle-cost APIs,
+cancellation and PC input remain unsupported. No dependency, interpreter/JIT,
+framework patch or publication. Next: simultaneous sample/timer ordering and
+remaining event ownership before real input/native integration.
+Review: docs/controller-wait-review.md.

@@ -18,4 +18,8 @@ try{
     if($LASTEXITCODE -ne 0){throw 'Controller read test compilation failed'}
     & "$out/test-controller-read.exe"
     if($LASTEXITCODE -ne 0){throw 'Controller read tests failed'}
+    & "$bin/g++.exe" -std=c++20 -Wall -Wextra -Wpedantic "-I$root/external/framework-1/include" "$PSScriptRoot/test-controller-wait.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-controller-wait.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller wait test compilation failed'}
+    & "$out/test-controller-wait.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller wait tests failed'}
 }finally{$env:PATH=$previous}

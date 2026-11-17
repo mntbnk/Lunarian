@@ -41,7 +41,7 @@ public:
         unsigned timers=1;std::set<std::uint64_t> orders{threads.pending_idle_delay->order};
         for(const auto &[id,t]:threads.threads){
             const auto active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
-                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.delay_until.has_value());
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller)+unsigned(t.delay_until.has_value());
             if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) ||
                (t.vblank_wait && !t.delay_until) || threads.has_pending_callbacks(id))return false;
             if(t.delay_until && ((*t.delay_until<=*next_) || !t.timer_order || t.timer_order>threads.timer_serial ||
