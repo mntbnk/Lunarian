@@ -3937,3 +3937,37 @@ prerequisites pass. Full unchanged audio suites not rerun. Game controller
 backend stays disabled; no fixture input, new dependency, framework patch,
 interpreter/JIT or publication. Next: joint controller-reader/timer wake priority,
 remaining wait cases and real PC input. Review: docs/controller-timer-review.md.
+
+### Joint reader/sample/timer priority transition — 2026-11-17
+
+Added sample_and_resume_idle and a ThreadServices joint event transition. One
+blocked reader plus all timers at the sample boundary share a ready-queue/priority
+decision. The supplied record is published first and the reader's saved return
+becomes1; a higher-priority timer may run first while the reader remains ready.
+The peer's own delay may expire too. Equal-priority policy is explicitly reader
+first, then existing timer FIFO; hardware parity for that policy is unproved.
+
+Added allocation-free append/consume for an empty-buffer waiter, retaining the
+record in historical storage and invalidating old plans. Pre-existing unread
+records refuse. The clock/read service must share the same buffer. New preflight
+checks owner/request context, all thread/timer/callback/IRQ states and earlier
+external events before any publication. No guest body runs between sample and
+scheduler commit. Multiple readers and unsupported event states still refuse.
+
+Sixth fixture suite passes reader/timer/owner priority winners, equal-priority
+policy, multiple timer FIFO and later higher-priority selection, no-expired-timer
+events, native continuations, whole CPU/RAM and exact masked record bytes.
+Twenty-three atomic-refusal cases and cross-buffer rejection pass. Review found
+valid-but-altered retained address/count were not tied back to original argument
+registers; tightened both old idle completion and joint publication, adding two
+refusal cases to each. All six focused suites pass after this review.
+
+Evidence local/reports/controller-joint-initial-regression.log,
+controller-joint-first.log, controller-joint-services-final.log,
+controller-joint-native-final.log and controller-joint-scheduler-regression.log.
+Native211/217 and nine old scheduler suites pass (some unchanged-file warnings
+in old suites). Existing utility/capacity/metadata/callback/controller/preferences
+prerequisites pass; full unchanged audio suites not rerun. Game controller
+backend remains disabled; no fixture game input, framework patch, dependency,
+interpreter/JIT or publication. Next: last-thread empty reads, remaining event
+ownership/wait cases and actual PC input. Review: docs/controller-joint-review.md.

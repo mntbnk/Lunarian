@@ -3,6 +3,8 @@
 The fixture timing below records the initial implementation. The subsequent
 [sampling phase correction](controller-timer-review.md) moves the first sample
 and reader wake to17502; the wait contract is unchanged.
+The later [joint event path](controller-joint-review.md) also handles timer expiry
+at that boundary and tightens retained-address/count validation.
 
 Reproduce with `scripts/Test-ControllerSamples.ps1`. Its fourth suite now covers
 an actual controller wait/handoff/delivery/wake sequence in synthetic native

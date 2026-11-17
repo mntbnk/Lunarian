@@ -18,6 +18,13 @@ public:
         return *begin+blank_us;
     }
     std::optional<std::uint64_t> next_deadline() const {return next_;}
+    bool uses_samples(const ControllerSamples &samples) const {return &samples_==&samples;}
+    std::optional<ControllerSamples::Sample> sample_for_waiter(std::uint64_t at,ControllerSamples::Input input){
+        if(!next_ || at!=*next_)return {};
+        auto record=samples_.append_for_waiter(input,at);
+        if(record)next_=next_sample_deadline(at);
+        return record;
+    }
     std::optional<ThreadServices::Handoff> resume_idle_before_sample(psprecomp::Runtime &rt,ThreadServices &threads,
                                                                    std::optional<std::uint64_t> other_event={}) const {
         if(!next_ || *next_<=threads.virtual_us)return {};

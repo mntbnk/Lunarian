@@ -1,5 +1,9 @@
 # End-of-vblank sampling and timer ties — 2026-11-17
 
+Update: a [joint read-service transition](controller-joint-review.md) now handles
+one blocked reader alongside timer expiry. The clock-only helper described below
+continues to refuse controller waiters, so callers must choose the joint path.
+
 Run `scripts/Test-ControllerSamples.ps1`, or the ControllerInput native build
 which runs all five controller suites. No controller backend is enabled in the
 game by this increment.

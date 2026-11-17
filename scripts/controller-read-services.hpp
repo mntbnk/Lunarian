@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-samples.hpp"
 #include "thread-services.hpp"
+#include "controller-sampling-clock.hpp"
 #include <functional>
 namespace ff4 {
 // Buffered reads plus an opt-in bounded controller wait with a ready peer.
@@ -24,7 +25,8 @@ struct ControllerReadServices {
         if(!s.threads || !s.waiting || s.samples->unread()!=1 || s.samples->last_sample_time()!=s.threads->virtual_us ||
            !s.can_read() || !s.threads->can_resume_idle_controller(rt,s.waiting->owner))return false;
         const auto &request=*s.waiting;const auto &saved=s.threads->threads.at(request.owner).context;
-        if(!ThreadServices::same_context(saved,request.context) || !request.count || request.count>64 ||
+        if(!ThreadServices::same_context(saved,request.context) || request.pointer!=request.context.gpr[4] || request.count!=request.context.gpr[5] ||
+           !request.count || request.count>64 ||
            (request.pointer&3) || psprecomp::GuestMemory::canonical(request.pointer)<psprecomp::GuestMemory::kPhysicalBase ||
            !rt.memory().contains(request.pointer,std::size_t(request.count)*16))return false;
         const auto transfer=s.samples->prepare(1,false);if(!transfer || transfer->needs_wait())return false;
@@ -34,6 +36,23 @@ struct ControllerReadServices {
         // No scheduler state changed since preflight; single virtual CPU.
         if(!s.threads->resume_idle_controller(rt,request.owner,1))throw std::runtime_error("Controller wake preflight invalidated");
         s.waiting.reset();++s.reads;++s.wakes;return true;
+    }
+    std::optional<ThreadServices::Handoff> sample_and_resume_idle(psprecomp::Runtime &rt,ControllerSamplingClock &clock,
+        ControllerSamples::Input input,std::optional<std::uint64_t> other_event={}){
+        auto &s=*state;
+        if(!s.threads || !s.waiting || s.samples->unread() || !clock.uses_samples(*s.samples) || !clock.next_deadline() || !s.can_read())return {};
+        const auto request=*s.waiting;const auto target=s.threads->threads.find(request.owner);
+        if(target==s.threads->threads.end() || !ThreadServices::same_context(target->second.context,request.context) ||
+           request.pointer!=request.context.gpr[4] || request.count!=request.context.gpr[5] ||
+           !request.count || request.count>64 || (request.pointer&3) ||
+           psprecomp::GuestMemory::canonical(request.pointer)<psprecomp::GuestMemory::kPhysicalBase ||
+           !rt.memory().contains(request.pointer,std::size_t(request.count)*16))return {};
+        const auto at=*clock.next_deadline();
+        return s.threads->resume_idle_at_controller_event(rt,request.owner,at,[&]{
+            auto record=clock.sample_for_waiter(at,input);if(!record)return false;
+            record->buttons&=0x00ffffffu;const auto bytes=record->bytes();rt.memory().copy_in(request.pointer,bytes);
+            s.waiting.reset();++s.reads;++s.wakes;return true;
+        },other_event);
     }
     void bind(psprecomp::Runtime &rt){
         for(const auto [nid,peek]:{std::pair{0x1f803938u,false},std::pair{0x3a622550u,true}}){

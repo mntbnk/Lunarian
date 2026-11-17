@@ -49,6 +49,13 @@ public:
         last_time_=at;++revision_;return true;
     }
     unsigned unread() const {return (write_+64-read_)%64;}
+    // One empty-buffer waiter consumes the new record at the sampling event.
+    // No allocation or externally visible unread record between append/consume.
+    std::optional<Sample> append_for_waiter(Input input,std::uint64_t at){
+        if(unread() || !valid_config() || at<=last_time_ || revision_>=std::numeric_limits<std::uint64_t>::max()-1)return {};
+        const auto record=make_sample(input,at);history_[write_]=record;write_=(write_+1)%64;read_=write_;
+        last_time_=at;revision_+=2;return record;
+    }
     std::uint64_t last_sample_time() const {return last_time_;}
     std::optional<Transfer> prepare(unsigned count,bool peek) const {
         // Zero-count behavior is deliberately outside this component's contract.

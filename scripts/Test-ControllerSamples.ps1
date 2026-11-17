@@ -26,4 +26,8 @@ try{
     if($LASTEXITCODE -ne 0){throw 'Controller timer tie test compilation failed'}
     & "$out/test-controller-timer-ties.exe"
     if($LASTEXITCODE -ne 0){throw 'Controller timer tie tests failed'}
+    & "$bin/g++.exe" -std=c++20 -Wall -Wextra -Wpedantic "-I$root/external/framework-1/include" "$PSScriptRoot/test-controller-joint-event.cpp" "$root/build/framework/libpsprecomp_core.a" -o "$out/test-controller-joint-event.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller joint-event test compilation failed'}
+    & "$out/test-controller-joint-event.exe"
+    if($LASTEXITCODE -ne 0){throw 'Controller joint-event tests failed'}
 }finally{$env:PATH=$previous}

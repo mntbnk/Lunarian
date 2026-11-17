@@ -66,5 +66,11 @@ int main(){try{
           ff4::ControllerSamplingClock::next_sample_deadline(17501)==17502 &&
           ff4::ControllerSamplingClock::next_sample_deadline(17502)==34185 &&
           ff4::ControllerSamplingClock::next_sample_deadline(34184)==34185,"end-of-vblank boundary arithmetic");
-    std::cout<<"Controller sample ring and clock: read/peek/overflow, atomic plans, ABI, shared mode, exact cadence and early/late/duplicate/exhausted-event refusals passed\n";
+    {Queue q(config(),{0,128,128},16000);auto seed=q.prepare(1,false);check(q.commit(*seed),"consume seed for direct waiter delivery");
+     auto stale=q.prepare(1,true);const auto record=q.append_for_waiter({0x4000,1,2},17502);
+     check(record && record->timestamp==17502 && record->buttons==0x4000 && record->x==128 && !q.unread() && !q.commit(*stale),"atomic append/consume waiter record");
+     auto history=q.prepare(1,true);check(history->samples()[0].timestamp==17502 && q.commit(*history),"waiter record retained in history");
+     check(q.append({1,2,3},17503),"normal unread sample");auto valid=q.prepare(1,false);
+     check(!q.append_for_waiter({4,5,6},17504) && q.commit(*valid),"direct waiter delivery must not discard unread samples");}
+    std::cout<<"Controller sample ring and clock: read/peek/overflow, direct waiter publication, atomic plans, ABI, shared mode and exact phase/refusals passed\n";
 }catch(const std::exception &error){std::cerr<<"Controller sample test failure: "<<error.what()<<'\n';return 1;}}

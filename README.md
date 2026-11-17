@@ -17,7 +17,8 @@ The [sample buffer and clock](docs/controller-samples-review.md), bounded idle
 sample delivery and [available-buffer reads](docs/controller-delivery-review.md)
 and a [bounded controller wait/wake path](docs/controller-wait-review.md) are
 tested separately, including [end-of-vblank timing and ordinary timer ties](docs/controller-timer-review.md).
-Ties that also wake a controller reader, remaining wait cases and PC input still
+[Joint reader/timer arbitration](docs/controller-joint-review.md) also passes
+isolated tests. Last-thread reads, running-thread delivery and PC input still
 need work before this backend is enabled in the game.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially

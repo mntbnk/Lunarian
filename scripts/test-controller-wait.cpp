@@ -79,7 +79,7 @@ int main(){try{
            f.service.state->reads==1 && !f.threads->threads.at(0x100).wakeup_count,"complete read wake exact CPU/RAM/thread state");
      check(!f.service.complete_idle_wait(f.rt) && f.service.state->wakes==1,"duplicate completion");
      f.rt.run(f.rt.cpu().pc,10);check(f.resumed && f.rt.stop_reason()=="Controller reader fixture resumed","native reader continuation did not execute");}
-    for(unsigned fault=0;fault<12;++fault){Fixture f;f.idle();if(fault!=0)f.deliver();
+    for(unsigned fault=0;fault<14;++fault){Fixture f;f.idle();if(fault!=0)f.deliver();
         switch(fault){
             case 1:f.service.state->waiting->pointer=0;break;
             case 2:f.threads->threads.at(0x100).context.gpr[3]^=1;break;
@@ -92,6 +92,8 @@ int main(){try{
             case 9:check(f.samples->append({1,2,3},17503),"second sample fixture");break;
             case 10:f.threads->pending_idle_delay->from=0x999;break;
             case 11:f.threads->threads.at(0x100).waiting_controller=false;break;
+            case 12:f.service.state->waiting->pointer=0x08003000;break;
+            case 13:f.service.state->waiting->count=4;break;
         }
         f.unchanged_wake_refusal();
     }
