@@ -1,0 +1,82 @@
+#pragma once
+#include "controller-read-services.hpp"
+#include "controller-config-checks.hpp"
+namespace ff4 {
+inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads){
+    auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native startup read mismatch: ")+why+": "+rt.stop_reason());};
+    check(rt.stop_reason()=="Missing HLE import sceCtrl::sceCtrlReadBufferPositive" && rt.cpu().pc==0x08a2f6d8 &&
+          threads.current_id()==0x109 && threads.virtual_us==16684,"original read boundary");
+    const auto before=rt.cpu();const auto sp=before.gpr[29],object=before.gpr[16];
+    check(before.gpr[4]==sp && before.gpr[5]==8 && before.gpr[31]==0x0891de10,"actual read request");
+    // Reference-style virtual-console initialization, not fixture keystrokes.
+    // No modeled sampling event has happened yet; the first is at17502.
+    auto config=std::make_shared<ControllerConfigServices::State>();
+    auto samples=std::make_shared<ControllerSamples>(config,ControllerSamples::Input{0,128,128},0);
+    ControllerSamplingClock clock(*samples,0);check(clock.next_deadline()>threads.virtual_us,"no missed sampling event");
+    ControllerReadServices reads(samples,[&threads]{return threads.current_id()==0x109 && threads.can_handoff && threads.can_handoff();});
+    reads.bind(rt);
+    const auto bytes=rt.memory().bytes();std::vector<std::uint8_t> expected_ram(bytes.begin(),bytes.end());
+    const auto base=psprecomp::GuestMemory::kPhysicalBase;
+    const std::array<std::uint8_t,16> initial{0,0,0,0,0,0,0,0,128,128,0,0,0,0,0,0};
+    std::copy(initial.begin(),initial.end(),expected_ram.begin()+(sp-base));
+    auto expected=before;expected.set_gpr(2,1);
+    std::map<std::uint32_t,psprecomp::AllegrexContext> contexts;
+    for(const auto &[id,t]:threads.threads)contexts[id]=t.context;
+    unsigned calls=0;ControllerConfigObservationScope scope;
+    controller_config_observer=[&](auto &runtime,auto &cpu){++calls;
+        check(calls==1 && ThreadServices::same_context(cpu,expected) &&
+              std::equal(expected_ram.begin(),expected_ram.end(),runtime.memory().bytes().begin()),"read publication exact CPU/RAM");
+    };
+    psprecomp::set_runtime_post_import_hook(&observe_controller_config);
+    for(unsigned i=0;i<8;++i)expected.set_gpr(16+i,rt.memory().load32(sp+132+i*4));
+    expected.set_gpr(30,rt.memory().load32(sp+164));
+    // Independent prediction from the neutral path of0891DCFC and its epilogue.
+    auto final_cpu=expected;final_cpu.set_gpr(4,0x3f0);final_cpu.set_gpr(5,0);final_cpu.set_gpr(6,0);
+    final_cpu.set_gpr(7,object+0x22);final_cpu.set_gpr(8,16);final_cpu.set_gpr(9,0);
+    final_cpu.set_gpr(29,sp+176);final_cpu.set_gpr(31,0x0891e3a4);final_cpu.pc=0x0880cc74;
+    final_cpu.set_fpr_bits(12,0x80000000);final_cpu.set_fpr_bits(13,0);final_cpu.set_fpr_bits(14,0xbc000000);final_cpu.set_fpr_bits(15,0x3c000000);
+    auto completed_ram=expected_ram;
+    auto word=[&](unsigned address,unsigned value){std::memcpy(completed_ram.data()+(address-base),&value,4);};
+    word(object+0x38,0x80000000);word(object+0x3c,0);completed_ram.at(object+0x43-base)=1;
+    const bool optional=rt.has_function(0x0880cc74),route=rt.has_function(0x08928aa0);unsigned entries=0,route_entries=0;
+    auto optional_cpu=final_cpu;
+    const auto input_cpu=final_cpu;const auto input_ram=completed_ram;
+    const auto root=rt.memory().load32(0x08ac9cb8),system=rt.memory().load32(0x08ab6dd0),secondary=rt.memory().load32(0x08ac9d88),third=rt.memory().load32(0x08ac9da8);
+    if(optional){
+        std::cout<<"Optional object inputs: system="<<std::hex<<system<<" secondary="<<secondary<<" root="<<root<<'\n';
+        check(rt.has_function(0x08926828) && !system && secondary,"actual optional-object predicate inputs");
+        controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+            if(pc==0x0880cc74){++entries;check(ThreadServices::same_context(cpu,input_cpu) &&
+                std::equal(input_ram.begin(),input_ram.end(),runtime.memory().bytes().begin()),"input completion before predicates");}
+            if(route && pc==0x08928aa0){++route_entries;check(ThreadServices::same_context(cpu,optional_cpu) &&
+                std::equal(input_ram.begin(),input_ram.end(),runtime.memory().bytes().begin()),"actual secondary-object branch entry");}
+        };
+        psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
+        final_cpu.set_gpr(2,1);final_cpu.set_gpr(4,0x08ad0000);final_cpu.set_gpr(17,root);
+        final_cpu.set_gpr(31,root?0x0891e3e4:0x0891e400);final_cpu.pc=root?0x08926844:0x08928aa0;
+        optional_cpu=final_cpu;
+        if(route){
+            check(!root && rt.has_function(0x08926844),"checked zero-root route");
+            std::cout<<"Additional object input: "<<std::hex<<third<<'\n';
+            final_cpu.set_gpr(2,third?1:secondary);final_cpu.set_gpr(4,third?third:secondary);
+            final_cpu.set_gpr(31,third?0x0891e410:0x0891e428);final_cpu.pc=third?0x08928abc:0x08926fac;
+        }
+    }
+    // Keep post-import expectations separate from final restored saved registers.
+    expected=before;expected.set_gpr(2,1);
+    rt.run(before.pc,10000);
+    std::cout<<"STARTUP READ STOP: "<<rt.stop_reason()<<" pc="<<std::hex<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
+    check(calls==1 && reads.state->reads==1 && !reads.state->peeks && !reads.state->refused && !reads.state->waits && !samples->unread(),"one initialized record consumed");
+    const auto stop=route?(third?"No recompiled function registered at 0x08928ABC":"No recompiled function registered at 0x08926FAC"):
+        (optional?(root?"No recompiled function registered at 0x08926844":"No recompiled function registered at 0x08928AA0"):"No recompiled function registered at 0x0880CC74");
+    check(entries==unsigned(optional) && route_entries==unsigned(route) && rt.stop_reason()==stop,"next real helper");
+    check(ThreadServices::same_context(rt.cpu(),final_cpu),"original input update CPU");
+    check(std::equal(completed_ram.begin(),completed_ram.end(),rt.memory().bytes().begin()),"original input update RAM");
+    check(rt.memory().load32(0x08ac9cd8)==0 && threads.current_id()==0x109 && threads.virtual_us==16684 &&
+          threads.threads.at(0x106).delay_until==16800 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
+          clock.next_deadline()==17502,"retained object publication and all deadlines");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");
+    std::cout<<"Original input update consumed the explicit startup record; exact CPU/RAM and timers passed; no live sample was manufactured\n";
+    if(optional)std::cout<<"Original predicates selected the actual existing secondary object path; exact CPU/RAM passed at the next untranslated helper\n";
+}
+}

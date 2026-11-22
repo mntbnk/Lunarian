@@ -45,6 +45,9 @@
 #ifdef FF4_SYSTEM_PREFERENCES_PROBE
 #include "system-preferences-checks.hpp"
 #endif
+#ifdef FF4_CONTROLLER_READ_PROBE
+#include "controller-startup-checks.hpp"
+#endif
 #ifdef FF4_PLAYER_CONSTRUCT_PROBE
 #include "player-construction-checks.hpp"
 #endif
@@ -426,6 +429,9 @@ int main(int argc, char **argv) {
 #endif
 #ifdef FF4_SYSTEM_PREFERENCES_PROBE
                                             if(dev_resume)ff4::check_native_system_preferences(runtime,threads);
+#endif
+#ifdef FF4_CONTROLLER_READ_PROBE
+                                            if(dev_resume)ff4::check_native_startup_read(runtime,threads);
 #endif
                                             return 10;
                                         }

@@ -4000,3 +4000,41 @@ Full unchanged audio suites not rerun. No input/backend enabled in game, new
 dependency, framework patch, interpreter/JIT or publication. Next: real input
 source and native startup binding; add other wait cases when actually needed.
 Review: docs/controller-idle-read-review.md.
+
+### Windows keyboard source and native input continuation — 2026-11-22
+
+Added focused-window Win32 key-message source with explicit unavailable state
+when inactive/closed, held-key reset on focus transitions and fixed PSP button/
+analog mappings. Pure mapping/focus/release tests pass. UI automation verified
+the standalone window's real message path: Cross4000, Right+Cross4020, J+K axes
+0/255, then unavailable/closed. Trace local/keyboard-input-probe/keyboard-live.log.
+Those automated keystrokes never entered the game. First window compilation
+failed on ANSI cursor resource passed to wide API; corrected resource typing
+and a warning. Initial hidden launch had no usable window; normal GUI launch
+passed. Existing Win32 libraries suffice; no dependency download.
+
+New ControllerRead211 profile consumes one explicit reference-style virtual
+initialization record at16684 before sample17502. Original input calculations
+complete, with whole CPU/RAM, stack, X negative-zero, Y zero, valid byte, FPR/
+VFPU and timer/context checks. No live sample or keyboard record is manufactured.
+New ControllerOptional213 and ControllerRoute215 add complete predicates/accessor
+at0880CC74/1C,08926828/1C,08926844/C,08928AA0/1C. Three predicates execute;
+the accessor's branch is still unexercised. All217 import wrappers remain.
+
+An attempted constructor-finish draft wrongly expected absent optional objects.
+Its precondition failed; inspection found system0, secondary08B14490, root0 and
+additional08B16C30. Followed the actual nonzero-manager branch with original
+code, keeping guest fields intact.215 now stops at08928ABC RA0891E410 SP09FABE60
+UID109. Object publication is still pending; time16684 and deadlines16800/17684/
+41684 remain unchanged. No constructor-completion claim is made.
+
+Failed draft logs local/reports/controller-finish-first.log,
+controller-finish-isolate.log, controller-finish-predicates.log. Successful:
+controller-startup-first.log, controller-optional-first.log,
+controller-route-final.log, controller-startup-regression.log. Keyboard final
+build: keyboard-input-final.log. Seven controller suites and existing utility/
+storage/metadata/callback prerequisites pass. Unchanged full audio/scheduler
+suites not rerun; scheduler implementation unchanged this turn. Live Windows
+polling is not yet wired into the game. No framework patch, interpreter/JIT,
+assets in Git or publication. Next: actual manager getter/updater and sustained
+source ownership/configuration integration. Review: docs/windows-input-startup-review.md.

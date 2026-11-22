@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-22: **boot investigation; no runnable game port or title screen**.
-The 211-routine main-continuation probe executes startup, memory management,
+The 215-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -9,18 +9,21 @@ the installation-metadata path and performs a real, timed metadata lookup.
 While that caller waits, another native worker sets its flag, initializes math
 registers, allocates an object and configures PSP sampling. Its next update
 reads explicit virtual English/Cross preferences, stores them and writes them
-back through the setting service, then executes the input-update routine up to
-its unsupported blocking controller read for eight samples. Earlier
+back through the setting service, then consumes its explicit virtual startup
+input record. Original input calculations and object predicates execute up to
+the next untranslated manager getter. Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
-or renderer. See the [controller input review](docs/controller-input-review.md).
+or renderer. See the [Windows input and native startup review](docs/windows-input-startup-review.md).
 The [sample buffer and clock](docs/controller-samples-review.md), bounded idle
 sample delivery and [available-buffer reads](docs/controller-delivery-review.md)
 and a [bounded controller wait/wake path](docs/controller-wait-review.md) are
 tested separately, including [end-of-vblank timing and ordinary timer ties](docs/controller-timer-review.md).
 [Joint reader/timer arbitration](docs/controller-joint-review.md) also passes
 isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
-The next work is a real input source and native startup integration; further
-wait cases remain explicit limits.
+A real Windows keyboard diagnostic is now tested separately. Live key sampling
+is not yet attached to the game's event loop; the native probe uses only its
+declared initialization record. Next is the manager continuation and sustained
+input-source integration, with further wait cases added as needed.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
