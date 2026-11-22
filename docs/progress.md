@@ -4038,3 +4038,28 @@ suites not rerun; scheduler implementation unchanged this turn. Live Windows
 polling is not yet wired into the game. No framework patch, interpreter/JIT,
 assets in Git or publication. Next: actual manager getter/updater and sustained
 source ownership/configuration integration. Review: docs/windows-input-startup-review.md.
+
+### Sound manager getter and empty-list update — 2026-11-22
+
+Inspected complete original routines08928ABC/10 and08928ACC/C0, including
+return delay slots and the separate following loop boundary. Added reproducible
+ControllerManager216 and ControllerManagerUpdate217 switches. The real root
+08B16C30 returns manager08B17CC0; its actual active-record list is empty.
+The original updater runs that empty path and returns without fabricated calls
+or mutated guest fields. The earlier secondary getter08926844 now executes and
+returns08B14490. Next stop08926FAC RA0891E428 SP09FABE60 UID109.
+
+Independent whole CPU/RAM checks include all four updater stack saves, restored
+registers, FPR/VFPU state, the getter entry and subsequent caller arguments.
+Time16684, pending deadlines16800/17684/41684 and all saved contexts remain
+unchanged. Existing startup/input/object checks also pass. Evidence:
+local/reports/controller-manager-first.log and controller-manager-update-first.log.
+Both builds passed utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites. No shared runtime service
+changed and no new compile/runtime failure occurred. Nonempty records/playback
+remain untested. No interpreter/JIT, live key integration, framework patch,
+game assets tracked or publication.
+
+Inspected the next sound-state update's0x6D4-byte body and its first dependencies
+0892F52C/08926D00; it is not yet in the corpus. Next: inspect those complete
+helpers and predict the actual initial path. Review: docs/sound-manager-update-review.md.
