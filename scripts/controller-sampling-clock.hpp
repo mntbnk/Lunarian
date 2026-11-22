@@ -42,7 +42,7 @@ public:
     // Controller waiters need joint ready-queue arbitration and remain refused.
     std::optional<ThreadServices::Handoff> sample_idle_with_timers(psprecomp::Runtime &rt,ThreadServices &threads,
         ControllerSamples::Input input,std::optional<std::uint64_t> other_event={}){
-        if(!next_ || *next_<=threads.virtual_us || (other_event && *other_event<=*next_))return {};
+        if(!next_ || threads.pending_idle_controller || *next_<=threads.virtual_us || (other_event && *other_event<=*next_))return {};
         for(const auto &[id,t]:threads.threads)if(t.waiting_controller || ((t.running || t.delay_until) && !t.started))return {};
         const auto at=*next_;
         return threads.resume_idle_at_next_timer(rt,other_event,[&](std::uint64_t timer){
@@ -57,7 +57,7 @@ public:
         const auto owner=threads.current_id();
         if(!next_ || !owner || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
            !threads.allow_idle_delay || !threads.allow_wait_switches || !threads.pending_idle_delay ||
-           threads.pending_idle_sleep || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
+           threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
            !threads.can_handoff || !threads.can_handoff() || !threads.has_pending_callbacks ||
            threads.pending_idle_delay->from!=*owner || !threads.threads.at(*owner).started ||
            !ThreadServices::same_context(rt.cpu(),threads.threads.at(*owner).context) ||

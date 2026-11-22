@@ -43,6 +43,7 @@ struct ThreadServices {
     bool allow_multiple_timers=false;
     bool allow_idle_sleep=false;
     bool allow_idle_delay=false;
+    bool allow_idle_controller=false;
     bool allow_vfpu_threads=false;
     unsigned argument_starts=0;
     std::uint64_t argument_bytes=0;
@@ -54,6 +55,7 @@ struct ThreadServices {
     std::optional<std::uint32_t> pending_idle_sleep;
     struct IdleDelay { std::uint32_t from; std::uint64_t deadline,order; };
     std::optional<IdleDelay> pending_idle_delay;
+    std::optional<std::uint32_t> pending_idle_controller;
     unsigned idle_resumes=0;
     unsigned completed_handoffs=0;
     unsigned completed_wait_switches=0;
@@ -103,11 +105,16 @@ struct ThreadServices {
         return result;
     }
     bool valid_switch_call(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx) const {
-        return !pending_handoff && !pending_idle_sleep && !pending_idle_delay && can_handoff && can_handoff() && ctx.gpr[31] &&
+        return !pending_handoff && !pending_idle_sleep && !pending_idle_delay && !pending_idle_controller && can_handoff && can_handoff() && ctx.gpr[31] &&
             !(ctx.gpr[31]&3) && rt.memory().contains(ctx.gpr[31],4);
     }
     bool request_wait(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,WaitKind kind,std::uint32_t resource=0) {
         const auto from=current_id(),to=best_ready();
+        if(kind==WaitKind::controller && !resource && allow_idle_controller && from && !to &&
+           ready_queue.empty() && !ready_id && can_request_controller_wait(rt,ctx)){
+            ctx.set_gpr(2,0);ctx.pc=ctx.gpr[31];threads.at(*from).context=ctx;
+            pending_idle_controller=*from;rt.stop("Idle controller read pending");return true;
+        }
         if (allow_idle_sleep && kind==WaitKind::sleep && allow_wait_switches && from && !to &&
             ready_queue.empty() && !ready_id && valid_switch_call(rt,ctx)) {
             ctx.set_gpr(2,0); ctx.pc=ctx.gpr[31]; threads.at(*from).context=ctx;
@@ -125,7 +132,7 @@ struct ThreadServices {
     bool wake_semaphore_waiter(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,
                                std::uint32_t id,std::uint32_t semaphore) {
         const auto from=current_id(); const auto found=threads.find(id);
-        if (!allow_wait_switches || !from || pending_handoff || found==threads.end() ||
+        if (!allow_wait_switches || !from || pending_handoff || pending_idle_controller || found==threads.end() ||
             found->second.running || found->second.ready || found->second.sleeping || found->second.delay_until || found->second.waiting_umd || found->second.waiting_controller ||
             found->second.waiting_semaphore!=semaphore ||
             std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end()) {
@@ -171,7 +178,7 @@ struct ThreadServices {
         runtime.register_hle("ThreadManForUser",0xd59ead2f,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
                 const auto from=current_id(); const auto id=ctx.gpr[4];
-                if (!from || pending_handoff) { rt.stop("WakeupThread requires known scheduling state"); return; }
+                if (!from || pending_handoff || pending_idle_controller) { rt.stop("WakeupThread requires known scheduling state"); return; }
                 if (id==*from) { ctx.set_gpr(2,0x80020197); return; }
                 const auto found=threads.find(id);
                 if (found==threads.end()) { ctx.set_gpr(2,0x80020198); return; }
@@ -240,10 +247,23 @@ struct ThreadServices {
         }
         return true;
     }
-    // Reuse the stricter timed-result scheduling preflight for this bounded
-    // no-timeout wait. It deliberately retains the timer/counter limits.
+    // A ready-peer wait reuses the stricter timed-result preflight. The opt-in
+    // idle-reader path creates no timer and validates its own idle state.
     bool can_request_controller_wait(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx) const {
-        return can_request_timed_result(rt,ctx,1);
+        if(best_ready())return can_request_timed_result(rt,ctx,1);
+        const auto from=current_id();
+        if(!allow_idle_controller || !allow_wait_switches || !from || !ready_queue.empty() || ready_id ||
+           !valid_switch_call(rt,ctx) || !threads.at(*from).started || !has_pending_callbacks)return false;
+        unsigned timers=0;std::set<std::uint64_t> orders;
+        for(const auto &[id,t]:threads){
+            const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+unsigned(t.waiting_controller)+
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.delay_until.has_value());
+            if(active>1 || (active && !t.started) || t.ready || t.waiting_controller ||
+               (t.running && id!=*from) || (t.vblank_wait && !t.delay_until) || has_pending_callbacks(id))return false;
+            if(t.delay_until && (*t.delay_until<=virtual_us || !t.timer_order || t.timer_order>timer_serial ||
+               !orders.insert(t.timer_order).second || (++timers>1 && !allow_multiple_timers)))return false;
+        }
+        return true;
     }
     bool request_timed_result(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,
                               std::uint64_t duration,std::uint32_t result) {
@@ -305,7 +325,7 @@ struct ThreadServices {
     // Only after Runtime::run has returned from an explicit diagnostic boundary.
     bool advance_time_at_boundary(psprecomp::Runtime &rt,std::uint64_t elapsed) {
         const auto from=current_id();
-        if (!rt.stopped() || rt.stop_reason()!="Virtual clock boundary" || pending_handoff || pending_idle_sleep || pending_idle_delay || !from ||
+        if (!rt.stopped() || rt.stop_reason()!="Virtual clock boundary" || pending_handoff || pending_idle_sleep || pending_idle_delay || pending_idle_controller || !from ||
             !can_handoff || !can_handoff() || virtual_us>UINT64_MAX-elapsed) return false;
         std::vector<std::uint32_t> due; unsigned outstanding=0;
         for (const auto &[id,t]:threads) if (t.delay_until) {
@@ -350,9 +370,12 @@ struct ThreadServices {
         const std::function<bool(std::uint64_t)> &before_commit={}) {
         const auto from=current_id();
         const bool delay=pending_idle_delay.has_value();
-        if ((delay?(!allow_idle_delay || pending_idle_sleep.has_value()):(!allow_idle_sleep || !pending_idle_sleep)) ||
-            !allow_wait_switches || !from || *from!=(delay?pending_idle_delay->from:*pending_idle_sleep) ||
-            !rt.stopped() || rt.stop_reason()!=(delay?"Idle delay pending":"Idle sleep pending") || pending_handoff ||
+        const bool controller=pending_idle_controller.has_value();
+        if (unsigned(delay)+unsigned(controller)+unsigned(pending_idle_sleep.has_value())!=1 ||
+            (delay?!allow_idle_delay:(controller?!allow_idle_controller:!allow_idle_sleep)) ||
+            (controller && before_commit) || !allow_wait_switches || !from ||
+            *from!=(delay?pending_idle_delay->from:(controller?*pending_idle_controller:*pending_idle_sleep)) ||
+            !rt.stopped() || rt.stop_reason()!=(delay?"Idle delay pending":(controller?"Idle controller read pending":"Idle sleep pending")) || pending_handoff ||
             !ready_queue.empty() || ready_id || !can_handoff || !can_handoff() ||
             !has_pending_callbacks || has_pending_callbacks(*from) ||
             !same_context(rt.cpu(),threads.at(*from).context)) return {};
@@ -366,6 +389,8 @@ struct ThreadServices {
             const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
                 unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller)+unsigned(t.delay_until.has_value());
             if (t.ready || active>1 || (t.running && id!=*from) || (t.vblank_wait && !t.delay_until)) return {};
+            if(controller && ((active && !t.started) || t.waiting_controller || has_pending_callbacks(id) ||
+                (t.delay_until && t.timer_order>timer_serial)))return {};
             if (t.delay_until) {
                 if ((++outstanding>1 && !allow_multiple_timers) || *t.delay_until<=virtual_us ||
                     !t.timer_order || !orders.insert(t.timer_order).second) return {};
@@ -393,7 +418,8 @@ struct ThreadServices {
         auto &parent=threads.at(*from); parent.running=false;
         if (delay) {
             parent.delay_until=deadline; parent.timer_order=++timer_serial; ++delays;
-        } else parent.sleeping=true;
+        } else if(controller)parent.waiting_controller=true;
+        else parent.sleeping=true;
         virtual_us=*next;
         for (const auto id:due) {
             auto &t=threads.at(id); t.delay_until.reset(); t.ready=true;
@@ -405,14 +431,14 @@ struct ThreadServices {
         auto &child=threads.at(selected); child.ready=false; child.running=true;
         rt.cpu()=child.context;
         psprecomp::set_runtime_thread_identity(static_cast<std::int32_t>(selected),child.name);
-        pending_idle_sleep.reset(); pending_idle_delay.reset(); ++idle_resumes;
+        pending_idle_sleep.reset(); pending_idle_delay.reset(); pending_idle_controller.reset(); ++idle_resumes;
         if (*from!=selected) { ++completed_handoffs; ++completed_wait_switches; }
-        return Handoff{*from,selected,delay?WaitKind::delay:WaitKind::sleep,0,deadline};
+        return Handoff{*from,selected,delay?WaitKind::delay:(controller?WaitKind::controller:WaitKind::sleep),0,deadline};
     }
     // Observed external UMD event while a last-thread delay is staged. No CB wait.
     std::optional<Handoff> resume_idle_at_umd_event(psprecomp::Runtime &rt,std::uint64_t at) {
         const auto from=current_id();
-        if (!allow_idle_delay || !allow_wait_switches || !from || !pending_idle_delay || pending_idle_sleep || pending_handoff ||
+        if (!allow_idle_delay || !allow_wait_switches || !from || !pending_idle_delay || pending_idle_sleep || pending_idle_controller || pending_handoff ||
             pending_idle_delay->from!=*from || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
             !can_handoff || !can_handoff() || !has_pending_callbacks || has_pending_callbacks(*from) ||
             !ready_queue.empty() || ready_id || !same_context(rt.cpu(),threads.at(*from).context) ||
@@ -444,7 +470,7 @@ struct ThreadServices {
     bool can_resume_idle_controller(psprecomp::Runtime &rt,std::uint32_t id) const {
         const auto owner=current_id();const auto target=threads.find(id);
         if(!owner || id==*owner || target==threads.end() || !allow_idle_delay || !allow_wait_switches ||
-           !pending_idle_delay || pending_idle_delay->from!=*owner || pending_idle_sleep || pending_handoff ||
+           !pending_idle_delay || pending_idle_delay->from!=*owner || pending_idle_sleep || pending_idle_controller || pending_handoff ||
            !rt.stopped() || rt.stop_reason()!="Idle delay pending" || !ready_queue.empty() || ready_id ||
            !can_handoff || !can_handoff() || !has_pending_callbacks || !threads.at(*owner).started ||
            !same_context(rt.cpu(),threads.at(*owner).context) || pending_idle_delay->deadline<=virtual_us ||
@@ -480,14 +506,20 @@ struct ThreadServices {
     std::optional<Handoff> resume_idle_at_controller_event(psprecomp::Runtime &rt,std::uint32_t reader,std::uint64_t at,
         const std::function<bool()> &publish,std::optional<std::uint64_t> other_event={}){
         const auto owner=current_id();const auto target=threads.find(reader);
-        if(!owner || reader==*owner || target==threads.end() || !publish || !allow_idle_delay || !allow_wait_switches ||
-           !pending_idle_delay || pending_idle_delay->from!=*owner || pending_idle_sleep || pending_handoff ||
-           !rt.stopped() || rt.stop_reason()!="Idle delay pending" || !ready_queue.empty() || ready_id ||
+        const bool idle_reader=pending_idle_controller.has_value();
+        if(!owner || target==threads.end() || !publish || !allow_wait_switches || pending_idle_sleep || pending_handoff ||
+           !rt.stopped() || !ready_queue.empty() || ready_id ||
            !can_handoff || !can_handoff() || !has_pending_callbacks || !threads.at(*owner).started ||
            !same_context(rt.cpu(),threads.at(*owner).context) || at<=virtual_us ||
-           (other_event && *other_event<=at) || pending_idle_delay->deadline<at || timer_serial==UINT64_MAX ||
-           pending_idle_delay->order!=timer_serial+1 || !target->second.waiting_controller || !target->second.started)return {};
-        unsigned timers=1;std::set<std::uint64_t> orders{pending_idle_delay->order};
+           (other_event && *other_event<=at) || !target->second.started)return {};
+        if(idle_reader){
+            if(!allow_idle_controller || pending_idle_delay || *pending_idle_controller!=reader || reader!=*owner ||
+               rt.stop_reason()!="Idle controller read pending" || target->second.waiting_controller)return {};
+        }else if(!allow_idle_delay || reader==*owner || !pending_idle_delay || pending_idle_delay->from!=*owner ||
+                 rt.stop_reason()!="Idle delay pending" || pending_idle_delay->deadline<at || timer_serial==UINT64_MAX ||
+                 pending_idle_delay->order!=timer_serial+1 || !target->second.waiting_controller)return {};
+        unsigned timers=idle_reader?0:1;std::set<std::uint64_t> orders;
+        if(!idle_reader)orders.insert(pending_idle_delay->order);
         std::vector<std::uint32_t> due;
         for(const auto &[id,t]:threads){
             const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+unsigned(t.waiting_controller)+
@@ -500,16 +532,17 @@ struct ThreadServices {
                 if(*t.delay_until==at)due.push_back(id);
             }
         }
-        if(pending_idle_delay->deadline==at)due.push_back(*owner);
-        auto order=[&](auto id){return id==*owner?pending_idle_delay->order:threads.at(id).timer_order;};
+        if(!idle_reader && pending_idle_delay->deadline==at)due.push_back(*owner);
+        auto order=[&](auto id){return !idle_reader && id==*owner?pending_idle_delay->order:threads.at(id).timer_order;};
         std::sort(due.begin(),due.end(),[&](auto a,auto b){return order(a)<order(b);});
         auto selected=reader;
         for(const auto id:due)if(threads.at(id).priority<threads.at(selected).priority)selected=id;
         for(const auto id:due){const auto pc=threads.at(id).context.pc;if(!pc || (pc&3) || !rt.memory().contains(pc,4))return {};}
         const auto pc=target->second.context.pc;if(!pc || (pc&3) || !rt.memory().contains(pc,4))return {};
         if(!publish())return {};
-        const auto from=*owner;const auto deadline=pending_idle_delay->deadline;
-        auto &parent=threads.at(from);parent.running=false;parent.delay_until=deadline;parent.timer_order=++timer_serial;++delays;
+        const auto from=*owner;const auto deadline=idle_reader?0:pending_idle_delay->deadline;
+        auto &parent=threads.at(from);parent.running=false;
+        if(!idle_reader){parent.delay_until=deadline;parent.timer_order=++timer_serial;++delays;}
         auto &waiting=threads.at(reader);waiting.waiting_controller=false;waiting.ready=true;waiting.context.set_gpr(2,1);
         ready_queue.push_back(reader);virtual_us=at;
         for(const auto id:due){auto &t=threads.at(id);t.delay_until.reset();t.ready=true;
@@ -520,14 +553,14 @@ struct ThreadServices {
         if(ready_queue.empty())ready_id.reset();else ready_id=ready_queue.front();
         auto &child=threads.at(selected);child.ready=false;child.running=true;rt.cpu()=child.context;
         psprecomp::set_runtime_thread_identity(static_cast<std::int32_t>(selected),child.name);
-        pending_idle_delay.reset();++idle_resumes;
+        pending_idle_delay.reset();pending_idle_controller.reset();++idle_resumes;
         if(from!=selected){++completed_handoffs;++completed_wait_switches;}
-        return Handoff{from,selected,WaitKind::delay,0,deadline};
+        return Handoff{from,selected,idle_reader?WaitKind::controller:WaitKind::delay,0,deadline};
     }
     // Only call AFTER Runtime::run returns and all native guest frames unwind.
     // Handles validated priority and blocking transitions, not general yields.
     bool complete_handoff(psprecomp::Runtime &rt) {
-        if (pending_idle_sleep || pending_idle_delay || !pending_handoff || !rt.stopped() ||
+        if (pending_idle_sleep || pending_idle_delay || pending_idle_controller || !pending_handoff || !rt.stopped() ||
             rt.stop_reason()!=(pending_handoff->wait==WaitKind::none?"Priority handoff pending":"Thread wait switch pending") ||
             !can_handoff || !can_handoff()) return false;
         const auto [from,to,wait,resource,deadline]=*pending_handoff;
@@ -590,6 +623,7 @@ struct ThreadServices {
     void bind_start(psprecomp::Runtime &runtime) {
         runtime.register_hle("ThreadManForUser",0xf475845d,
             [this](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+                if(pending_idle_controller){rt.stop("Unconsumed controller idle wait");return;}
                 if (pending_handoff) { rt.stop("Unconsumed priority handoff"); return; }
                 const auto id=ctx.gpr[4];
                 auto found=threads.find(id);

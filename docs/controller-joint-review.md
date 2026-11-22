@@ -1,5 +1,9 @@
 # Joint controller-reader and timer event — 2026-11-17
 
+Update: [last-thread read staging](controller-idle-read-review.md) now extends
+this transition to an empty reader with no ready peer. The native backend
+remains disabled until input-source integration.
+
 Run `scripts/Test-ControllerSamples.ps1`. Its sixth suite now tests a blocked
 reader and ordinary timers becoming ready at one sample boundary. ControllerInput
 also runs these tests, but the native game host still does not bind the controller

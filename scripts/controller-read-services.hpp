@@ -4,7 +4,7 @@
 #include "controller-sampling-clock.hpp"
 #include <functional>
 namespace ff4 {
-// Buffered reads plus an opt-in bounded controller wait with a ready peer.
+// Buffered reads plus bounded controller waits with a ready peer or opted-in idle reader.
 // No seed, sample production or host device is supplied.
 struct ControllerReadServices {
     struct WaitingRead {std::uint32_t owner,pointer,count;psprecomp::AllegrexContext context;};

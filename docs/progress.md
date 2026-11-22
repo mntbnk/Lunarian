@@ -3971,3 +3971,32 @@ prerequisites pass; full unchanged audio suites not rerun. Game controller
 backend remains disabled; no fixture game input, framework patch, dependency,
 interpreter/JIT or publication. Next: last-thread empty reads, remaining event
 ownership/wait cases and actual PC input. Review: docs/controller-joint-review.md.
+
+### Opt-in last-thread controller read — 2026-11-22
+
+Added allow_idle_controller/pending_idle_controller for a read with no ready
+peer. Validated HLE staging retains original CPU/request, stops until native
+unwind and creates no timeout/output. Other wait/handoff/clock/start paths guard
+against overlapping pending modes. Default opt-in remains false in the game.
+
+Idle timer resumption can now park the reader as a distinct controller waiter
+and run earlier timers. The joint sample handler also accepts the staged reader
+directly, publishing supplied data and arbitrating due timers using the existing
+priority policy. Controller-only completion creates neither a timer order nor
+a fake thread switch. Unknown/conflicting states and non-controller sample
+callbacks refuse without partially consuming the request.
+
+Seventh fixture suite passes no-peer wake/native continuation, equal-time
+priorities/FIFO and an earlier16684/16800 event chain followed by sample17502.
+Both peer delay requests survive at66694/66810. Whole CPU/RAM, supplied bytes,
+saved contexts, counters and no-timer semantics pass. Twelve unsafe stages,
+twenty event refusals, conflicting/unknown transitions and maximum timer serial
+checks pass. First focused run passed. Logs local/reports:
+controller-idle-initial-regression.log, controller-idle-read-first.log,
+controller-idle-native-final.log, controller-idle-scheduler-regression.log.
+All seven focused suites, nine old scheduler suites and native211/217 pass.
+Existing prerequisites pass; old suites have some unchanged-file warnings.
+Full unchanged audio suites not rerun. No input/backend enabled in game, new
+dependency, framework patch, interpreter/JIT or publication. Next: real input
+source and native startup binding; add other wait cases when actually needed.
+Review: docs/controller-idle-read-review.md.
