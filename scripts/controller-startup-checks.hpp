@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-read-services.hpp"
 #include "controller-config-checks.hpp"
+#include "sound-temporary-list-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads){
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native startup read mismatch: ")+why+": "+rt.stop_reason());};
@@ -22,8 +23,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     auto expected=before;expected.set_gpr(2,1);
     std::map<std::uint32_t,psprecomp::AllegrexContext> contexts;
     for(const auto &[id,t]:threads.threads)contexts[id]=t.context;
+    std::unique_ptr<SoundTemporaryListChecks> list_checks;
     unsigned calls=0;ControllerConfigObservationScope scope;
-    controller_config_observer=[&](auto &runtime,auto &cpu){++calls;
+    controller_config_observer=[&](auto &runtime,auto &cpu){
+        if(list_checks && cpu.pc!=before.pc){list_checks->observe_import(runtime,cpu);return;}
+        ++calls;
         check(calls==1 && ThreadServices::same_context(cpu,expected) &&
               std::equal(expected_ram.begin(),expected_ram.end(),runtime.memory().bytes().begin()),"read publication exact CPU/RAM");
     };
@@ -40,11 +44,14 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     word(object+0x38,0x80000000);word(object+0x3c,0);completed_ram.at(object+0x43-base)=1;
     const bool optional=rt.has_function(0x0880cc74),route=rt.has_function(0x08928aa0);unsigned entries=0,route_entries=0;
     auto optional_cpu=final_cpu,manager_cpu=final_cpu,state_cpu=final_cpu;unsigned manager_entries=0,state_entries=0;
-    std::vector<std::uint8_t> state_ram,selection_ram;
+    std::vector<std::uint8_t> state_ram,selection_ram,reconcile_ram;
+    auto reconcile_cpu=final_cpu;unsigned reconcile_entries=0;
     auto selection_cpu=final_cpu;unsigned selection_entries=0;
     const bool manager=rt.has_function(0x08928abc),manager_update=rt.has_function(0x08928acc);
     const bool sound_state=rt.has_function(0x08926fac);
     const bool selection=rt.has_function(0x0892f52c);
+    const bool reconcile=rt.has_function(0x08926d00);
+    const bool temporary_list=rt.has_function(0x08a28dcc);
     const auto input_cpu=final_cpu;const auto input_ram=completed_ram;
     const auto root=rt.memory().load32(0x08ac9cb8),system=rt.memory().load32(0x08ab6dd0),secondary=rt.memory().load32(0x08ac9d88),third=rt.memory().load32(0x08ac9da8);
     if(optional){
@@ -61,6 +68,9 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
                 std::equal(state_ram.begin(),state_ram.end(),runtime.memory().bytes().begin()),"sound-state entry CPU/RAM");}
             if(selection && pc==0x0892f52c){++selection_entries;check(ThreadServices::same_context(cpu,selection_cpu) &&
                 std::equal(selection_ram.begin(),selection_ram.end(),runtime.memory().bytes().begin()),"selection entry CPU/RAM");}
+            if(reconcile && pc==0x08926d00){++reconcile_entries;check(ThreadServices::same_context(cpu,reconcile_cpu) &&
+                std::equal(reconcile_ram.begin(),reconcile_ram.end(),runtime.memory().bytes().begin()),"reconciliation entry CPU/RAM");}
+            if(list_checks)list_checks->observe(runtime,cpu,pc);
         };
         psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
         final_cpu.set_gpr(2,1);final_cpu.set_gpr(4,0x08ad0000);final_cpu.set_gpr(17,root);
@@ -108,24 +118,40 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
         word(frame+36,final_cpu.gpr[31]);
         final_cpu.set_gpr(4,secondary);final_cpu.set_gpr(31,0x08926ffc);final_cpu.pc=0x08926d00;
     }
+    if(reconcile){
+        check(selection,"reconciliation prerequisite");reconcile_cpu=final_cpu;reconcile_ram=completed_ram;
+        const auto frame=final_cpu.gpr[29]-80;
+        word(frame+20,final_cpu.gpr[4]);word(frame+24,final_cpu.fpr_bits(20));word(frame+28,final_cpu.fpr_bits(22));
+        for(unsigned i=0;i<8;++i)word(frame+32+4*i,final_cpu.gpr[16+i]);
+        word(frame+64,final_cpu.gpr[30]);word(frame+68,final_cpu.gpr[31]);
+        final_cpu.set_fpr_bits(20,0);final_cpu.set_fpr_bits(22,0);
+        final_cpu.set_gpr(4,frame);final_cpu.set_gpr(5,0);final_cpu.set_gpr(29,frame);
+        final_cpu.set_gpr(31,0x08926d4c);final_cpu.pc=0x08a28dcc;
+    }
+    if(temporary_list){check(reconcile,"temporary list prerequisite");
+        list_checks=std::make_unique<SoundTemporaryListChecks>(rt,threads,final_cpu,completed_ram);}
     // Keep post-import expectations separate from final restored saved registers.
     expected=before;expected.set_gpr(2,1);
     rt.run(before.pc,10000);
     std::cout<<"STARTUP READ STOP: "<<rt.stop_reason()<<" pc="<<std::hex<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
     check(calls==1 && reads.state->reads==1 && !reads.state->peeks && !reads.state->refused && !reads.state->waits && !samples->unread(),"one initialized record consumed");
-    const auto stop=selection?"No recompiled function registered at 0x08926D00":sound_state?"No recompiled function registered at 0x0892F52C":manager_update?"No recompiled function registered at 0x08926FAC":manager?"No recompiled function registered at 0x08928ACC":route?(third?"No recompiled function registered at 0x08928ABC":"No recompiled function registered at 0x08926FAC"):
+    const auto stop=temporary_list?"No recompiled function registered at 0x08A2B480":reconcile?"No recompiled function registered at 0x08A28DCC":selection?"No recompiled function registered at 0x08926D00":sound_state?"No recompiled function registered at 0x0892F52C":manager_update?"No recompiled function registered at 0x08926FAC":manager?"No recompiled function registered at 0x08928ACC":route?(third?"No recompiled function registered at 0x08928ABC":"No recompiled function registered at 0x08926FAC"):
         (optional?(root?"No recompiled function registered at 0x08926844":"No recompiled function registered at 0x08928AA0"):"No recompiled function registered at 0x0880CC74");
-    check(entries==unsigned(optional) && route_entries==unsigned(route) && manager_entries==unsigned(manager_update) && state_entries==unsigned(sound_state) && selection_entries==unsigned(selection) && rt.stop_reason()==stop,"next real helper");
-    check(ThreadServices::same_context(rt.cpu(),final_cpu),"original input update CPU");
-    check(std::equal(completed_ram.begin(),completed_ram.end(),rt.memory().bytes().begin()),"original input update RAM");
+    check(entries==unsigned(optional) && route_entries==unsigned(route) && manager_entries==unsigned(manager_update) && state_entries==unsigned(sound_state) && selection_entries==unsigned(selection) && reconcile_entries==unsigned(reconcile) && rt.stop_reason()==stop,"next real helper");
+    if(list_checks)list_checks->verify(rt);
+    else{
+        check(ThreadServices::same_context(rt.cpu(),final_cpu),"original input update CPU");
+        check(std::equal(completed_ram.begin(),completed_ram.end(),rt.memory().bytes().begin()),"original input update RAM");
+    }
     check(rt.memory().load32(0x08ac9cd8)==0 && threads.current_id()==0x109 && threads.virtual_us==16684 &&
           threads.threads.at(0x106).delay_until==16800 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
           clock.next_deadline()==17502,"retained object publication and all deadlines");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");
     std::cout<<"Original input update consumed the explicit startup record; exact CPU/RAM and timers passed; no live sample was manufactured\n";
-    if(optional)std::cout<<"Original predicates selected the actual existing secondary object path; exact CPU/RAM passed at the next untranslated helper\n";
+    if(optional)std::cout<<"Original predicates selected the actual existing secondary object path; checked intermediate CPU/RAM boundaries passed\n";
     if(manager_update)std::cout<<"Original sound manager getter and empty-list updater returned; exact stack/CPU/RAM and secondary getter passed\n";
     if(sound_state)std::cout<<"Original sound-state update reached its selection helper; exact 96-byte frame effects and complete CPU/RAM passed\n";
     if(selection)std::cout<<"Original empty-root selection helper returned; exact 48-byte frame effects, restored CPU/RAM and next call passed\n";
+    if(reconcile)std::cout<<"Original record reconciliation reached its zero-count temporary-list constructor; exact 80-byte frame effects and complete CPU/RAM passed\n";
 }
 }

@@ -4089,3 +4089,45 @@ sentinel; next work needs real heap/allocation and cleanup predictions.
 Neither is added yet. Active-record paths and audio playback remain untested;
 live keyboard sampling remains separate. No interpreter/JIT, framework patch,
 tracked game files or publication. Review: docs/sound-state-startup-review.md.
+
+### Native reconciliation and temporary-list allocation — 2026-11-22
+
+Added SoundReconcile220 (08926D00/2AC), retaining complete CPU/RAM predictions
+for its80-byte frame, zero F20/F22, saved registers and actual zero-count list
+request. It passed at08A28DCC RA08926D4C SP09FABDB0 UID109. Added
+SoundTemporaryList221 (08A28DCC/148), which runs the real constructor, manager
+lock/allocation-mode/16-byte allocation/restore/unlock chain. It creates sentinel
+08B83BF0, initializes the stack list and reaches container routine08A2B480
+RA08926D74 with the same SP/UID. Cleanup has not executed yet.
+
+The first221 run failed because the read-only post-import checker assumed
+only a controller read and rejected the real allocator mutex lock. Added
+explicit pre/post checks of the two manager mutex imports: exact arguments,
+return values, complete CPU/RAM and level/owner publication. Unexpected imports
+still fail. Existing service handlers were not changed or replaced. Failure:
+local/reports/sound-temporary-list-first.log; corrected native run:
+sound-temporary-list-mutex.log. Reconciliation log: sound-reconcile-first.log.
+
+Allocator verification independently predicts the front-split node, validates
+the full heap partition, +16 used/-32 free bytes/+1 block, all old payloads,
+restored allocation mode, new list fields and global write bounds. It checks
+preserved registers/FPU/VFPU and defined next-call arguments. Caller-clobbered
+integers/HI/LO and every allocator stack byte are not independently predicted;
+the post-allocation result is explicitly bounded heap/ABI verification. Earlier
+boundaries retain exact whole CPU/RAM checks. Added an exact upper-stack guard
+to protect reconciliation's saved fields and older frames in the final run.
+
+Both builds passed utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites before native execution.
+Shared services/scheduler unchanged, so subsequent checker fixes rebuilt the
+native executable only. Standalone checker compilation with all usual warnings
+passed. Next: inspect the complete08A2B480 routine and its actual sentinel path,
+then track the pending list's cleanup. No interpreter/JIT, live keyboard binding,
+tracked game files or publication. Review: docs/sound-temporary-list-review.md.
+
+Final native rebuild with the stricter caller-stack guard passed at the same
+08A2B480 boundary. Exact constructor entry, both mutex publications, full heap
+partition, old payloads, upper stack, write bounds, caller ABI/FPU/VFPU, all
+saved contexts and time16684/deadlines16800/17684/41684 passed. Evidence:
+local/reports/sound-temporary-list-final.log. Sentinel remains live pending
+the original reconciliation/cleanup continuation.

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,8 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($SoundTemporaryList){$SoundReconcile=$true}
+if($SoundReconcile){$SoundSelection=$true}
 if($SoundSelection){$SoundStateUpdate=$true}
 if($SoundStateUpdate){$ControllerManagerUpdate=$true}
 if($ControllerManagerUpdate){$ControllerManager=$true}
@@ -45,6 +47,8 @@ if($ControllerManager){$out=Join-Path $root 'local/controller-manager-native'}
 if($ControllerManagerUpdate){$out=Join-Path $root 'local/controller-manager-update-native'}
 if($SoundStateUpdate){$out=Join-Path $root 'local/sound-state-update-native'}
 if($SoundSelection){$out=Join-Path $root 'local/sound-selection-native'}
+if($SoundReconcile){$out=Join-Path $root 'local/sound-reconcile-native'}
+if($SoundTemporaryList){$out=Join-Path $root 'local/sound-temporary-list-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -121,6 +125,8 @@ try{
     if($ControllerManagerUpdate){'additional_manager_update,0x08928ACC,0xC0' | Add-Content -LiteralPath "$out/functions.csv"}
     if($SoundStateUpdate){'sound_state_update,0x08926FAC,0x6D4' | Add-Content -LiteralPath "$out/functions.csv"}
     if($SoundSelection){'sound_record_selection,0x0892F52C,0x164' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($SoundReconcile){'sound_record_reconcile,0x08926D00,0x2AC' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($SoundTemporaryList){'sound_temporary_list_construct,0x08A28DCC,0x148' | Add-Content -LiteralPath "$out/functions.csv"}
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){
