@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-22: **boot investigation; no runnable game port or title screen**.
-The 217-routine main-continuation probe executes startup, memory management,
+The 219-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -12,8 +12,11 @@ reads explicit virtual English/Cross preferences, stores them and writes them
 back through the setting service, then consumes its explicit virtual startup
 input record. Original input calculations and object predicates execute,
 followed by the sound manager getter, its empty-list update and the secondary
-sound-state getter. Execution reaches the next untranslated sound-state update.
-See the [sound manager continuation review](docs/sound-manager-update-review.md). Earlier
+sound-state getter. The larger sound-state update starts and its original
+selection helper returns on the actual empty-root path, reaching the next
+record-reconciliation helper. See the
+[sound-state startup review](docs/sound-state-startup-review.md) and
+[sound manager continuation review](docs/sound-manager-update-review.md). Earlier
 checkpoint profiles remain reproducible. There is no complete FFIV executable
 or renderer. See the [Windows input and native startup review](docs/windows-input-startup-review.md).
 The [sample buffer and clock](docs/controller-samples-review.md), bounded idle

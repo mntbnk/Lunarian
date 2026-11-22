@@ -4063,3 +4063,29 @@ game assets tracked or publication.
 Inspected the next sound-state update's0x6D4-byte body and its first dependencies
 0892F52C/08926D00; it is not yet in the corpus. Next: inspect those complete
 helpers and predict the actual initial path. Review: docs/sound-manager-update-review.md.
+
+### Sound-state update and empty-root selection — 2026-11-22
+
+Added SoundStateUpdate218 with the complete original08926FAC/6D4 body and
+SoundSelection219 with0892F52C/164. Checked return delay slots and excluded
+the adjacent functions. The first run reached selection with actual input
+08B14498 and root08ACA1B0=0. The stronger run executes the original empty-root
+return, then calls the next helper08926D00 with secondary08B14490. No root,
+record or return value was overwritten. Stop08926D00 RA08926FFC SP09FABE00
+UID109; time16684 and deadlines16800/17684/41684 remain intact.
+
+Independent whole CPU/RAM predictions cover the update's96-byte frame and
+the selection helper's48-byte frame effects, preserved FPR/VFPU, all saved
+registers, call arguments and earlier input/manager checkpoints. Read-only
+entry hooks retain exact comparisons at each intermediate boundary. Both
+native runs passed with utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites. No new compile/runtime
+failure occurred; no shared service/scheduler implementation changed. Logs:
+local/reports/sound-state-update-first.log and sound-selection-first.log.
+
+Inspected the next reconciliation helper08926D00/2AC and temporary-list
+constructor08A28DCC/148. Even the zero-count constructor path allocates a
+sentinel; next work needs real heap/allocation and cleanup predictions.
+Neither is added yet. Active-record paths and audio playback remain untested;
+live keyboard sampling remains separate. No interpreter/JIT, framework patch,
+tracked game files or publication. Review: docs/sound-state-startup-review.md.
