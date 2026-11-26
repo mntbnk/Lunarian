@@ -2,6 +2,7 @@
 #include "manager-checks.hpp"
 #include "thread-services.hpp"
 #include <cstring>
+#include "sound-container-checks.hpp"
 namespace ff4 {
 // The allocator has its own native tests. This checks its real caller, heap
 // conservation and write bounds, without claiming exact volatile registers.
@@ -14,6 +15,7 @@ struct SoundTemporaryListChecks {
     unsigned service_locks=0,service_unlocks=0;
     std::optional<psprecomp::AllegrexContext> service_cpu;
     std::vector<std::uint8_t> service_ram;
+    std::unique_ptr<SoundContainerChecks> container_checks;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native temporary list mismatch: ")+why);}
     SoundTemporaryListChecks(psprecomp::Runtime &rt,const ThreadServices &threads,
         const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &ram):entry(cpu),before(ram){
@@ -26,6 +28,11 @@ struct SoundTemporaryListChecks {
         require(entry.gpr[4]==entry.gpr[29] && entry.gpr[5]==0 && container,"actual stack list and nonzero record container");
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(pc==0x08a2b480 && rt.has_function(pc)){
+            require(!container_checks,"one container update entry");verify_allocation(rt);
+            container_checks=std::make_unique<SoundContainerChecks>(rt);
+        }
+        if(container_checks)container_checks->observe(rt,cpu,pc);
         if(pc==0x08a28dcc){++constructors;require(constructors==1 && ThreadServices::same_context(cpu,entry) &&
             std::equal(before.begin(),before.end(),rt.memory().bytes().begin()),"constructor exact entry CPU/RAM");}
         if(pc==0x089319dc){++locks;require(constructors==1 && cpu.gpr[31]==0x08a28ea4,"constructor lock caller");}
@@ -52,7 +59,7 @@ struct SoundTemporaryListChecks {
         else{require(cpu.pc==0x08a2f900,"unexpected mutex import PC");++service_unlocks;}
         service_cpu.reset();service_ram.clear();
     }
-    void verify(psprecomp::Runtime &rt){
+    void verify_allocation(psprecomp::Runtime &rt){
         require(constructors==1 && allocations==1 && locks==1 && unlocks==1 && service_locks==1 && service_unlocks==1 && !service_cpu,"native allocation and service chain counts");
         const auto after=inspect_manager(rt,manager,size);
         require(after.blocks.size()==heap.blocks.size()+1 && after.used==heap.used+16 && after.free+32==heap.free,"16-byte allocation plus split-header accounting");
@@ -84,6 +91,14 @@ struct SoundTemporaryListChecks {
         abi.set_gpr(31,0x08926d74);abi.pc=0x08a2b480;
         require(ThreadServices::same_context(cpu,abi) && cpu.gpr[2]==list && cpu.gpr[4]==container,"allocator caller ABI, preserved FPU/VFPU and next arguments");
         std::cout<<"Native temporary list allocated sentinel "<<std::hex<<predicted_node<<"; heap accounting, old live payloads, write bounds and caller ABI passed\n";
+    }
+    const char *expected_stop(psprecomp::Runtime &rt) const {
+        if(rt.has_function(0x08a2b368))return "No recompiled function registered at 0x08A28FBC";
+        return rt.has_function(0x08a2b480)?"No recompiled function registered at 0x08A2B368":"No recompiled function registered at 0x08A2B480";
+    }
+    void verify(psprecomp::Runtime &rt){
+        if(rt.has_function(0x08a2b480)){require(bool(container_checks),"checked container entry");container_checks->verify(rt);}
+        else verify_allocation(rt);
     }
 };
 }

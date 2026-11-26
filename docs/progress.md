@@ -4131,3 +4131,37 @@ partition, old payloads, upper stack, write bounds, caller ABI/FPU/VFPU, all
 saved contexts and time16684/deadlines16800/17684/41684 passed. Evidence:
 local/reports/sound-temporary-list-final.log. Sentinel remains live pending
 the original reconciliation/cleanup continuation.
+
+### Native empty sound-container traversal — 2026-11-27
+
+Added SoundContainer222 with complete08A2B480/22C, excluding its adjacent
+accessor. The bounded real-allocation checkpoint now runs at container entry;
+the continuation then uses a separate instruction-derived complete CPU/RAM
+prediction. First run passed at08A2B368 RA08A2B4AC SP09FABD90 UID109, including
+all six stack saves. Trace local/reports/sound-container-first.log.
+
+Added SoundContainerLinks226 with complete getter08A2B368/8, presence query
+08A2B370/70, setter08A2B3FC/8 and cursor reset08A2B45C/24. Actual distinct
+sentinels08B14530/08B14540 have zero record links and the cursor starts zero.
+Original code executes nine getters, two resets, one setter and one query,
+then requests list cleanup08A28FBC RA08926F74 SP09FABDB0 UID109. Complete final
+CPU/RAM and retained first-getter boundary passed, including nested frame
+writes and restored registers. No container fields or branches were forced.
+Trace local/reports/sound-container-links-first.log.
+
+Existing allocator/mutex/old-payload/write-bound checks still pass before the
+new continuation. Snapshotting there establishes a baseline after bounded ABI
+verification; it does not independently predict allocator volatile registers.
+The new exact RAM comparison permits no heap/global changes. All saved thread
+contexts and time16684/deadlines16800/17684/41684 remain intact. Temporary
+sentinel08B83BF0 is still allocated; cleanup has not executed.
+
+Both builds passed utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites. Standalone checker headers
+passed all usual warnings. No new compile/runtime failure occurred; shared
+services and scheduler unchanged. Inspected cleanup08A28FBC/D0 and clear
+08A28F14/A0, including the excluded loop08A28FB4. Cleanup depends on native
+free08931530, not yet in the corpus. Next: inspect/add complete cleanup/free
+dependencies and verify real sentinel release and heap restoration. Nonempty
+records/playback remain unverified. No interpreter/JIT, live keyboard binding,
+tracked game files or publication. Review: docs/sound-container-review.md.

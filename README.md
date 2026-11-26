@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
-Status, 2026-11-22: **boot investigation; no runnable game port or title screen**.
-The 221-routine main-continuation probe executes startup, memory management,
+Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
+The 226-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -14,8 +14,10 @@ input record. Original input calculations and object predicates execute,
 followed by the sound manager getter, its empty-list update and the secondary
 sound-state getter. The larger sound-state update starts and its original
 selection helper returns on the actual empty-root path. Record reconciliation
-constructs its temporary list through the original allocator and reaches the
-next container routine. See the
+constructs its temporary list through the original allocator, executes the
+empty-container traversal, resets its cursor and reaches the original list
+cleanup request. The temporary sentinel is still allocated at that boundary.
+See the [sound container continuation review](docs/sound-container-review.md),
 [temporary-list allocation review](docs/sound-temporary-list-review.md),
 [sound-state startup review](docs/sound-state-startup-review.md) and
 [sound manager continuation review](docs/sound-manager-update-review.md). Earlier
