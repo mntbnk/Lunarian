@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 232-routine main-continuation probe executes startup, memory management,
+The 234-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -18,8 +18,11 @@ constructs its temporary list through the original allocator, executes the
 empty-container traversal, resets its cursor and releases the temporary sentinel
 through native cleanup/free code. The original heap partition is restored.
 The zero-cursor iterator returns normally, a third empty-container pass runs,
-and the existing collection's predicate/getter reach its next update.
-See the [record iteration review](docs/sound-record-iteration-review.md),
+and the existing collection's update acquires its modeled PSP lightweight mutex.
+Its first empty-container clear returns, reaching the next container operation
+with the lock still held. See the
+[collection update and locking review](docs/sound-collection-update-review.md),
+[record iteration review](docs/sound-record-iteration-review.md),
 [native cleanup review](docs/sound-list-cleanup-review.md),
 [sound container continuation review](docs/sound-container-review.md),
 [temporary-list allocation review](docs/sound-temporary-list-review.md),

@@ -4237,3 +4237,40 @@ already compiled object-sync lock08931F54; the collection's real service effects
 and further container helpers need explicit checks next. Nonzero-cursor records
 and playback remain unverified. No interpreter/JIT, live keyboard binding,
 tracked game files or publication. Review: docs/sound-record-iteration-review.md.
+
+### Collection update, lightweight mutex and empty clear — 2026-11-27
+
+Added SoundCollectionUpdate233 with complete08927E20/2F4, including return
+delay slot and excluding loop08928114. Retained exact previous collection
+entry. Original wrapper08931F54 dispatches type2 to existing method089323DC,
+then the existing Kernel_Library host service locks collection UID2005.
+Actual sync08B18500, workarea08B18518, ownerUID109. Independently predicted
+all update/wrapper/method stack effects and complete CPU/RAM before/after
+the import and at08A2BED0 RA08927E54 SP09FABDE0 UID109. Nesting count becomes1;
+workarea count/owner becomes1/109. No object/descriptor/handler was replaced.
+Trace local/reports/sound-collection-update-first.log.
+
+Added SoundCollectionClear234 with complete08A2BED0/A0, excluding adjacent
+loop08A2BF70. Actual third container08B18270 has sentinel08B182C0, zero record
+link and zero count. Original empty clear runs and retains its persistent
+sentinel. Exact clear-entry and final whole CPU/RAM checks include all four
+stack saves, defined stores, restored registers and next container argument.
+Next stop08A2C230 RA08927E5C SP09FABDE0 UID109. The collection mutex/nesting
+remain held at1/109/1; its release is not yet verified. Trace:
+local/reports/sound-collection-clear-first.log.
+
+The collection import has a separate expected workarea/caller and complete
+publication check; existing manager allocation/free mutex checks still require
+their two balanced pairs. Unexpected imports still fail. Host PSP service
+model and scheduler/framework unchanged, with no Windows mutex or parallel
+guest execution introduced. Real temporary free, exact heap headers, old live
+payloads, all saved contexts and time16684/deadlines16800/17684/41684 still pass.
+Both full builds passed utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites. Standalone checker headers
+pass all usual warnings. No new native compile/runtime failure occurred.
+
+Next: inspect/add complete container update08A2C230/C8 through08A2C2F4, excluding
+loop08A2C2F8, then follow remaining collection work and verify lock release.
+Nonempty removals, contention and playback remain unverified. No interpreter/
+JIT, live keyboard binding, tracked game files or publication. Review:
+docs/sound-collection-update-review.md.
