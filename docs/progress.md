@@ -4206,3 +4206,34 @@ binding, tracked game files or publication. Review: docs/sound-list-cleanup-revi
 
 Final native rebuild passed with exact manager/header byte restoration as well
 as all earlier checks. Evidence: local/reports/sound-list-cleanup-final.log.
+
+### Zero-cursor iteration and existing collection route — 2026-11-27
+
+Added SoundRecordIteration230 with complete08A2B6B4/64, including return delay
+slot and excluding the next function. Original zero-cursor branch returns0,
+then the caller selects its third empty-container pass. Kept exact iterator
+entry CPU/RAM and independently predicted its16-byte stack effect and caller
+branch. Each of the three container passes now has its own snapshot/counts;
+the second and third use six getters, one reset and one setter, with no query.
+First run passed at08927A00 RA08927628 SP09FABE00 UID109.
+Trace: local/reports/sound-record-iteration-first.log.
+
+Added SoundCollectionRoute232 with complete predicate08927A00/28 and getter
+08927A28/10. Actual root08B17D00 and object08B17D20 are initialized; original
+code follows them without zeroing data or forcing absence. Exact predicate
+entry, getter entry and final whole CPU/RAM predictions pass. Next stop
+08927E20 RA08927640 SP09FABE00 UID109. Trace:
+local/reports/sound-collection-route-first.log. No memory writes were allowed
+from either accessor. Existing real cleanup/free, exact heap headers, old live
+payloads, all saved contexts and time16684/deadlines16800/17684/41684 remain
+checked and pass.
+
+Both full builds passed utility/storage/configuration/preferences, all seven
+controller suites and keyboard-state prerequisites. Standalone checker headers
+pass all usual warnings. No new compile/runtime failure occurred; shared
+services/scheduler/framework unchanged. Inspected next collection update
+08927E20/2F4 through08928110, excluding loop08928114. Its first call uses the
+already compiled object-sync lock08931F54; the collection's real service effects
+and further container helpers need explicit checks next. Nonzero-cursor records
+and playback remain unverified. No interpreter/JIT, live keyboard binding,
+tracked game files or publication. Review: docs/sound-record-iteration-review.md.

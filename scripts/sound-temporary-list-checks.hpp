@@ -34,8 +34,10 @@ struct SoundTemporaryListChecks {
         if(pc==0x08a2b480 && rt.has_function(pc)){
             ++container_passes;
             if(container_passes==1){verify_allocation(rt);container_checks=std::make_unique<SoundContainerChecks>(rt);}
-            else{require(container_passes==2 && bool(cleanup_checks),"one container pass after cleanup");
-                verify_release(rt);cleanup_checks->verify_return(rt,container);container_checks=std::make_unique<SoundContainerChecks>(rt,true);}
+            else if(container_passes==2){require(bool(cleanup_checks),"container pass after cleanup");
+                verify_release(rt);cleanup_checks->verify_return(rt,container);container_checks=std::make_unique<SoundContainerChecks>(rt,2);}
+            else{require(container_passes==3 && rt.has_function(0x08a2b6b4) && bool(container_checks),"one container pass after zero iteration");
+                container_checks->verify(rt);container_checks=std::make_unique<SoundContainerChecks>(rt,3);}
         }
         if(pc==0x08a28fbc && rt.has_function(pc)){
             require(bool(container_checks) && !cleanup_checks,"one cleanup entry");container_checks->verify(rt);
@@ -105,12 +107,14 @@ struct SoundTemporaryListChecks {
         std::cout<<"Native temporary list allocated sentinel "<<std::hex<<predicted_node<<"; heap accounting, old live payloads, write bounds and caller ABI passed\n";
     }
     const char *expected_stop(psprecomp::Runtime &rt) const {
+        if(rt.has_function(0x08927a00))return "No recompiled function registered at 0x08927E20";
+        if(rt.has_function(0x08a2b6b4))return "No recompiled function registered at 0x08927A00";
         if(rt.has_function(0x08931530))return "No recompiled function registered at 0x08A2B6B4";
         if(rt.has_function(0x08a2b368))return "No recompiled function registered at 0x08A28FBC";
         return rt.has_function(0x08a2b480)?"No recompiled function registered at 0x08A2B368":"No recompiled function registered at 0x08A2B480";
     }
     void verify(psprecomp::Runtime &rt){
-        if(rt.has_function(0x08931530))require(container_passes==2 && cleanup_checks && locks==2 && unlocks==2 && service_locks==2 && service_unlocks==2 && !service_cpu,"complete allocation/free mutex chain");
+        if(rt.has_function(0x08931530))require(container_passes==(rt.has_function(0x08a2b6b4)?3u:2u) && cleanup_checks && locks==2 && unlocks==2 && service_locks==2 && service_unlocks==2 && !service_cpu,"complete allocation/free mutex chain");
         if(rt.has_function(0x08a2b480)){require(bool(container_checks),"checked container entry");container_checks->verify(rt);}
         else verify_allocation(rt);
     }
