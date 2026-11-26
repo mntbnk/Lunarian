@@ -3,6 +3,7 @@
 #include "thread-services.hpp"
 #include <cstring>
 #include "sound-container-checks.hpp"
+#include "sound-list-cleanup-checks.hpp"
 namespace ff4 {
 // The allocator has its own native tests. This checks its real caller, heap
 // conservation and write bounds, without claiming exact volatile registers.
@@ -16,6 +17,8 @@ struct SoundTemporaryListChecks {
     std::optional<psprecomp::AllegrexContext> service_cpu;
     std::vector<std::uint8_t> service_ram;
     std::unique_ptr<SoundContainerChecks> container_checks;
+    std::unique_ptr<SoundListCleanupChecks> cleanup_checks;
+    unsigned container_passes=0;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native temporary list mismatch: ")+why);}
     SoundTemporaryListChecks(psprecomp::Runtime &rt,const ThreadServices &threads,
         const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &ram):entry(cpu),before(ram){
@@ -29,17 +32,26 @@ struct SoundTemporaryListChecks {
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x08a2b480 && rt.has_function(pc)){
-            require(!container_checks,"one container update entry");verify_allocation(rt);
-            container_checks=std::make_unique<SoundContainerChecks>(rt);
+            ++container_passes;
+            if(container_passes==1){verify_allocation(rt);container_checks=std::make_unique<SoundContainerChecks>(rt);}
+            else{require(container_passes==2 && bool(cleanup_checks),"one container pass after cleanup");
+                verify_release(rt);cleanup_checks->verify_return(rt,container);container_checks=std::make_unique<SoundContainerChecks>(rt,true);}
+        }
+        if(pc==0x08a28fbc && rt.has_function(pc)){
+            require(bool(container_checks) && !cleanup_checks,"one cleanup entry");container_checks->verify(rt);
+            cleanup_checks=std::make_unique<SoundListCleanupChecks>(rt);
         }
         if(container_checks)container_checks->observe(rt,cpu,pc);
+        if(cleanup_checks)cleanup_checks->observe(rt,cpu,pc);
         if(pc==0x08a28dcc){++constructors;require(constructors==1 && ThreadServices::same_context(cpu,entry) &&
             std::equal(before.begin(),before.end(),rt.memory().bytes().begin()),"constructor exact entry CPU/RAM");}
-        if(pc==0x089319dc){++locks;require(constructors==1 && cpu.gpr[31]==0x08a28ea4,"constructor lock caller");}
+        if(pc==0x089319dc){++locks;require(constructors==1 && locks==(cleanup_checks?2u:1u) &&
+            cpu.gpr[31]==(cleanup_checks?0x08a2902cu:0x08a28ea4u),"constructor/cleanup lock caller");}
         if(pc==0x089312ec){++allocations;require(constructors==1 && locks==1 && allocations==1 && cpu.gpr[4]==16 &&
             cpu.gpr[5]==0 && cpu.gpr[6]==0 && cpu.gpr[31]==0x08a28ec8 && (rt.memory().load32(manager+20)&1),"real 16-byte allocation request");}
-        if(pc==0x0893195c){++unlocks;require(allocations==1 && cpu.gpr[31]==0x08a28edc &&
-            cpu.gpr[17]==predicted_node && rt.memory().load32(manager+20)==flags,"allocation pointer and mode restoration");}
+        if(pc==0x0893195c){++unlocks;require(allocations==1 && unlocks==(cleanup_checks?2u:1u) &&
+            cpu.gpr[31]==(cleanup_checks?0x08a29044u:0x08a28edcu) && cpu.gpr[17]==(cleanup_checks?cleanup_checks->list:predicted_node) &&
+            rt.memory().load32(manager+20)==flags,"allocation/cleanup unlock and mode restoration");}
         if(pc==0x08a2f908 || pc==0x08a2f900){
             const bool lock=pc==0x08a2f908;
             require(!service_cpu && constructors==1 && cpu.gpr[4]==0x08af3f08 && cpu.gpr[5]==1 &&
@@ -93,12 +105,37 @@ struct SoundTemporaryListChecks {
         std::cout<<"Native temporary list allocated sentinel "<<std::hex<<predicted_node<<"; heap accounting, old live payloads, write bounds and caller ABI passed\n";
     }
     const char *expected_stop(psprecomp::Runtime &rt) const {
+        if(rt.has_function(0x08931530))return "No recompiled function registered at 0x08A2B6B4";
         if(rt.has_function(0x08a2b368))return "No recompiled function registered at 0x08A28FBC";
         return rt.has_function(0x08a2b480)?"No recompiled function registered at 0x08A2B368":"No recompiled function registered at 0x08A2B480";
     }
     void verify(psprecomp::Runtime &rt){
+        if(rt.has_function(0x08931530))require(container_passes==2 && cleanup_checks && locks==2 && unlocks==2 && service_locks==2 && service_unlocks==2 && !service_cpu,"complete allocation/free mutex chain");
         if(rt.has_function(0x08a2b480)){require(bool(container_checks),"checked container entry");container_checks->verify(rt);}
         else verify_allocation(rt);
+    }
+    void verify_release(psprecomp::Runtime &rt){
+        require(cleanup_checks && allocations==1 && locks==2 && unlocks==2 && service_locks==2 && service_unlocks==2 && !service_cpu,"release chain counts");
+        const auto after=inspect_manager(rt,manager,size);
+        require(after.used==heap.used && after.free==heap.free && after.blocks.size()==heap.blocks.size(),"restored heap totals and block count");
+        for(std::size_t i=0;i<heap.blocks.size();++i)require(after.blocks[i].header==heap.blocks[i].header && after.blocks[i].size==heap.blocks[i].size && after.blocks[i].used==heap.blocks[i].used,"restored complete heap partition");
+        auto &mem=rt.memory();const auto base=psprecomp::GuestMemory::kPhysicalBase;
+        const auto manager_offset=manager-base;
+        require(std::equal(before.begin()+manager_offset,before.begin()+manager_offset+64,mem.bytes().begin()+manager_offset),"restored manager header bytes");
+        for(const auto &block:heap.blocks){const auto at=block.header-base;
+            require(std::equal(before.begin()+at,before.begin()+at+16,mem.bytes().begin()+at),"restored original block header bytes");}
+        require(!mem.load32(entry.gpr[4]+8) && mem.load32(manager+20)==flags,"cleared sentinel link and allocation mode");
+        for(const auto &block:heap.blocks)if(block.used){const auto at=block.header+16-base;
+            require(std::equal(before.begin()+at,before.begin()+at+block.size,mem.bytes().begin()+at),"old live payload after free");}
+        const auto upper=entry.gpr[4]+16-base,end=stack+stack_size-base;
+        require(upper<=end && end<=before.size() && std::equal(before.begin()+upper,before.begin()+end,mem.bytes().begin()+upper),"caller stack above temporary list after cleanup");
+        auto allowed=[&](unsigned address){
+            if((address>=stack && address<stack+stack_size) || (address>=manager && address<manager+64) ||
+               (address>=predicted_node && address<predicted_node+32))return true;
+            return std::any_of(heap.blocks.begin(),heap.blocks.end(),[&](const auto &block){return address>=block.header && address<block.header+16;});
+        };
+        for(std::size_t i=0;i<before.size();++i)if(before[i]!=mem.bytes()[i])require(allowed(static_cast<unsigned>(i)+base),"cleanup write outside metadata/released sentinel and split header/owned stack");
+        std::cout<<"Native sentinel release restored the complete pre-allocation heap partition; old payloads, upper stack and write bounds passed\n";
     }
 };
 }

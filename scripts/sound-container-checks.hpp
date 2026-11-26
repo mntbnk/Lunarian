@@ -8,8 +8,8 @@ struct SoundContainerChecks {
     psprecomp::AllegrexContext first_cpu;
     std::vector<std::uint8_t> first_ram;
     unsigned getter_entries=0,resets=0,setters=0,queries=0;
-    bool links;
-    SoundContainerChecks(psprecomp::Runtime &rt):expected(rt.cpu()),links(rt.has_function(0x08a2b368)){
+    bool links,second;
+    SoundContainerChecks(psprecomp::Runtime &rt,bool second_pass=false):expected(rt.cpu()),links(rt.has_function(0x08a2b368)),second(second_pass){
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());
         const auto container=expected.gpr[4],frame=expected.gpr[29]-32;
         auto put=[&](unsigned address,unsigned value){std::memcpy(ram.data()+address-psprecomp::GuestMemory::kPhysicalBase,&value,4);};
@@ -26,12 +26,18 @@ struct SoundContainerChecks {
             std::cout<<"Sound container sentinels head="<<std::hex<<head<<" tail="<<tail<<'\n';
             // Original empty branches traverse the tail then head, reset the
             // cursor twice and return zero from the presence query.
-            put(frame-16,0x08a2b67c);put(frame+16,0x08926d90);
+            put(frame-16,0x08a2b67c);if(!second)put(frame+16,0x08926d90);
             put(container+8,0);put(tail+12,0);
             expected=rt.cpu();expected.set_gpr(2,0);expected.set_gpr(4,frame+32);
             expected.set_gpr(5,2);expected.set_gpr(6,0);expected.set_gpr(7,0);
             expected.set_gpr(16,0xffffffff);expected.set_gpr(18,0);
             expected.set_gpr(31,0x08926f74);expected.pc=0x08a28fbc;
+            if(second){
+                expected=rt.cpu();expected.set_gpr(2,0);expected.set_gpr(4,container);expected.set_gpr(5,0);expected.set_gpr(6,0);
+                expected.set_gpr(8,container);expected.set_gpr(21,0xffffffff);expected.set_gpr(23,2);expected.set_gpr(30,0x08ad0000);
+                expected.set_fpr_bits(22,0);expected.set_fpr_bits(26,0x3ecccccd);
+                expected.set_gpr(31,0x0892703c);expected.pc=0x08a2b6b4;
+            }
         }
     }
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native sound container mismatch: ")+why);}
@@ -46,8 +52,8 @@ struct SoundContainerChecks {
     void verify(psprecomp::Runtime &rt){
         require(ThreadServices::same_context(rt.cpu(),expected),"container continuation complete CPU");
         require(std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()),"container continuation complete RAM");
-        if(links){require(getter_entries==9 && resets==2 && setters==1 && queries==1,"empty sentinel native helper call counts");
-            std::cout<<"Original empty-container traversal, cursor resets and presence query reached list cleanup; complete CPU/RAM passed\n";}
+        if(links){require(getter_entries==(second?6u:9u) && resets==(second?1u:2u) && setters==1 && queries==(second?0u:1u),"empty sentinel native helper call counts");
+            std::cout<<(second?"Second original container update reached record iteration; complete CPU/RAM passed\n":"Original empty-container traversal, cursor resets and presence query reached list cleanup; complete CPU/RAM passed\n");}
         else std::cout<<"Original sound container reached its first link getter; complete CPU/RAM and six stack saves passed\n";
     }
 };

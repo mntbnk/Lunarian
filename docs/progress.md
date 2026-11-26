@@ -4165,3 +4165,44 @@ free08931530, not yet in the corpus. Next: inspect/add complete cleanup/free
 dependencies and verify real sentinel release and heap restoration. Nonempty
 records/playback remain unverified. No interpreter/JIT, live keyboard binding,
 tracked game files or publication. Review: docs/sound-container-review.md.
+
+### Native temporary-list cleanup and heap restoration — 2026-11-27
+
+Added SoundListCleanup229 with complete clear08A28F14/A0, cleanup08A28FBC/D0
+and free08931530/180. Verified boundaries/return delay slots and excluded
+adjacent loop/function bodies. Original flag2 cleanup clears the empty list,
+locks the manager, frees sentinel08B83BF0, unlocks, clears list+8 and leaves
+the stack-list object in place. One actual allocation and one actual free;
+neither service return nor guest data was fabricated.
+
+Retained exact previous container checkpoint, then independently predicted
+whole CPU/RAM at the free entry including cleanup/clear/lock frames, count/
+owner/nesting counter and the actual free request. Existing exact mutex HLE
+checks now cover both allocation and cleanup lock/unlock pairs. After the
+real free/coalesce path, the full heap partition equals its original state:
+all block addresses, sizes, used/free identities, byte totals and block count.
+All old live payloads, upper caller stack and unrelated memory survived.
+Write bounds permit only metadata, released sentinel/dead split header and
+the worker's stack. Caller-clobbered integer/HI/LO state retains explicit ABI
+scope; saved state and complete FPU/VFPU remain checked.
+
+Reconciliation returns through its real epilogue. The outer sound-state update
+runs its second container pass: six getters, one reset, one setter, no presence
+query. Its separate complete CPU/RAM prediction passes through the original
+float-constant setup to08A2B6B4 RA0892703C SP09FABE00 UID109. Time16684 and
+deadlines16800/17684/41684 and all saved contexts remain intact. Evidence:
+local/reports/sound-list-cleanup-first.log. No new native compile/runtime
+failure. Two initial checker indentation warnings were fixed; standalone
+headers now pass all usual warnings. Full build prerequisites passed utility/
+storage/configuration/preferences, all seven controller suites and keyboard
+state tests. No shared service/scheduler implementation changed.
+
+Final review added exact restoration of the manager64-byte header and every
+original block16-byte header; native rebuild checks those without repeating
+unchanged shared suites. Next: complete08A2B6B4/64 on its actual zero cursor,
+then follow the outer update. Nonempty deletion, invalid frees, repeated
+gameplay cycles and playback remain unverified. No interpreter/JIT, live key
+binding, tracked game files or publication. Review: docs/sound-list-cleanup-review.md.
+
+Final native rebuild passed with exact manager/header byte restoration as well
+as all earlier checks. Evidence: local/reports/sound-list-cleanup-final.log.
