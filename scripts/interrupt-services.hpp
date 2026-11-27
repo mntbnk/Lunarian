@@ -1,9 +1,11 @@
 #pragma once
 #include "psprecomp/runtime.hpp"
 namespace ff4 {
-// One modeled CPU per runtime. No interrupt sources/delivery are implemented.
+// One modeled CPU mask/context. Bounded GE finish delivery is owned by its
+// separate dispatcher; this is not a general PSP interrupt controller.
 struct InterruptServices {
     bool enabled=true;
+    bool in_interrupt=false;
     unsigned suspends=0,resumes=0;
     void bind(psprecomp::Runtime &rt) {
         rt.register_hle("Kernel_Library",0x092968f4,

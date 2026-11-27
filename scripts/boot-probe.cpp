@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
         ff4::PartitionServices partitions{threads.memory};
         ff4::StdioServices stdio;
         ff4::InterruptServices interrupts;
-        threads.can_handoff=[&interrupts] {return interrupts.enabled;};
+        threads.can_handoff=[&interrupts] {return interrupts.enabled && !interrupts.in_interrupt;};
         ff4::LwMutexServices mutexes;
         mutexes.current_thread=[&threads] {
             std::uint32_t id=0;
@@ -431,7 +431,7 @@ int main(int argc, char **argv) {
                                             if(dev_resume)ff4::check_native_system_preferences(runtime,threads);
 #endif
 #ifdef FF4_CONTROLLER_READ_PROBE
-                                            if(dev_resume)ff4::check_native_startup_read(runtime,threads,&semaphore_state,&memory_stick);
+                                            if(dev_resume)ff4::check_native_startup_read(runtime,threads,&semaphore_state,&memory_stick,&interrupts);
 #endif
                                             return 10;
                                         }

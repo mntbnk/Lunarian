@@ -5128,3 +5128,26 @@ list35000001/token0, FINISH08AFE404/END08AFE408, descriptor finish08A0FEE8 arg
 Timers, ready Main and input/COModule unchanged. Next bounded original finish
 interrupt execution/restoration, using primary PPSSPP GeIntrHandler and
 GPUCommon FINISH/END code as ABI context, not substitute code.
+
+## 2026-11-27 — actual recompiled finish callback and exact IRQ restoration
+
+Fast ge-finish-callback-first.log passes280 bodies/217 wrappers. Added original
+52-byte callback08A0FEE8. Bounded dispatcher reserves1024-byte scratch through
+real UserMemory allocator, masks IRQs/marks interrupt context, sets SDK6 ABI
+(token0, descriptor arg08AF6150, third argEND+4=08AFE40C), runs original actual
+empty-user-handler path and verified host kernel-return boundary. Complete CPU/
+RAM/VRAM match original prologue/return; full interrupted context/scratch/arena
+reservations restored, IRQ state restored, event removed and list completed.
+Native caller still saved at08A10070; time33367, other threads/input unaffected.
+This diagnostic publishes completion after verified callback return, a more
+restrictive boundary than reference interrupt-start publication; no timing or
+general interrupt-stack fidelity is claimed. Unknown user handlers/nesting refuse.
+
+Dispatcher synthetic tests pass SDK old/new arg policy, real pending event,
+reserved stack/exact restoration, seven atomic begin refusals and unsafe-return
+in-flight preservation (ge-finish-dispatch-tests-corrected.log). First fixture
+compile tried a capturing function-pointer callback; used noncapturing fixture
+with explicit state-check HLE. First native checker compile mixed unlike auto
+declaration types; split declarations. Corrected builds and native execution
+passed; receipts kept. No guest instruction/result altered to resolve errors.
+Next execute actual finish continuation through saved frames/IRQ pair and caller.

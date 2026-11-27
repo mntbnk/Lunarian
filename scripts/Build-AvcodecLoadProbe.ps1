@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish,[switch]$NextObjectConstruct,[switch]$NextObjectConfigure,[switch]$GeInit,[switch]$GeEdramQuery,[switch]$GuStateReset,[switch]$GuEventFlagCreate,[switch]$GuCallbacks,[switch]$GuStateList,[switch]$GuListSync,[switch]$GuDrawSync,[switch]$GuListStart,[switch]$GuStalledEnqueue,[switch]$GuDither,[switch]$GuDefaults,[switch]$GuBuffers,[switch]$GuDisplayWait,[switch]$GuDisplayAudio,[switch]$GuIdleSemaphore,[switch]$GuNeutralInput,[switch]$MainSecondMetadata,[switch]$MainStorageReturn,[switch]$StorageProtection,[switch]$MainLoopWait,[switch]$MainIdleVblank,[switch]$DisplayReturn,[switch]$GuDepthBuffer,[switch]$GuDisableState,[switch]$GuDepthRange,[switch]$GuScreenOffset,[switch]$GuEnableState,[switch]$GuViewport,[switch]$GuNearFar,[switch]$GuScissor,[switch]$GuRasterDefaults,[switch]$GuTextureDefaults,[switch]$GuFinish,[switch]$GeStallUpdate)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish,[switch]$NextObjectConstruct,[switch]$NextObjectConfigure,[switch]$GeInit,[switch]$GeEdramQuery,[switch]$GuStateReset,[switch]$GuEventFlagCreate,[switch]$GuCallbacks,[switch]$GuStateList,[switch]$GuListSync,[switch]$GuDrawSync,[switch]$GuListStart,[switch]$GuStalledEnqueue,[switch]$GuDither,[switch]$GuDefaults,[switch]$GuBuffers,[switch]$GuDisplayWait,[switch]$GuDisplayAudio,[switch]$GuIdleSemaphore,[switch]$GuNeutralInput,[switch]$MainSecondMetadata,[switch]$MainStorageReturn,[switch]$StorageProtection,[switch]$MainLoopWait,[switch]$MainIdleVblank,[switch]$DisplayReturn,[switch]$GuDepthBuffer,[switch]$GuDisableState,[switch]$GuDepthRange,[switch]$GuScreenOffset,[switch]$GuEnableState,[switch]$GuViewport,[switch]$GuNearFar,[switch]$GuScissor,[switch]$GuRasterDefaults,[switch]$GuTextureDefaults,[switch]$GuFinish,[switch]$GeStallUpdate,[switch]$GeFinishCallback)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,7 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($GeFinishCallback){$GeStallUpdate=$true}
 if($GeStallUpdate){$GuFinish=$true}
 if($GuFinish){$GuTextureDefaults=$true}
 if($GuTextureDefaults){$GuRasterDefaults=$true}
@@ -143,6 +144,7 @@ if($GuRasterDefaults){$out=Join-Path $root 'local/gu-raster-defaults-native'}
 if($GuTextureDefaults){$out=Join-Path $root 'local/gu-texture-defaults-native'}
 if($GuFinish){$out=Join-Path $root 'local/gu-finish-native'}
 if($GeStallUpdate){$out=Join-Path $root 'local/ge-stall-update-native'}
+if($GeFinishCallback){$out=Join-Path $root 'local/ge-finish-callback-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -286,6 +288,7 @@ try{
     if($GuTextureDefaults){ @('gu_tex_level_mode,0x08A0F89C,0x58','gu_tex_slope,0x08A0F8F4,0x2C','gu_context_field_d4,0x08A0F704,0x10','gu_context_field_d0,0x08A0F6F4,0x10','gu_tex_filter,0x08A0F870,0x2C','gu_front_face,0x08A0F820,0x28','gu_write_front_face,0x08A0FC8C,0x2C') | Add-Content -LiteralPath "$out/functions.csv"}
     if($GuFinish){ @('gu_finish,0x08A0F3F8,0x1C','gu_finish_id,0x08A0ED04,0x248','gu_update_stall,0x08A10028,0x58') | Add-Content -LiteralPath "$out/functions.csv"}
     if($GeStallUpdate){ & "$PSScriptRoot/Test-GeStallUpdate.ps1"; $extraFlags += '-DFF4_GE_STALL_UPDATE_PROBE' }
+    if($GeFinishCallback){ & "$PSScriptRoot/Test-GeFinishDispatch.ps1"; $extraFlags += '-DFF4_GE_FINISH_CALLBACK_PROBE'; 'gu_finish_callback,0x08A0FEE8,0x34' | Add-Content -LiteralPath "$out/functions.csv"}
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){

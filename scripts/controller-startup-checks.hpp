@@ -7,8 +7,9 @@
 #include "main-second-metadata-checks.hpp"
 #include "display-mode-return-checks.hpp"
 #include "ge-stall-update-checks.hpp"
+#include "ge-finish-callback-checks.hpp"
 namespace ff4 {
-inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr){
+inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr){
     (void)semaphores;
 #ifdef FF4_DISPLAY_MODE_WAIT_PROBE
     threads.allow_idle_delay=true;
@@ -279,6 +280,12 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_ge_stall_update(rt,threads,ge,list_checks->next_object_checks->ge_checks->callbacks.state);
     check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
         "stall processing preserves unread input and contended module semaphore");
+#ifdef FF4_GE_FINISH_CALLBACK_PROBE
+    check(interrupts!=nullptr,"actual interrupt mask/context");
+    check_native_ge_finish_callback(rt,threads,*interrupts,ge,list_checks->next_object_checks->ge_checks->callbacks.state);
+    check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
+        "finish callback preserves unread input and contended module semaphore");
+#endif
 #endif
 #endif
 #endif

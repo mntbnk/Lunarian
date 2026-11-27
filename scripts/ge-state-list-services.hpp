@@ -46,7 +46,7 @@ struct GeStateListServices {
         std::map<std::uint32_t,List> lists;
         std::uint32_t next_id=0x35000000;
         unsigned submissions=0,refused=0;
-        unsigned stall_updates=0;
+        unsigned stall_updates=0,delivered_finish=0;
         std::optional<FinishInterrupt> pending_finish;
     };
     std::shared_ptr<State> state=std::make_shared<State>();
