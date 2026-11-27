@@ -2,6 +2,7 @@
 #include "ge-edram-services.hpp"
 #include "event-flag-services.hpp"
 #include "ge-callback-services.hpp"
+#include "ge-state-list-services.hpp"
 #include "thread-services.hpp"
 #include <cstring>
 #include <iostream>
@@ -26,6 +27,11 @@ struct GeInitChecks {
     std::vector<std::uint8_t> callback_ram;
     bool registering=false,callback_pending=false;
     unsigned callback_requests=0,callback_publications=0;
+    GeStateListServices state_lists;
+    psprecomp::AllegrexContext list_cpu;
+    std::vector<std::uint8_t> list_ram;
+    bool executing=false,list_pending=false;
+    unsigned list_requests=0,list_publications=0;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GE init mismatch: ")+why);}
     GeInitChecks(psprecomp::Runtime &rt):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());vram=rt.memory().vram_bytes();
@@ -78,8 +84,16 @@ struct GeInitChecks {
         expected.set_gpr(16,0);expected.set_gpr(31,0x08a0ea18);expected.pc=0x08a2f678;
         put(0x08af61a0,0);
 #endif
+#ifdef FF4_GE_STATE_LIST_PROBE
+        require(registering,"GE state list requires retained callback registration");
+        executing=true;list_cpu=expected;list_ram=ram;state_lists.bind(rt);
+        expected.set_gpr(2,0x35000000);expected.set_gpr(4,0x35000000);expected.set_gpr(16,0x35000000);
+        expected.set_gpr(31,0x08a0ea30);expected.pc=0x08a2f650;put(0x08af6198,0x35000000);
+#endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(executing && pc==0x08a2f678){++list_requests;require(list_requests==1 && ThreadServices::same_context(cpu,list_cpu) &&
+            rt.memory().bytes()==list_ram && rt.memory().vram_bytes()==vram,"GE list entry complete CPU/RAM/VRAM");list_pending=true;}
         if(registering && pc==0x08a2f670){++callback_requests;require(callback_requests==1 && ThreadServices::same_context(cpu,callback_cpu) &&
             rt.memory().bytes()==callback_ram && rt.memory().vram_bytes()==vram,"GE callback entry complete CPU/RAM/VRAM");callback_pending=true;}
         if(creating && pc==0x08a2f7d8){++flag_requests;require(flag_requests==1 && ThreadServices::same_context(cpu,flag_cpu) &&
@@ -91,6 +105,10 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM query entry complete CPU/RAM/VRAM");pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        if(list_pending){auto published=list_cpu;published.set_gpr(2,0x35000000);
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==list_ram && rt.memory().vram_bytes()==vram,"GE list return complete CPU/RAM/VRAM");
+            verify_state_list();++list_publications;list_pending=false;return;
+        }
         if(callback_pending){auto published=callback_cpu;published.set_gpr(2,0);
             require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==callback_ram && rt.memory().vram_bytes()==vram,"GE callback return complete CPU/RAM/VRAM");
             require(callbacks.state->slots[0]==GeCallbackServices::Descriptor{0x08a0fe68,0x08af6150,0x08a0fee8,0x08af6150},"retained original GE callback descriptor");
@@ -106,15 +124,30 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM address publication complete CPU/RAM/VRAM");
         ++publications;pending=false;
     }
-    const char *expected_stop() const {return registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
+    void verify_state_list(){
+        const auto &state=*state_lists.state;const auto &registers=state.registers;
+        require(state.lists.size()==1 && state.lists.at(0x35000000)==GeStateListServices::List{0x08ab50a0,0x08ab53f0,212,true,true},"actual FINISH END list record");
+        unsigned defined=0;
+        for(unsigned command=0;command<256;++command)if(registers.commands[command]){
+            ++defined;const bool cursor=command==0x2a || command==0x3a || command==0x3c || command==0x3e || command==0x40;
+            require(*registers.commands[command]==((command<<24)|unsigned(cursor)),"zero state payload or advanced matrix cursor");
+        }
+        require(defined==212 && !registers.commands[4] && !registers.commands[0x0e] && !registers.commands[0xea],"212 distinct state-only commands");
+        auto first_zero=[](const auto &matrix){if(matrix.cursor!=1 || matrix.bits[0]!=0)return false;for(unsigned i=1;i<matrix.bits.size();++i)if(matrix.bits[i])return false;return true;};
+        require(first_zero(registers.bone) && first_zero(registers.world) && first_zero(registers.view) && first_zero(registers.projection) && first_zero(registers.texture),"five first matrix writes and untouched unknown elements");
+        require(!registers.vertex && !registers.index && !registers.offset && registers.texture_flushes==1 && registers.texture_syncs==1 && registers.empty_palette_loads==1,"address and empty palette/cache state");
+    }
+    const char *expected_stop() const {return executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
+        require(list_requests==unsigned(executing) && list_publications==unsigned(executing) && !list_pending && state_lists.state->submissions==unsigned(executing) && !state_lists.state->refused && state_lists.state->next_id==0x35000000+unsigned(executing),"GE state-list execution counts");
+        if(executing)verify_state_list();
         require(callback_requests==unsigned(registering) && callback_publications==unsigned(registering) && !callback_pending && callbacks.state->registrations==unsigned(registering) && !callbacks.state->refused,"GE callback registration counts");
         require(flag_requests==unsigned(creating) && flag_publications==unsigned(creating) && !flag_pending && event_flags.state->creates==unsigned(creating) && !event_flags.state->refused && event_flags.state->next_id==0x6000+unsigned(creating),"event flag calls and retained UID");
         require(ThreadServices::same_context(rt.cpu(),expected) && std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"GE init boundary complete CPU/RAM/VRAM");
         require(!rt.memory().load32(0x08af6180),"graphics not reported initialized");
-        std::cout<<"Original GE first-init branch reached "<<(registering?"display-list submission after retained GE callback registration":creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; no GE completion supplied\n";
+        std::cout<<"Original GE first-init branch reached "<<(executing?"list synchronization after processing 212 state-list words":registering?"display-list submission after retained GE callback registration":creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; "<<(executing?"state-only processing; rendering unavailable":"no GE completion supplied")<<'\n';
     }
 };
 }

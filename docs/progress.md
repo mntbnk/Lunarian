@@ -4486,3 +4486,52 @@ VCS command/backend reuse. No list executed or rendered. CPU remains AOT with
 no interpreter/JIT fallback; PSP GPU/services still require compatibility work.
 No framework changes, tools installed, tracked game files or publishing.
 Review and sources: docs/ge-callback-review.md.
+
+## 2026-11-27 — process initial GE state list, reach ListSync
+
+Implemented independent bounded GeStateListServices after inspecting actual
+VCS execute_ge_list/update_ge_transform_state and pinned PPSSPP command enum,
+software matrix/palette/texture operations and GPUCommon END/address handling.
+No source copied/linked. VCS default register retention alone does not prove
+streaming state semantics, so the new frontend explicitly processes matrix
+writes and masks/increments cursors. Unwritten fields remain unknown. Explicit
+cold diagnostic BASE/OFFSET0 policy; no claim of measured power-on defaults.
+
+Supports ordinary config, address and matrix writes, zero-block palette load,
+empty texture-cache flush/sync, and adjacent zero-token FINISH/END. Real work
+commits register state and a retained completed list before returning an ID.
+No fake unprocessed completion. Synchronous diagnostic policy, no GPU cycle
+charge or queue scheduling modeled. Transactional refusal is intentionally
+stricter than hardware prefix execution. Drawing, transfers, SIGNAL/control
+flow, nonempty palette loads, reserved matrix indices, stalls, callbacks and
+options remain unsupported; ListSync/DrawSync remain unbound.
+
+Test-GeStateList passes nonzero config/address effects, matrix bit patterns,
+identical streaming writes, preserved nonzero tails, number masks/last valid
+slots/nonwrapping cursors, terminal pair and lifecycle, empty palette/cache
+operations, aliases/distinct IDs, full CPU(main/FPU/VFPU)/RAM/VRAM, atomic bad
+command/argument/range/budget/capacity refusals, lifetime and unbound sync.
+Evidence: ge-state-list-tests-first.log and ge-state-list-tests-boundaries.log.
+A full build first failed before game-probe generation because overlapping
+test builds targeted the same executable and the Windows linker could not
+replace an in-use output (gu-state-list-first.log). Reran sequentially; all
+prerequisites, generation, compilation and native execution then passed.
+
+-GuStateList still244 AOT routines/217 wrappers. Real initialization list
+08AB50A0 consumed212 words, FINISH08AB53E8/END08AB53EC, nextPC08AB53F0. Checked
+212 distinct command images, five advanced matrix cursors/first writes with
+unknown tails preserved, zero derived addresses and empty cache/palette ops.
+Service entry/return and final full CPU/main-RAM/VRAM passed. Original AOT
+caller stores ID35000000 at08AF6198 then reaches unbound ListSync03444EB4,
+PC08A2F650 RA08A0EA30 SP09FABE40 UID109, mode0. Init flag remains0. Earlier
+heap/object/worker proofs and time16684/deadlines16800/17684/41684 unchanged.
+Evidence: local/reports/gu-state-list-retry.log. No native runtime failure.
+Headers compile with/without macros; whitespace and tracked-asset audits pass.
+
+Next: state-derived ListSync/DrawSync contracts with explicit timing/scheduling
+policy; then later command/renderer coverage and callback delivery. PPSSPP's
+service-cycle charges are approximate reference policy, not hardware timing
+measurements. CPU stays AOT with no interpreter/JIT fallback. GE words are
+interpreted hardware commands by a narrow compatibility frontend, with no
+renderer. No framework changes, tools installed, tracked game files or publish.
+Full review and sources: docs/ge-state-list-review.md.

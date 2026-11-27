@@ -1,5 +1,9 @@
 # Idle GE callback registration — 2026-11-27
 
+The later [state-list checkpoint](ge-state-list-review.md) processes the first
+initialization list and advances to ListSync. The profile below remains a
+reproducible unbound-enqueue boundary.
+
 ## Scope and reproduction
 
 `scripts/Build-AvcodecLoadProbe.ps1 -GuCallbacks -IsoPath '<own ISO>'` extends

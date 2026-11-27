@@ -26,9 +26,12 @@ object, publishes it and enters the first GE initialization branch. A tested
 address query returns the framework's backed PSP video-memory address. Original
 code resets five GU context records, creates a retained kernel event flag through
 the host service, stores its ID and registers a retained GE callback descriptor.
-Execution then reaches the first unbound graphics-list submission.
+A bounded GE frontend processes the first 212-word state-only list, including
+matrix writes and its FINISH/END pair. The game stores its list ID and reaches
+the unbound list-synchronization service. Drawing and GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
+[GE state-list review](docs/ge-state-list-review.md),
 [GE callback-registration review](docs/ge-callback-review.md),
 [GU reset and event-flag review](docs/gu-state-reset-review.md),
 [GE startup/backend assessment](docs/ge-startup-review.md),

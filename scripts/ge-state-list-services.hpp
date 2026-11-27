@@ -1,0 +1,113 @@
+#pragma once
+#include "psprecomp/runtime.hpp"
+#include <array>
+#include <map>
+#include <memory>
+#include <optional>
+namespace ff4 {
+// Bounded synchronous state-only GE frontend. No drawing, transfer, cache,
+// stall, callback or synchronization-service implementation is supplied.
+struct GeStateListServices {
+    template<unsigned Size> struct Matrix {
+        std::optional<unsigned> cursor;
+        std::array<std::optional<std::uint32_t>,Size> bits{};
+        bool operator==(const Matrix &)const=default;
+    };
+    struct Registers {
+        std::array<std::optional<std::uint32_t>,256> commands{};
+        Matrix<96> bone;Matrix<12> world,view,texture;Matrix<16> projection;
+        std::uint32_t vertex=0,index=0,offset=0;
+        unsigned texture_flushes=0,texture_syncs=0,empty_palette_loads=0;
+        // Explicit diagnostic cold-start address policy; other unwritten
+        // registers/matrix elements remain unknown rather than invented zeros.
+        Registers(){commands[0x10]=0x10000000;}
+        bool operator==(const Registers &)const=default;
+    };
+    struct List {
+        std::uint32_t start=0,next_pc=0;
+        unsigned words=0;
+        bool finish=false,completed=false;
+        bool operator==(const List &)const=default;
+    };
+    struct State {
+        Registers registers;
+        std::map<std::uint32_t,List> lists;
+        std::uint32_t next_id=0x35000000;
+        unsigned submissions=0,refused=0;
+    };
+    std::shared_ptr<State> state=std::make_shared<State>();
+    static bool plain_register(unsigned command){
+        return command==0x12 || (command>=0x15 && command<=0x28) ||
+            (command>=0x2c && command<=0x33) || (command>=0x36 && command<=0x38) ||
+            (command>=0x42 && command<=0x4d) || command==0x50 || command==0x51 ||
+            (command>=0x53 && command<=0x58) || (command>=0x5b && command<=0xb5) ||
+            (command>=0xb8 && command<=0xc3) || (command>=0xc5 && command<=0xca) ||
+            (command>=0xcd && command<=0xd0) || (command>=0xd2 && command<=0xe9) ||
+            command==0xeb || command==0xec || command==0xee;
+    }
+    template<unsigned Size> static bool matrix_write(Matrix<Size> &matrix,Registers &registers,
+                                                     unsigned command,unsigned number_command,unsigned data){
+        if(command==number_command){
+            matrix.cursor=data&(Size==96?0x7f:0xf);
+            registers.commands[command]=(command<<24)|*matrix.cursor;return true;
+        }
+        if(!matrix.cursor || *matrix.cursor>=Size)return false;
+        matrix.bits[*matrix.cursor]=data<<8;
+        ++*matrix.cursor;
+        registers.commands[number_command]=(number_command<<24)|*matrix.cursor;
+        registers.commands[command]=command<<24;return true;
+    }
+    // Transactional diagnostic policy: unsupported/malformed lists publish no
+    // partial register changes. Hardware may already have processed a prefix.
+    static bool process(const psprecomp::GuestMemory &memory,unsigned start,Registers &registers,List &list,std::string &error){
+        auto candidate=registers;List result;result.start=start;
+        auto fail=[&](const char *why){error=why;return false;};
+        if(!start || (start&3))return fail("GE state list address/alignment unsupported");
+        for(unsigned count=0;count<4096;++count){
+            const auto address=std::uint64_t(start)+count*4;
+            if(address>0xfffffffb || !memory.contains(static_cast<unsigned>(address),4))return fail("GE state list command range unsupported");
+            const auto word=memory.load32(static_cast<unsigned>(address)),command=word>>24,data=word&0xffffff;
+            if(result.finish && command!=0x0c)return fail("GE state list requires END immediately after FINISH");
+            ++result.words;result.next_pc=static_cast<unsigned>(address)+4;
+            candidate.commands[command]=word;
+            if(plain_register(command))continue;
+            switch(command){
+            case 0:case 0xff:break;
+            case 0x10:break;
+            case 0x13:candidate.offset=data<<8;break;
+            case 1:case 2:{
+                if(!candidate.commands[0x10])return fail("GE address requires defined BASE");
+                const auto value=(((((*candidate.commands[0x10])&0xf0000)<<8)|data)+candidate.offset)&0x0fffffff;
+                (command==1?candidate.vertex:candidate.index)=value;break;
+            }
+            case 0x2a:case 0x2b:if(!matrix_write(candidate.bone,candidate,command,0x2a,data))return fail("GE bone matrix index unsupported");break;
+            case 0x3a:case 0x3b:if(!matrix_write(candidate.world,candidate,command,0x3a,data))return fail("GE world matrix index unsupported");break;
+            case 0x3c:case 0x3d:if(!matrix_write(candidate.view,candidate,command,0x3c,data))return fail("GE view matrix index unsupported");break;
+            case 0x3e:case 0x3f:if(!matrix_write(candidate.projection,candidate,command,0x3e,data))return fail("GE projection matrix index unsupported");break;
+            case 0x40:case 0x41:if(!matrix_write(candidate.texture,candidate,command,0x40,data))return fail("GE texture matrix index unsupported");break;
+            case 0xc4:if(data)return fail("GE nonempty/reserved palette load unsupported");++candidate.empty_palette_loads;break;
+            case 0xcb:if(data)return fail("GE texture flush payload unsupported");++candidate.texture_flushes;break;
+            case 0xcc:if(data)return fail("GE texture sync payload unsupported");++candidate.texture_syncs;break;
+            case 0x0f:if(data)return fail("GE nonzero FINISH token unsupported");result.finish=true;break;
+            case 0x0c:
+                if(data || !result.finish)return fail("GE END without supported FINISH unsupported");
+                result.completed=true;registers=std::move(candidate);list=result;error.clear();return true;
+            default:return fail("GE draw/control/transfer/unknown command unsupported");
+            }
+        }
+        return fail("GE state list exceeds diagnostic command budget");
+    }
+    void bind(psprecomp::Runtime &rt){
+        rt.register_hle("sceGe_user",0xab49e76a,[owned=state](auto &runtime,auto &cpu){
+            auto refuse=[&](const std::string &why){++owned->refused;runtime.stop(why);};
+            if(cpu.gpr[5] || cpu.gpr[6]!=0xffffffff || cpu.gpr[7]){refuse("GE state list stall/callback/options unsupported");return;}
+            const auto id=owned->next_id;
+            if(id<0x35000000 || id>=0x35000010 || owned->lists.contains(id)){refuse("GE state list diagnostic capacity/state unsupported");return;}
+            auto registers=owned->registers;List list;std::string error;
+            if(!process(runtime.memory(),cpu.gpr[4],registers,list,error)){refuse(error);return;}
+            runtime.memory().memory_barrier();owned->registers=std::move(registers);owned->lists.emplace(id,list);
+            ++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);
+        });
+    }
+};
+}
