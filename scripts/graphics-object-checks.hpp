@@ -1,12 +1,13 @@
 #pragma once
 #include "controller-config-checks.hpp"
 #include "manager-checks.hpp"
+#include "graphics-vector-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsObjectChecks {
-    psprecomp::AllegrexContext entry,allocate_cpu,lock_cpu,unlock_cpu,expected,constructor_cpu,defaults_cpu;
-    std::vector<std::uint8_t> entry_ram,ram,lock_ram,locked_ram,unlock_ram,released_ram,constructor_ram,defaults_ram,vram;
-    bool active=false,construct=false,defaults=false;unsigned entries=0,allocations=0,locks=0,unlocks=0,lock_results=0,unlock_results=0,constructors=0,default_entries=0;
+    psprecomp::AllegrexContext entry,allocate_cpu,lock_cpu,unlock_cpu,expected,constructor_cpu,defaults_cpu,vector_cpu,angle_cpu;
+    std::vector<std::uint8_t> entry_ram,ram,lock_ram,locked_ram,unlock_ram,released_ram,constructor_ram,defaults_ram,vector_ram,angle_ram,vram;
+    bool active=false,construct=false,defaults=false,vectors=false,angle=false;unsigned entries=0,allocations=0,locks=0,unlocks=0,lock_results=0,unlock_results=0,constructors=0,default_entries=0,vector_entries=0,angle_entries=0;
     unsigned manager=0,size=0,object=0,flags=0,old_used=0,old_free=0,old_blocks=0;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics object mismatch: ")+why);}
     GraphicsObjectChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):entry(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()){
@@ -56,6 +57,10 @@ struct GraphicsObjectChecks {
             expected.set_fpr_bits(12,0x3dd64097);expected.set_fpr_bits(13,0x3f800000);expected.set_fpr_bits(14,0x477fff00);
             expected.set_gpr(5,0xffffffff);expected.set_gpr(29,sp-64);expected.set_gpr(31,0x0891bd50);expected.pc=0x0891b744;
         }
+        vectors=rt.has_function(0x0891b744);require(!vectors || defaults,"complete vector setup profile");
+        if(vectors){vector_cpu=expected;vector_ram=ram;predict_graphics_vectors(expected,ram,object);}
+        angle=rt.has_function(0x0891b654);require(!angle || vectors,"complete view-angle profile");
+        if(angle){angle_cpu=expected;angle_ram=ram;predict_graphics_view_angle(expected,ram,object);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x0891c270){active=true;++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original initializer entry full CPU/RAM");inspect_manager(rt,manager,size);}
@@ -65,6 +70,8 @@ struct GraphicsObjectChecks {
         if(pc==0x08a2f900){++unlocks;require(ThreadServices::same_context(cpu,unlock_cpu) && rt.memory().bytes()==unlock_ram,"actual manager unlock entry full CPU/RAM");}
         if(pc==0x0891bd5c){++constructors;require(ThreadServices::same_context(cpu,constructor_cpu) && rt.memory().bytes()==constructor_ram,"original constructor entry full CPU/RAM");}
         if(pc==0x0891bc40){++default_entries;require(ThreadServices::same_context(cpu,defaults_cpu) && rt.memory().bytes()==defaults_ram,"common base completed and defaults entry full CPU/RAM");}
+        if(vectors && pc==0x0891b744){++vector_entries;require(ThreadServices::same_context(cpu,vector_cpu) && rt.memory().bytes()==vector_ram,"vector setup entry full CPU/RAM");}
+        if(angle && pc==0x0891b654){++angle_entries;require(ThreadServices::same_context(cpu,angle_cpu) && rt.memory().bytes()==angle_ram,"view-angle entry full CPU/RAM");}
         require(rt.memory().vram_bytes()==vram,"no graphics-object pixel writes");
     }
     void post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){
@@ -75,14 +82,17 @@ struct GraphicsObjectChecks {
     }
     void verify(psprecomp::Runtime &rt){
         require(entries==1 && allocations==1 && locks==1 && unlocks==1 && lock_results==1 && unlock_results==1 && constructors==unsigned(construct) &&
-            default_entries==unsigned(defaults) && rt.stop_reason()==(defaults?"No recompiled function registered at 0x0891B744":(construct?"No recompiled function registered at 0x0891BC40":"No recompiled function registered at 0x0891BD5C")) &&
+            default_entries==unsigned(defaults) && vector_entries==unsigned(vectors) && angle_entries==unsigned(angle) &&
+            rt.stop_reason()==(angle?"No recompiled function registered at 0x08A08BBC":(vectors?"No recompiled function registered at 0x0891B654":(defaults?"No recompiled function registered at 0x0891B744":(construct?"No recompiled function registered at 0x0891BC40":"No recompiled function registered at 0x0891BD5C")))) &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete original object phase CPU/RAM/VRAM");
         const auto heap=inspect_manager(rt,manager,size);
         require(heap.used==old_used+640 && heap.free+656==old_free && heap.blocks.size()==old_blocks+1 &&
             rt.memory().load32(manager+20)==flags && !rt.memory().load32(0x08ac9cb4),"complete heap accounting and object not prematurely published");
         std::cout<<"Original graphics initializer allocated640 bytes with a real manager lock pair; ";
         if(construct)std::cout<<"original constructor/common base and unique object ID initialized; ";
-        if(defaults)std::cout<<"original scalar defaults and two VFPU identity matrices verified before next0891B744; ";
+        if(defaults)std::cout<<"original scalar defaults and two VFPU identity matrices verified; ";
+        if(vectors)std::cout<<"original vector normalization, view and global basis matrices verified; ";
+        if(angle)std::cout<<"original view-angle helper reached real atan2 dependency08A08BBC with inputs10/0; ";
         std::cout<<"full CPU/RAM/VRAM passed; object still unpublished, no pixel writes\n";
     }
 };

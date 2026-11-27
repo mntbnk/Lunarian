@@ -5429,3 +5429,33 @@ records limits, primary mapping source and reproduction. Latest full
 217-wrapper generation/compilation and actual native exit10
 (graphics-object-defaults-full.log). No further failure. Asset audit empty;
 preexisting external elf32.cpp patch preserved, nothing published.
+
+## 2026-11-27 — native viewing vectors and angle-helper inputs
+
+Added0891B7444FChex and0891B654F0hex:311 AOT bodies/217 wrappers. Original
+constructor defaults enter the first routine with object pointer/maskFFFFFFFF.
+Its observed finite-vector path normalizes target-eye, builds a view basis and
+translation at object+90 and a second basis at+110 using the preceding global
+vector. Original helper scales forward by ten, zeros Y, compares length100>1
+and calls the actual atan2-style library dependency08A08BBC with FPR12=10,
+FPR13=0, RA0891B6C0. No angle return or constructor completion is invented.
+
+Independent pre-execution predictions cover stack stores, signed zeros, register
+aliasing, FPU/VFPU/control state and full RAM/VRAM; exact entries for both new
+bodies also checked. Existing heap/mutex, scheduler, saved-context, input50868,
+loader66684, framebuffer and GPU assertions remain. Global08AC9CB4 stays null.
+Generated game instructions remain AOT with fixed native VFPU semantic helpers,
+no interpreter/JIT fallback or new service binding. Host PSP state models remain.
+Host floating-point reciprocal-square-root arithmetic is not established as
+hardware-bit-exact for arbitrary vectors; current evidence covers this observed
+path. No framework arithmetic change made. See docs/graphics-vector-review.md.
+
+Fast310-body graphics-vector-setup-first.log and311-body
+ graphics-view-angle-first.log both pass their first native runs (diagnostic
+exit10), without a compiler/state failure. Source-only next-library inspection
+shows08A08BBC calling08A0966C with sign/quadrant/zero handling; neither selected
+yet. Canonical reproduction: Build-AvcodecLoadProbe.ps1 -GraphicsVectorSetup.
+Full latest profile passes all prerequisite suites, fresh311-body/217-wrapper
+generation/compilation and actual native diagnostic exit10
+(graphics-vector-setup-full.log). No further failure. Asset audit empty;
+preexisting external elf32.cpp change preserved and nothing published.
