@@ -8,6 +8,7 @@
 #include "display-mode-return-checks.hpp"
 #include "ge-stall-update-checks.hpp"
 #include "ge-finish-callback-checks.hpp"
+#include "gu-finish-return-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr){
     (void)semaphores;
@@ -285,6 +286,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_ge_finish_callback(rt,threads,*interrupts,ge,list_checks->next_object_checks->ge_checks->callbacks.state);
     check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
         "finish callback preserves unread input and contended module semaphore");
+#ifdef FF4_GU_FINISH_RETURN_PROBE
+    check_native_gu_finish_return(rt,threads,*interrupts,*ge);
+    check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
+        "original finish return preserves input and contended module semaphore");
+#endif
 #endif
 #endif
 #endif

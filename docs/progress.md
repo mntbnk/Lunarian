@@ -5151,3 +5151,28 @@ with explicit state-check HLE. First native checker compile mixed unlike auto
 declaration types; split declarations. Corrected builds and native execution
 passed; receipts kept. No guest instruction/result altered to resolve errors.
 Next execute actual finish continuation through saved frames/IRQ pair and caller.
+
+## 2026-11-27 — actual finish return and final full end-to-end profile
+
+-GuFinishReturn complete reproducible build, all old/new prerequisites and native
+run pass280 bodies/217 wrappers (gu-finish-return-full.log). Native update helper
+resumes at08A10070 after original callback/restoration, finish mode0 executes
+its real interrupt pair and restores original parent=-1/currentGUcontext=null.
+Original size204 return and full saved frames/CPU/RAM/VRAM pass at missing GU
+sync08A0F49C, RA0891EA70. Complete GPU state/list records preserved from actual
+processing/callback completion. No extra time/input/thread scheduling or rendering.
+Fast gu-finish-return-first.log also passes. No new runtime/checker failure.
+
+Full run covers first state-only stall update,17 atomic parser/service refusals,
+bounded interrupt dispatcher SDK/restoration/seven begin+unsafe return refusals,
+actual original callback body and full native continuation. Review
+ docs/gu-finish-interrupt-review.md records exact ABI, conservative completion
+publication, dedicated diagnostic stack, unsupported general IRQ/user handlers,
+private compile errors and reproduction. README current280-body status updated.
+
+Next inspected original GU sync08A0F49C size6Chex, mode table08AB5470 mode0->
+08A0F4C8 callsDrawSync08A2F680. Existing host completed-list contract is valid but
+its earlier caller guard must get a separately checked new binding/frame after
+real callback-completed state. Following original call08A0F460 configures callback;
+do not skip unknown user-handler requirements. Evidence next-gu-sync-*.txt.
+Asset audit empty, no publication, preexisting external elf32.cpp unchanged.

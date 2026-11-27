@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 276-routine main-continuation probe executes startup, memory management,
+The 280-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -40,7 +40,11 @@ states, waits for vblank, and the coincident timer handoff selects the display
 worker. Its original mode/display-buffer returns complete, followed by depth
 buffer setup, screen offset, state enables/disables, viewport/depth/scissor,
 blend, shade, texture and front-face defaults. The original initializer returns
-with49 command words emitted and reaches the next uncompiled list-finish helper.
+with49 command words emitted. Original list finish adds FINISH/END; the bounded
+frontend processes51 state/terminal words and queues its retained finish event.
+The original finish callback executes in a checked diagnostic IRQ context;
+the interrupted worker is restored and native finish returns204 bytes to its
+caller. The next GU synchronization wrapper remains uncompiled.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -73,7 +77,7 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is native list finish and stall handling.
+scan and storage unlock complete; next is native GU sync and callback configuration.
 GPU stall advancement and rendering remain later dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
 [idle vblank review](docs/idle-vblank-review.md) and
@@ -82,6 +86,8 @@ The [depth and state setup review](docs/gu-depth-state-review.md) covers the
 latest original command writers and their exact native checkpoints.
 The [completed defaults initializer review](docs/gu-defaults-completion-review.md)
 covers the longer verified return and corrects historical screen-offset naming.
+The [list-finish and interrupt review](docs/gu-finish-interrupt-review.md) covers
+actual state-only processing, original callback execution and their limits.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

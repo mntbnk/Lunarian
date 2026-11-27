@@ -7,8 +7,9 @@
 #include <optional>
 #include <functional>
 namespace ff4 {
-// Bounded state-only frontend plus initial stalled-list registration.
-// No drawing, transfers, stall advancement or callback delivery.
+// Bounded state-only frontend, initial stall registration and first release.
+// No drawing/transfers/general stall resume; a separate bounded dispatcher
+// delivers the explicitly queued original empty-handler finish callback.
 struct GeStateListServices {
     template<unsigned Size> struct Matrix {
         std::optional<unsigned> cursor;
