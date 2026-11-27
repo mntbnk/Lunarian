@@ -52,5 +52,42 @@ inline void check_native_second_metadata(psprecomp::Runtime &rt,ThreadServices &
         threads.threads.at(0x102).delay_until==41684,"other blocked threads preserved");
     std::cout<<"Original Main first missing-file branch built second path="<<path<<"; real Getstat result="<<std::hex<<record.value.result
         <<" staged until18684; exact CPU/RAM/VRAM passed\n";
+#ifdef FF4_STORAGE_RETURN_PROBE
+    check(record.value.result==StorageMetadata::missing && rt.memory().load8(sp+0x100)==0 &&
+        rt.memory().load8(sp+0x198)==0,"reviewed second missing-file path");
+    const auto event=threads.resume_idle_at_next_timer(rt,34185);
+    check(event && event->from==0x100 && event->to==0x100 && event->deadline==18684 && threads.virtual_us==18684 &&
+        !threads.pending_idle_delay && ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram &&
+        rt.memory().vram_bytes()==vram,"second metadata timer returns original main context");
+    auto request_cpu=expected;auto request_ram=ram;
+    request_ram.at(sp+0x101-psprecomp::GuestMemory::kPhysicalBase)=0;
+    // The scan restores its caller's saved registers, then clears scan flags.
+    for(unsigned reg=16;reg<=23;++reg)request_cpu.set_gpr(reg,rt.memory().load32(sp+0x19c+4*(reg-16)));
+    request_cpu.set_gpr(30,rt.memory().load32(sp+0x1bc));
+    check(rt.memory().load32(sp+0x1c0)==0x088fec60,"actual scan caller return");
+    const auto device=request_cpu.gpr[16],root_object=rt.memory().load32(0x08ac9720);
+    check(rt.memory().load8(0x08ac9724)==1 && rt.memory().load8(root_object+4)==1 && rt.memory().load32(device+0x114)==0xffffffff &&
+        request_cpu.gpr[17]==0x08ad0000 && request_cpu.gpr[18]==0x08ad0000,"reviewed retained FAT-ready route");
+    for(unsigned offset:{4u,5u,0x108u})request_ram.at(device+offset-psprecomp::GuestMemory::kPhysicalBase)=0;
+    // Retained FAT-ready state takes the write-protection query before unlock.
+    request_cpu.set_gpr(2,0);request_cpu.set_gpr(4,0x08a6a924);request_cpu.set_gpr(5,0x02425824);
+    request_cpu.set_gpr(6,0);request_cpu.set_gpr(7,0);request_cpu.set_gpr(8,sp+0x1d0);request_cpu.set_gpr(9,4);
+    request_cpu.set_gpr(29,sp+0x1d0);request_cpu.set_gpr(31,0x088fed10);request_cpu.pc=0x08a2f948;
+    unsigned requests=0;
+    controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+        if(pc!=0x08a2f948)return;
+        ++requests;check(ThreadServices::same_context(cpu,request_cpu) && runtime.memory().bytes()==request_ram &&
+            runtime.memory().vram_bytes()==vram,"original scan return and write-protection request full CPU/RAM/VRAM");
+    };
+    psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);
+    psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
+    rt.run(rt.cpu().pc,10000);clear_controller_config_observation();
+    check(requests==1 && rt.stop_reason()=="Unsupported devctl device" && ThreadServices::same_context(rt.cpu(),request_cpu) &&
+        rt.memory().bytes()==request_ram && rt.memory().vram_bytes()==vram && threads.virtual_us==18684 &&
+        threads.threads.at(0x106).waiting_semaphore==0x4000 && threads.threads.at(0x109).delay_until==33367 &&
+        threads.threads.at(0x102).delay_until==41684,"unsupported write-protection operation leaves exact request and other waits intact");
+    std::cout<<"Original second missing-file return completed scan and cleared native request flags; next real requirement ms0: write-protection devctl02425824; diagnostic stop="<<rt.stop_reason()
+        <<" pc="<<std::hex<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
+#endif
 }
 }

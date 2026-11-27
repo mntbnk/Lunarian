@@ -32,7 +32,9 @@ game retires that list, sets its GU marker and starts a new command buffer.
 Original default and buffer writers emit 15 commands while the new GPU list
 remains stalled. The worker configures LCD mode and waits for its next vblank;
 the earlier SoundMain timer resumes and reaches a contended module semaphore.
-Idle semaphore parking is the current unsupported scheduling path. Drawing,
+The idle semaphore wait is queued and parked without granting a token. An
+explicit neutral sample is delivered before Main resumes its timed metadata
+lookup and checks the second installation file. Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
@@ -63,8 +65,9 @@ tested separately, including [end-of-vblank timing and ordinary timer ties](docs
 isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
-declared initialization record. Next is idle semaphore parking and input-event
-delivery; GPU stall advancement and rendering remain later dependencies.
+declared initialization record and a declared neutral test sample. The native
+scan now reaches its write-protection query; GPU stall advancement and rendering
+remain later dependencies. See the [main storage continuation review](docs/main-storage-return-review.md).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

@@ -4831,3 +4831,32 @@ local/reports/storage-metadata-idle-tests-corrected.log and
 local/reports/main-second-metadata-first.log. Next is real second return and
 native scan completion toward existing storage unlock. Renderer, live input,
 GPU stall advancement and CPU interpreter/JIT fallback remain absent.
+
+## 2026-11-27 — original second return and native scan completion
+
+-MainStorageReturn full reproducible build and native checkpoint pass, still
+254 AOT routines/217 wrappers. Main's real metadata continuation is selected
+at18684, returns through the original missing-second-file path and restores its
+caller's saved registers. Native code clears device bytes4/5/108 and requests
+ms0: devctl02425824 (write protection), output4bytes atSP09FDF9E0, RA088FED10,
+PC08A2F948. Current FFIV service deliberately refuses the unimplemented query.
+Exact predicted full CPU/main-RAM/VRAM pass before and after that refusal;
+output untouched, input record unread, SoundMain4000/display33367/loader41684
+and stalled GE preserved. Storage unlock has not executed.
+
+Initial route prediction assumed FAT-ready byte0 and expected unlock first;
+it failed a pre-execution guard. Follow-up diagnostic showed actual byte1,
+already set by the earlier native capacity continuation. Corrected prediction
+follows that real branch and preserves device handleFFFFFFFF. This was a checker
+assumption, not a game failure or changed guest state. Private receipts:
+main-storage-return-explore.log, main-storage-return-route.log (guard failures),
+main-storage-return-first.log (complete passing build/native run).
+
+Reviewed pinned framework VCS host command at vcs_profile.cpp:8805 and primary
+PPSSPP/Jpcsp code identifying write-protection ABI. Links/limitations and exact
+reproduction commands are in docs/main-storage-return-review.md. Next task is
+explicit virtual-device write-protection policy, guarded output and native
+return/lock-release checks. No arbitrary host permission success, manufactured
+file result, renderer, interpreter/JIT fallback, asset or publication added.
+README current state updated. Tracked-asset audit empty; preexisting external
+framework src/elf32.cpp modification left unchanged.
