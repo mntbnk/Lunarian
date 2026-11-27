@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 239-routine main-continuation probe executes startup, memory management,
+The 242-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -21,8 +21,10 @@ The zero-cursor iterator returns normally, a third empty-container pass runs,
 and the existing collection's update acquires its modeled PSP lightweight mutex.
 Its initialized empty containers complete their pruning passes, and the original
 unlock releases the mutex. The native controller initializer returns and
-publishes its object, then the worker reaches its next initialization helper.
-This is the tested neutral-input startup path. See the
+publishes its object. The next initializer allocates and constructs its 160-byte
+object, publishes it and enters configuration up to its first missing native
+dependency. This is the tested neutral-input startup path. See the
+[next-object construction review](docs/next-object-review.md),
 [collection pruning and completion review](docs/sound-collection-prune-review.md),
 [collection update and locking review](docs/sound-collection-update-review.md),
 [record iteration review](docs/sound-record-iteration-review.md),
@@ -41,7 +43,7 @@ tested separately, including [end-of-vblank timing and ordinary timer ties](docs
 isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
-declared initialization record. Next is the worker's next initialization helper and sustained
+declared initialization record. Next is the configuration dependency and sustained
 input-source integration, with further wait cases added as needed.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially

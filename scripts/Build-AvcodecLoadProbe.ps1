@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish,[switch]$NextObjectConstruct,[switch]$NextObjectConfigure)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,8 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($NextObjectConfigure){$NextObjectConstruct=$true}
+if($NextObjectConstruct){$SoundCollectionFinish=$true}
 if($SoundCollectionFinish){$SoundCollectionSweep=$true}
 if($SoundCollectionSweep){$SoundCollectionPrune=$true}
 if($SoundCollectionPrune){$SoundCollectionClear=$true}
@@ -69,6 +71,8 @@ if($SoundCollectionClear){$out=Join-Path $root 'local/sound-collection-clear-nat
 if($SoundCollectionPrune){$out=Join-Path $root 'local/sound-collection-prune-native'}
 if($SoundCollectionSweep){$out=Join-Path $root 'local/sound-collection-sweep-native'}
 if($SoundCollectionFinish){$out=Join-Path $root 'local/sound-collection-finish-native'}
+if($NextObjectConstruct){$out=Join-Path $root 'local/next-object-construct-native'}
+if($NextObjectConfigure){$out=Join-Path $root 'local/next-object-configure-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -173,6 +177,11 @@ try{
         'sound_collection_second_prune,0x08A2C680,0xC8' | Add-Content -LiteralPath "$out/functions.csv"
     }
     if($SoundCollectionFinish){'sound_collection_second_record_get,0x08A2BEB8,0x18' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($NextObjectConstruct){
+        'next_worker_object_initialize,0x0891EAD0,0xB0' | Add-Content -LiteralPath "$out/functions.csv"
+        'next_worker_object_construct,0x0891E724,0x44' | Add-Content -LiteralPath "$out/functions.csv"
+    }
+    if($NextObjectConfigure){'next_worker_object_configure,0x0891EA0C,0xC4' | Add-Content -LiteralPath "$out/functions.csv"}
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){

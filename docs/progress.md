@@ -4318,3 +4318,46 @@ repeated gameplay and live-input behavior remain unverified. No interpreter/
 JIT, live keyboard binding, tracked game files or publication. Next: inspect
 complete0891EAD0 and its own lifetime/allocation contracts; only its opening
 instructions were read here. Review: docs/sound-collection-prune-review.md.
+
+### Next object allocation, constructor and configuration entry — 2026-11-27
+
+Added NextObjectConstruct241 with complete initializer0891EAD0/B0 and
+constructor0891E724/44. Retained exact collection/controller publication
+checkpoint at initializer entry, then isolated the new phase's service/call
+counts. Actual old global08AC9CE4=0 selects first-start path; no field was
+zeroed to skip destruction. Original manager lock/mode/request160/restore/
+unlock chain allocates08B83BF0. Before constructor execution, independently
+predicted front allocation, full heap partition, +160 used/-176 free/+1 block,
+old block identities/payloads, upper caller stack and allocation ABI passed.
+Allocator volatile integers/HI/LO retain explicit bounded ABI scope.
+
+Constructor independently predicts zero word+48, exact fill+4C..+8F, flags
++90=0/+91=1, return registers and stack. Other new payload bytes retain their
+actual allocator values. Original caller publishes08B83BF0 to08AC9CE4.
+Exact complete CPU/main-RAM passed at0891EA0C RA0891EB60 SP09FABE80 UID109.
+Evidence local/reports/next-object-construct-first.log.
+
+Added NextObjectConfigure242 with complete0891EA0C/C4. Exact configuration
+entry retained; original three stack saves and first call passed at08A0E960
+RA0891EA24 SP09FABE70 UID109. Evidence:
+local/reports/next-object-configure-first.log. Controller publication, previous
+heap/mutex proofs, all saved contexts and time16684/deadlines16800/17684/41684
+remain intact. Both full builds passed utility/storage/configuration/preferences,
+all seven controller suites and keyboard-state prerequisites. Standalone headers
+pass all usual warnings. No new native compile/runtime failure; shared
+services/scheduler/framework files unchanged. Existing external src/elf32.cpp
+modification was observed and left intact at framework commitf6e7d41.
+
+Inspected opening08A0E960: first-init branch calls08A2F698, GE NIDE47E40E4.
+Pinned NID registry and primary PPSSPP source identify sceGeEdramGetAddr.
+Import has not executed yet. No handler found in case-insensitive searches
+of framework src/include and scripts; VRAM/EDRAM storage/alias code does exist
+in GuestMemory and needs an actual compatibility audit. These checks cover
+main RAM, not VRAM. 480x272 buffer arguments in later configuration suggest
+a graphics path; construction does not establish rendering support.
+
+Next: complete08A0E960/actual global flag inspection and GE/EDRAM/backend audit
+before adding graphics services. Replacement/deletion, allocation failure,
+graphics setup, contention and live-input behavior remain unverified. No
+interpreter/JIT, live keyboard binding, tracked game files or publication.
+Review: docs/next-object-review.md.
