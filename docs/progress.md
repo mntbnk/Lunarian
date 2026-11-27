@@ -5176,3 +5176,17 @@ its earlier caller guard must get a separately checked new binding/frame after
 real callback-completed state. Following original call08A0F460 configures callback;
 do not skip unknown user-handler requirements. Evidence next-gu-sync-*.txt.
 Asset audit empty, no publication, preexisting external elf32.cpp unchanged.
+
+## 2026-11-27 — original GU sync and real user callback configuration
+
+Fast gu-user-callbacks-first.log passes282 AOT bodies/217 wrappers. Added original
+sync08A0F49C108bytes and set-callback08A0F46060bytes. Actual mode0 table5470->
+F4C8 requests DrawSync. New narrowly checked caller/frame binding uses existing
+completed_draw_sync contract only after actual list processing/finish callback;
+retirement and result0 observed with exact CPU/RAM/VRAM. Retained GPU registers
+unchanged. Original code installs finish0891E6C8 at08AF6154 and signal0891E6EC at
+08AF6150, returns previous null handlers, writes object+10/+14/+18=0,+1C=1.
+Full entry/post-import/caller predictions pass at missing display08A0F508,
+RA0891EAAC. No service registration/callback execution is faked by these pointer
+stores. Future nonempty user-handler delivery remains unsupported by existing
+bounded IRQ dispatcher. Next original display enable/framebuffer request.
