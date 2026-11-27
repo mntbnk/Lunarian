@@ -4947,3 +4947,19 @@ inspection.txt. Current result still has no renderer/framebuffer presentation,
 GE stall advance or CPU interpreter/JIT fallback. No game assets tracked or
 publishing. README and review/reproduction notes updated; preexisting external
 framework elf32.cpp change left alone.
+
+## 2026-11-27 — original native depth-buffer writer
+
+-GuDepthBuffer complete reproducible build/prerequisites/native checkpoint pass
+256 AOT bodies/217 wrappers (gu-depth-buffer-first.log). Recompiled original
+08A0F5EC,84bytes through return delay slot. At actual caller base00110000/
+stride512 it emits9F000200 then9E110000, advances list48AFE37C->48AFE384 and
+replaces prior automatic depth88000 with110000. Complete predicted CPU/RAM/
+VRAM at native entry and next missing state-disable08A0F698/RA0891E828 match.
+All expected stores derive from original instructions; game data/state are not
+patched. GE registers/list records remain stalled and unchanged; worker109 at
+33367, Main100 ready, sample unread and semaphore/timers retained. No new HLE,
+renderer or CPU interpreter/JIT. Earlier -DisplayReturn corpus remains available.
+Next inspected original gu_disable08A0F698 and table dispatcher08A0F9D8.
+Actual state6 table entry08AB549C contains08A0FAE4. No framework change required;
+all instructions in supplied bodies are registered as native resumable entries.
