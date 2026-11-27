@@ -5000,3 +5000,21 @@ state-enable-inspection.txt and next-gu-state-two-table-inspection.txt.
 Review docs/gu-depth-state-review.md; README current status updated. Tracked
 asset audit empty. Earlier profiles retained; nothing published and preexisting
 external framework elf32.cpp modification untouched.
+
+## 2026-11-27 — state2 enable and native viewport; naming correction
+
+Fast native gu-viewport-first.log passes261 bodies/217 wrappers. Original
+88-byte enable08A0F640 uses actual state2 table08AB548C->08A0FA28, emits four
+commands using retained context coordinates, marks context clipping active and
+sets actual GU bit4. Original viewport08A0F714 (164bytes) emits four float24
+scale/center words; exact FPR/CPU/stack/RAM/VRAM at enable/dispatcher/viewport
+entries and next call08A0F7B8 match. GPU list still stalled; scheduler/input
+state retained. No state values or HLE results manufactured.
+
+Caught prior naming error:08A0F7E4 producing4C/4D is sceGuOffset (screen offset),
+not near/far depth range.08A0F7B8 and helper08A0FBE4 implement actual near/far
+call. Primary PSPSDK sceGuOffset.c/sceGuDepthRange.c confirm semantics. Rename
+current CSV/debug/checker labels; keep old -GuDepthRange switch as compatible
+alias, add -GuScreenOffset. The older checked bytes/effects stay unchanged;
+historical receipts retain old labels. Next: original near/far wrapper/helper
+and following state4 disable. Full final-profile build follows this extension.
