@@ -1,16 +1,27 @@
 #pragma once
 #include "ge-edram-services.hpp"
+#include "event-flag-services.hpp"
 #include "thread-services.hpp"
 #include <cstring>
+#include <iostream>
 namespace ff4 {
 struct GeInitChecks {
     psprecomp::AllegrexContext expected,query_cpu;
     std::vector<std::uint8_t> ram,vram,query_ram;
     GeEdramServices service;
     unsigned requests=0,publications=0;
+    psprecomp::AllegrexContext reset_cpu;
+    std::vector<std::uint8_t> reset_ram;
+    unsigned resets=0;
+    bool resetting;
     bool query=false,pending=false;
+    EventFlagCreationServices event_flags;
+    psprecomp::AllegrexContext flag_cpu;
+    std::vector<std::uint8_t> flag_ram;
+    bool creating=false,flag_pending=false;
+    unsigned flag_requests=0,flag_publications=0;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GE init mismatch: ")+why);}
-    GeInitChecks(psprecomp::Runtime &rt):expected(rt.cpu()){
+    GeInitChecks(psprecomp::Runtime &rt):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());vram=rt.memory().vram_bytes();
         const auto flag=rt.memory().load32(0x08af6180);std::cout<<"Original GE initialization flag="<<std::hex<<flag<<'\n';
         require(flag==0,"actual first initialization branch");
@@ -27,24 +38,62 @@ struct GeInitChecks {
         put(0x08af6194,psprecomp::GuestMemory::kVramPhysicalBase);
         expected.set_gpr(31,0x08a0e9a0);expected.pc=0x08a0ff1c;
 #endif
+        if(resetting){
+            require(query,"GU reset requires backed query");reset_cpu=expected;reset_ram=ram;
+            constexpr unsigned global=0x08af6180;
+            for(const auto offset:{4u,8u,0x10u,0x2cu,0x30u,0x34u,0x38u,0x44u,0x48u})put(global+offset,0);
+            put(global+0x0c,0xffffffff);put(global+0x24,1);put(global+0x28,480);put(global+0x3c,480);put(global+0x40,272);
+            // The binary decrements 4 before its signed >=0 back edge:
+            // records 0..4 are written; reserved holes remain untouched.
+            for(unsigned index=0;index<5;++index){const auto record=global+0x4c+index*0xfc;
+                for(const auto offset:{0x10u,0x98u,0xa8u,0xacu,0xb0u,0xb4u,0xb8u,0xbcu,0xc0u,0xc4u,0xc8u,0xccu,0xd0u,0xd8u,0xe0u,0xe4u,0xe8u,0xecu,0xf0u,0xf4u})put(record+offset,0);
+                put(record,4);put(record+0x94,100);put(record+0x9c,1);put(record+0xa0,480);put(record+0xa4,272);
+                put(record+0xd4,0xffff);put(record+0xdc,1);put(record+0xf8,0xffffffff);
+            }
+            put(0x08af6150,0);put(0x08af6154,0);
+            expected.set_gpr(3,0xffffffff);expected.set_gpr(4,0x08ab4338);expected.set_gpr(5,0x200);expected.set_gpr(6,1);expected.set_gpr(7,0);
+            expected.set_gpr(8,0x08af0000);expected.set_gpr(9,0xffff);expected.set_gpr(10,272);expected.set_gpr(11,480);
+            expected.set_gpr(12,100);expected.set_gpr(13,4);expected.set_gpr(14,global);expected.set_gpr(15,480);
+            expected.set_gpr(31,0x08a0e9b8);expected.pc=0x08a2f7d8;
+            std::cout<<"Original GU event flag request name="<<rt.memory().read_c_string(0x08ab4338,32)<<" attr=200 bits=1 options=0\n";
+        }
+#ifdef FF4_GE_EVENT_FLAG_PROBE
+        require(resetting,"event flag creation requires native reset");
+        creating=true;flag_cpu=expected;flag_ram=ram;event_flags.bind(rt);
+        expected.set_gpr(2,0x6000);expected.set_gpr(3,0x6000);expected.set_gpr(4,frame);
+        expected.set_gpr(7,0x08a0fee8);expected.set_gpr(8,0x08a10000);expected.set_gpr(9,0x08a0fe68);expected.set_gpr(10,0x08a10000);
+        expected.set_gpr(17,0x08af6150);expected.set_gpr(31,0x08a0e9f4);expected.pc=0x08a2f670;
+        put(frame,0x08a0fe68);put(frame+4,0x08af6150);put(frame+8,0x08a0fee8);put(frame+12,0x08af6150);put(0x08af617c,0x6000);
+#endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(creating && pc==0x08a2f7d8){++flag_requests;require(flag_requests==1 && ThreadServices::same_context(cpu,flag_cpu) &&
+            rt.memory().bytes()==flag_ram && rt.memory().vram_bytes()==vram,"event flag entry complete CPU/RAM/VRAM");flag_pending=true;}
+        if(resetting && pc==0x08a0ff1c){++resets;require(resets==1 && ThreadServices::same_context(cpu,reset_cpu) &&
+            std::equal(reset_ram.begin(),reset_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"retained GU reset entry CPU/RAM/VRAM");}
         if(!query || pc!=0x08a2f698)return;
         ++requests;require(requests==1 && ThreadServices::same_context(cpu,query_cpu) &&
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM query entry complete CPU/RAM/VRAM");pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        if(flag_pending){auto published=flag_cpu;published.set_gpr(2,0x6000);
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==flag_ram && rt.memory().vram_bytes()==vram,"event flag return complete CPU/RAM/VRAM");
+            require(event_flags.state->objects.size()==1 && event_flags.state->objects.at(0x6000)==EventFlagCreationServices::Object{"SceGuSignal",0x200,1,1,0},"retained native event flag");
+            ++flag_publications;flag_pending=false;return;
+        }
         auto published=query_cpu;published.set_gpr(2,psprecomp::GuestMemory::kVramPhysicalBase);
         require(query && pending && ThreadServices::same_context(cpu,published) &&
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM address publication complete CPU/RAM/VRAM");
         ++publications;pending=false;
     }
-    const char *expected_stop() const {return query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
+    const char *expected_stop() const {return creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
+        require(resets==unsigned(resetting),"one original GU reset");
+        require(flag_requests==unsigned(creating) && flag_publications==unsigned(creating) && !flag_pending && event_flags.state->creates==unsigned(creating) && !event_flags.state->refused && event_flags.state->next_id==0x6000+unsigned(creating),"event flag calls and retained UID");
         require(ThreadServices::same_context(rt.cpu(),expected) && std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"GE init boundary complete CPU/RAM/VRAM");
         require(!rt.memory().load32(0x08af6180),"graphics not reported initialized");
-        std::cout<<"Original GE first-init branch reached "<<(query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; no GE completion supplied\n";
+        std::cout<<"Original GE first-init branch reached "<<(creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; no GE completion supplied\n";
     }
 };
 }

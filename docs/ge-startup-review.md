@@ -1,5 +1,9 @@
 # GE startup, EDRAM query and backend assessment — 2026-11-27
 
+The later [GU reset/event-flag checkpoint](gu-state-reset-review.md) adds the
+complete reset helper and a narrow creation service. The checkpoints below
+remain reproducible historical boundaries; the renderer assessment still applies.
+
 ## Native checkpoints
 
 `scripts/Build-AvcodecLoadProbe.ps1 -GeInit -IsoPath '<own ISO>'` adds the complete

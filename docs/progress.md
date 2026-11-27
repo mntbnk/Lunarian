@@ -4411,3 +4411,41 @@ Current main-RAM/VRAM checks, earlier heap/free/mutex/object proofs, saved
 contexts and time16684/deadlines16800/17684/41684 all pass. No framework patch,
 new tools installed, live input binding, tracked game files or publication.
 Review and primary sources: docs/ge-startup-review.md.
+
+## 2026-11-27 — native GU reset and retained event-flag creation
+
+Added complete original GU reset 08A0FF1C/10C, including its return delay slot,
+for 244 manual AOT units/217 import wrappers. -GuStateReset passed exact entry
+and final CPU/main-RAM/VRAM checks at unbound CreateEventFlag, PC08A2F7D8,
+RA08A0E9B8, SP09FABE40, UID109. Actual signed loop writes five context records;
+reserved holes and backed EDRAM pointer stay intact. Evidence:
+local/reports/gu-state-reset-first.log.
+
+New EventFlagCreationServices retains name/attributes/initial/current bits and
+zero waiters, with distinct IDs in this host's unused diagnostic 6000..6FFF
+range. Only attrs0/200 and null options supported. Unsupported input stops
+atomically; no fake kernel result or signaling. Name truncation/mapped alias,
+patterns, full CPU/main-RAM/VRAM, object/UID preservation on refusal, lifetime
+and explicitly unbound wait pass. First standalone compile failed on an absent
+write_c_string helper and mixed-type auto declaration in tests; corrected tests
+pass (event-flag-create-tests-first/fixed.log). Creation behavior independently
+checked against pinned PPSSPP primary source; no code copied/linked.
+
+-GuEventFlagCreate passed full native run and prior prerequisite suites. Game
+requests SceGuSignal attr200 bits1 options0; retained object UID6000 is returned.
+Original AOT caller stores UID08AF617C and builds its four-word stack callback
+descriptor. Stops at unbound GE SetCallback A4FC06A4, PC08A2F670 RA08A0E9F4,
+same SP/UID. Full CPU/main-RAM/VRAM and service counts match. Evidence:
+local/reports/gu-event-flag-create-first.log. Initialization flag stays zero;
+no GE command/completion/rendering supplied. Time16684 and deadlines
+16800/17684/41684, earlier allocator/mutex/controller proofs preserved.
+
+Direct header checks initially exposed reliance on parent's iostream include;
+added explicit include and checks pass with/without service macros. No native
+compile/runtime failure. Git diff whitespace check and tracked-asset audit pass.
+No framework files changed, no new tools or publishing. Interpreter/JIT remains
+absent; GPU/services remain PSP compatibility work. Wait/set/clear/poll/delete
+flags and GE callback registration/signaling are not implemented. Next: inspect
+signal/finish guest callback bodies and retain/test GE callback state against
+actual execution/scheduling requirements, then assess command/backend reuse.
+Full review: docs/gu-state-reset-review.md.
