@@ -3,6 +3,7 @@
 #include "event-flag-services.hpp"
 #include "ge-callback-services.hpp"
 #include "ge-state-list-services.hpp"
+#include "gu-list-start-checks.hpp"
 #include "thread-services.hpp"
 #include <cstring>
 #include <iostream>
@@ -42,8 +43,10 @@ struct GeInitChecks {
     bool drawing=false,draw_pending=false;
     unsigned draw_requests=0,draw_publications=0;
     std::shared_ptr<unsigned> draw_calls=std::make_shared<unsigned>(0);
+    const ThreadServices *thread_state;
+    std::unique_ptr<GuListStartChecks> start_checks;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GE init mismatch: ")+why);}
-    GeInitChecks(psprecomp::Runtime &rt,const ThreadServices *threads=nullptr):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
+    GeInitChecks(psprecomp::Runtime &rt,const ThreadServices *threads=nullptr):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)),thread_state(threads){
         (void)threads;
         [[maybe_unused]] const auto original=expected;
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());vram=rt.memory().vram_bytes();
@@ -141,6 +144,11 @@ struct GeInitChecks {
 #endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(pc==0x08a0ea9c && rt.has_function(pc)){
+            require(drawing && !start_checks,"one native GU list-start entry");verify(rt);
+            start_checks=std::make_unique<GuListStartChecks>(rt,thread_state,state_lists.state);
+        }
+        if(start_checks){start_checks->observe(rt,cpu,pc);return;}
         if(drawing && pc==0x08a2f680){++draw_requests;require(draw_requests==1 && ThreadServices::same_context(cpu,draw_cpu) && rt.memory().bytes()==draw_ram && rt.memory().vram_bytes()==vram,"DrawSync entry complete CPU/RAM/VRAM");draw_pending=true;}
         if(syncing && pc==0x08a2f650){++sync_requests;require(sync_requests==1 && ThreadServices::same_context(cpu,sync_cpu) && rt.memory().bytes()==sync_ram && rt.memory().vram_bytes()==vram,"ListSync entry complete CPU/RAM/VRAM");sync_pending=true;}
         if(executing && pc==0x08a2f678){++list_requests;require(list_requests==1 && ThreadServices::same_context(cpu,list_cpu) &&
@@ -156,6 +164,7 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM query entry complete CPU/RAM/VRAM");pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        if(start_checks){start_checks->observe_import(rt,cpu);return;}
         if(draw_pending){auto published=draw_cpu;published.set_gpr(2,0);
             require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==draw_ram && rt.memory().vram_bytes()==vram && *draw_calls==1,"DrawSync return complete CPU/RAM/VRAM");
             verify_state_list();++draw_publications;draw_pending=false;return;
@@ -196,8 +205,9 @@ struct GeInitChecks {
         require(first_zero(registers.bone) && first_zero(registers.world) && first_zero(registers.view) && first_zero(registers.projection) && first_zero(registers.texture),"five first matrix writes and untouched unknown elements");
         require(!registers.vertex && !registers.index && !registers.offset && registers.texture_flushes==1 && registers.texture_syncs==1 && registers.empty_palette_loads==1,"address and empty palette/cache state");
     }
-    const char *expected_stop() const {return drawing?"No recompiled function registered at 0x08A0EA9C":syncing?"Missing HLE import sceGe_user::0xB287BD61":executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
+    const char *expected_stop() const {return start_checks?start_checks->expected_stop():drawing?"No recompiled function registered at 0x08A0EA9C":syncing?"Missing HLE import sceGe_user::0xB287BD61":executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
+        if(start_checks){start_checks->verify(rt);verify_state_list();return;}
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
         require(draw_requests==unsigned(drawing) && draw_publications==unsigned(drawing) && *draw_calls==unsigned(drawing) && !draw_pending,"DrawSync call counts");

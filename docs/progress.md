@@ -4612,3 +4612,20 @@ No general queued GPU timing, callback delivery, drawing, transfers or display
 presentation added. CPU AOT with no interpreter/JIT fallback. No framework
 changes, installed tools, tracked game assets or publishing. Review and primary
 source: docs/ge-draw-sync-review.md.
+
+## 2026-11-27 — native command-buffer context start
+
+-GuListStart adds complete08A0EA9C/268 throughED00 (nextED04 excluded):245 AOT
+routines/217 wrappers. Actual context0, buffer08AFE340, capacity1000. Native
+context linking, cached alias48AFE340, seven stack saves includingFPR20 and two
+balanced interrupt pairs verified at every service entry/return with full CPU,
+main-RAM/VRAM and enabled-state checks. Aligned cache-line path emits no padding.
+Game reaches enqueue list=stall48AFE340 callback0 opts08AB53F0; existing handler
+explicitly refuses. PC08A2F678 RA08A0EC70 SP09FABE40 UID109. Retired initialization
+list, registers and IDs preserved; refused count1. All earlier checks/prerequisites
+pass. Receipt local/reports/gu-list-start-first.log. No new compile/runtime failure.
+Inspected actual current PSPSDK start/header and pinned GPUCommon enqueue as
+behavior references; binary differences remain authoritative. No code copied.
+Next retain a truly stalled list without executing/completing it, after checked
+callback/options contracts. No framework change, assets tracked or publishing.
+Review docs/gu-list-start-review.md.
