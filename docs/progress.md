@@ -5031,3 +5031,15 @@ source is semantic context only, not a substitute implementation. Actualstate4
 table08AB5494->08A0FACC emits21000000 and clears flag10hex without disturbing
 others. No HLE, callback, GPU execution or scheduler changes. Next scissor plus
 following original state8 enable. Final full reproducible profile follows batch.
+
+## 2026-11-27 — original scissor and following state8 enable
+
+Fast gu-scissor-first.log passes265 bodies/217 wrappers. Added original
+08A0F944 scissor wrapper60bytes and08A0FDBC helper128bytes. Original0/0/480/272
+request sees actual context clipping-active1, stores inclusive479/271 end
+coordinates and emits four corresponding clipping/region words. Complete
+CPU/RAM/VRAM at wrapper/helper and next state8 enable/dispatcher pass. Actual
+state8 table08AB54A4->08A0FAFC emits1C000001 and sets actual flag100hex. Caller
+reaches original blend08A0F980. No GE execution/timer/input changes; next blend,
+depth compare and front-face calls are being inspected. Final reproducible full
+profile follows batch. No runtime/checker failure this phase.

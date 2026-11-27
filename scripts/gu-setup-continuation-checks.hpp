@@ -9,7 +9,7 @@ struct GuSetupContinuationChecks {
     psprecomp::AllegrexContext expected;
     std::vector<std::uint8_t> ram,vram;
     std::vector<Boundary> boundaries;unsigned entries=0;
-    bool viewport=false,near_far=false;
+    bool viewport=false,near_far=false,scissor=false;
     static constexpr unsigned global=0x08af6180,context=global+0x4c;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU setup continuation mismatch: ")+why);}
     unsigned load(unsigned address)const{const auto offset=psprecomp::GuestMemory::canonical(address)-psprecomp::GuestMemory::kPhysicalBase;
@@ -18,7 +18,7 @@ struct GuSetupContinuationChecks {
         require(offset<=ram.size()-4,"predicted write range");std::memcpy(ram.data()+offset,&value,4);}
     void regs(std::initializer_list<std::pair<unsigned,unsigned>> values){for(auto [reg,value]:values)expected.set_gpr(reg,value);}
     void save(unsigned pc){expected.pc=pc;boundaries.push_back({pc,expected,ram});}
-    const char *expected_stop()const{return near_far?"No recompiled function registered at 0x08A0F944":(viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714");}
+    const char *expected_stop()const{return scissor?"No recompiled function registered at 0x08A0F980":(near_far?"No recompiled function registered at 0x08A0F944":(viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714"));}
     GuSetupContinuationChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):
         expected(cpu),ram(before),vram(rt.memory().vram_bytes()){
         require(cpu.pc==0x08a0f640 && cpu.gpr[4]==2 && cpu.gpr[31]==0x0891e83c && load(context+8)==0x48afe390 &&
@@ -74,9 +74,29 @@ struct GuSetupContinuationChecks {
             expected=disable_entry;regs({{2,0x21000000},{3,0xffffffef},{4,0},{5,0},{6,480},{7,272},{8,context},{9,0x21000000},{31,0x0891e878}});
             expected.pc=0x08a0f944;
         }
+        scissor=rt.has_function(0x08a0f944);
+        if(scissor){
+            require(near_far && rt.has_function(0x08a0fdbc) && load(context+0xa8)==1 && rt.memory().load32(0x08ab54a4)==0x08a0fafc,
+                "actual scissor-enabled context, helper and state8 table target");
+            save(0x08a0f944);const auto scissor_entry=expected;
+            word(sp-16,0x0891e878);regs({{2,0},{3,0},{4,context},{5,0},{6,0},{7,480},{8,272},{10,480},{29,sp-16},{31,0x08a0f974}});
+            save(0x08a0fdbc);const auto output=load(context+8),end=(271u<<10)|479u;
+            word(context+0xac,0);word(context+0xb0,0);word(context+0xb4,479);word(context+0xb8,271);
+            word(output,0xd4000000);word(output+4,0xd5000000|end);word(output+8,0x15000000);word(output+12,0x16000000|end);word(context+8,output+16);
+            expected=scissor_entry;
+            regs({{2,272},{3,0xd5000000},{4,8},{5,output+4},{6,0x15000000},{7,output+16},{8,output},{9,271},{10,context},
+                {11,0x16000000|end},{12,0xd4000000},{13,1},{14,479},{15,end},{24,480},{25,0},{31,0x0891e880}});
+            save(0x08a0f640);const auto enable_entry=expected;const auto actual_flags=load(global+0x44);
+            word(sp-16,expected.gpr[16]);word(sp-12,expected.gpr[17]);word(sp-8,expected.gpr[31]);
+            regs({{2,0x08af0000},{4,context},{5,8},{6,1},{16,global},{17,8},{29,sp-16},{31,0x08a0f670}});
+            save(0x08a0f9d8);const auto enable_output=load(context+8);
+            word(enable_output,0x1c000001);word(context+8,enable_output+4);word(global+0x44,actual_flags|0x100);
+            expected=enable_entry;regs({{2,0x1c000000},{3,0x100},{4,0},{5,2},{6,3},{7,0},{8,0},{9,0x1c000001},{31,0x0891e898}});
+            expected.pc=0x08a0f980;
+        }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
-        if(pc!=0x08a0f640 && pc!=0x08a0f714 && pc!=0x08a0f7b8 && pc!=0x08a0fbe4 &&
+        if(pc!=0x08a0f640 && pc!=0x08a0f714 && pc!=0x08a0f7b8 && pc!=0x08a0fbe4 && pc!=0x08a0f944 && pc!=0x08a0fdbc &&
             !(pc==0x08a0f698 && cpu.gpr[4]==4) && !(pc==0x08a0f9d8 &&
             (cpu.gpr[31]==0x08a0f670 || (cpu.gpr[31]==0x08a0f6c8 && cpu.gpr[5]==4))))return;
         require(entries<boundaries.size(),"bounded setup entries");const auto &boundary=boundaries[entries++];
@@ -86,7 +106,7 @@ struct GuSetupContinuationChecks {
     void verify(psprecomp::Runtime &rt){
         require(entries==boundaries.size() && rt.stop_reason()==expected_stop() && ThreadServices::same_context(rt.cpu(),expected) &&
             rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete setup return CPU/RAM/VRAM");
-        std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached"))<<"; complete CPU/RAM/VRAM passed\n";
+        std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(scissor?"viewport, near/far, state4 disable, scissor and state8 enable passed; next original blend helper08A0F980 reached":(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached")))<<"; complete CPU/RAM/VRAM passed\n";
     }
 };
 }
