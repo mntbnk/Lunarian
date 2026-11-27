@@ -1,6 +1,7 @@
 #pragma once
 #include "memstick-services.hpp"
 #include "controller-config-checks.hpp"
+#include "main-loop-wait-checks.hpp"
 namespace ff4 {
 inline void check_native_storage_protection(psprecomp::Runtime &rt,ThreadServices &threads,MemoryStickServices &storage){
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native storage protection mismatch: ")+why+": "+rt.stop_reason());};
@@ -25,12 +26,20 @@ inline void check_native_storage_protection(psprecomp::Runtime &rt,ThreadService
     auto hle_cpu=unlock_cpu;hle_cpu.set_gpr(4,work);hle_cpu.set_gpr(5,1);hle_cpu.set_gpr(6,sync);hle_cpu.set_gpr(7,0x08aca278);
     hle_cpu.set_gpr(16,sync);hle_cpu.set_gpr(29,sp-32);hle_cpu.set_gpr(31,0x0893235c);hle_cpu.pc=0x08a2f900;
     const auto hle_ram=ram;word(work,0);word(work+4,0);const auto released_ram=ram;
+    word(sync+8,0);auto final_cpu=hle_cpu;final_cpu.set_gpr(4,0);
+    for(unsigned reg=16;reg<=19;++reg)final_cpu.set_gpr(reg,rt.memory().load32(sp+4+4*(reg-16)));
+    check(rt.memory().load32(sp+20)==0x088f0f18,"actual storage processor caller");
+    final_cpu.set_gpr(29,sp+32);final_cpu.set_gpr(31,0x088f0f20);final_cpu.pc=0x088f0cd8;
+    std::unique_ptr<MainLoopWaitChecks> loop;
+    if(rt.has_function(0x088f0cd8))loop=std::make_unique<MainLoopWaitChecks>(rt,threads,final_cpu,ram);
     unsigned query_results=0,unlock_entries=0,hle_entries=0,unlock_results=0;
     controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+        if(loop)loop->observe(runtime,cpu,pc);
         if(pc==0x08931fbc && cpu.gpr[4]==sync){++unlock_entries;check(ThreadServices::same_context(cpu,unlock_cpu) && runtime.memory().bytes()==unlock_ram && runtime.memory().vram_bytes()==vram,"original storage unlock entry CPU/RAM/VRAM");}
         if(pc==0x08a2f900 && cpu.gpr[4]==work){++hle_entries;check(ThreadServices::same_context(cpu,hle_cpu) && runtime.memory().bytes()==hle_ram && runtime.memory().vram_bytes()==vram,"original unlock methods and real HLE entry CPU/RAM/VRAM");}
     };
     controller_config_observer=[&](auto &runtime,auto &cpu){
+        if(loop)loop->post_import(runtime,cpu);
         if(cpu.pc==0x08a2f948){++query_results;check(ThreadServices::same_context(cpu,query_cpu) && runtime.memory().bytes()==query_ram && runtime.memory().vram_bytes()==vram &&
             storage.protection_queries==1 && storage.last_protection && storage.last_protection->output==sp && storage.last_protection->value==0,"configured switch publication exact CPU/RAM/VRAM");}
         if(cpu.pc==0x08a2f900 && cpu.gpr[4]==work){++unlock_results;check(ThreadServices::same_context(cpu,hle_cpu) && runtime.memory().bytes()==released_ram && runtime.memory().vram_bytes()==vram,"actual lightweight mutex release exact CPU/RAM/VRAM");}
@@ -41,11 +50,8 @@ inline void check_native_storage_protection(psprecomp::Runtime &rt,ThreadService
     rt.run(before.pc,10000);clear_controller_config_observation();
     check(query_results==1 && unlock_entries==1 && hle_entries==1 && unlock_results==1 &&
         rt.memory().load32(sync+8)==0 && rt.memory().load32(work)==0 && rt.memory().load32(work+4)==0,"one original unlock and released real workarea");
-    word(sync+8,0);auto final_cpu=hle_cpu;final_cpu.set_gpr(4,0);
-    for(unsigned reg=16;reg<=19;++reg)final_cpu.set_gpr(reg,rt.memory().load32(sp+4+4*(reg-16)));
-    check(rt.memory().load32(sp+20)==0x088f0f18,"actual storage processor caller");
-    final_cpu.set_gpr(29,sp+32);final_cpu.set_gpr(31,0x088f0f20);final_cpu.pc=0x088f0cd8;
-    check(rt.stop_reason()=="No recompiled function registered at 0x088F0CD8" && ThreadServices::same_context(rt.cpu(),final_cpu) &&
+    if(loop)loop->verify(rt,threads);
+    else check(rt.stop_reason()=="No recompiled function registered at 0x088F0CD8" && ThreadServices::same_context(rt.cpu(),final_cpu) &&
         rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram && threads.virtual_us==18684 && threads.current_id()==0x100 &&
         threads.threads.at(0x106).waiting_semaphore==0x4000 && threads.threads.at(0x109).delay_until==33367 &&
         threads.threads.at(0x102).delay_until==41684,"complete original storage return and next getter CPU/RAM/VRAM");

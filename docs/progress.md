@@ -4881,3 +4881,18 @@ storage-protection-exact-return.log also pass; no checker failure this phase.
 Review docs/storage-protection-review.md. Next: actual three-instruction flag
 getter, worker-status polling, next main-loop vblank request. No asset, renderer,
 CPU interpreter/JIT fallback or publish. Earlier profiles keep unset policy.
+
+## 2026-11-27 — native loop getter and seven real worker status queries
+
+Added original three-instruction getter088F0CD8 (12bytes) to opt-in-MainLoopWait
+corpus:255 AOT routines/217 wrappers. Native run passes at actual next vblank
+wait08A2F6B8/RA088F0EE0/SP09FDFA00 at18684. Complete CPU/RAM/VRAM predictions
+cover getter, group entry, seven status helper frames/arguments and actual
+live-worker results800201A4, group return and final unsupported idle vblank.
+Original clear flag is read, never forced. Exit-status query sequence/count
+matches actual worker table. Storage release, input/semaphore/GE state preserved.
+Fast receipt main-loop-wait-first.log; compiler receipts main-loop-wait-boot-
+build.log and main-loop-wait-generated-build.log. Existing full prerequisite
+suites passed immediately before this native-only corpus/checker extension.
+Next: opt-in idle vblank staging and same-deadline timer arbitration. No new
+HLE result or scheduling behavior was added for this checkpoint.
