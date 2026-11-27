@@ -146,7 +146,7 @@ struct GeInitChecks {
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x08a0ea9c && rt.has_function(pc)){
             require(drawing && !start_checks,"one native GU list-start entry");verify(rt);
-            start_checks=std::make_unique<GuListStartChecks>(rt,thread_state,state_lists.state);
+            start_checks=std::make_unique<GuListStartChecks>(rt,thread_state,state_lists.state,callbacks.state);
         }
         if(start_checks){start_checks->observe(rt,cpu,pc);return;}
         if(drawing && pc==0x08a2f680){++draw_requests;require(draw_requests==1 && ThreadServices::same_context(cpu,draw_cpu) && rt.memory().bytes()==draw_ram && rt.memory().vram_bytes()==vram,"DrawSync entry complete CPU/RAM/VRAM");draw_pending=true;}
@@ -207,7 +207,7 @@ struct GeInitChecks {
     }
     const char *expected_stop() const {return start_checks?start_checks->expected_stop():drawing?"No recompiled function registered at 0x08A0EA9C":syncing?"Missing HLE import sceGe_user::0xB287BD61":executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
-        if(start_checks){start_checks->verify(rt);verify_state_list();return;}
+        if(start_checks){start_checks->verify(rt);return;}
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
         require(draw_requests==unsigned(drawing) && draw_publications==unsigned(drawing) && *draw_calls==unsigned(drawing) && !draw_pending,"DrawSync call counts");

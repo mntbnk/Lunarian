@@ -69,7 +69,7 @@ SDK version. The binary's own branches and cleanup tails remain authoritative.
 | EDRAM address | 08A2F698 / E47E40E4 | Tested backed address query only |
 | Event-flag creation | 08A2F7D8 / 55C20A00 | Tested retained creation; see GU reset review |
 | GE callback registration | 08A2F670 / A4FC06A4 | Tested idle descriptor registry; delivery unsupported |
-| GE list enqueue | 08A2F678 / AB49E76A | Tested synchronous state-only subset; no draw/transfer/callback support |
+| GE list enqueue | 08A2F678 / AB49E76A | Tested state-only processing and initially stalled registration; no stall advancement/drawing/callback delivery |
 | List synchronization | 08A2F650 / 03444EB4 | Tested completed-list call at verified worker/site; diagnostic no-charge timing |
 | Draw synchronization | 08A2F680 / B287BD61 | Tested completed-work retirement at verified worker/site; diagnostic timing |
 | Error cleanup: event flag | 08A2F790 / EF9E4C70 | Unbound; not yet reached |

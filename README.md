@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 244-routine main-continuation probe executes startup, memory management,
+The 246-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -28,11 +28,12 @@ code resets five GU context records, creates a retained kernel event flag throug
 the host service, stores its ID and registers a retained GE callback descriptor.
 A bounded GE frontend processes the first 212-word state-only list, including
 matrix writes and its FINISH/END pair. Bounded ListSync and DrawSync pass; the
-game retires that list, sets its GU marker, returns from initialization and
-reaches the next untranslated configuration helper. Drawing and GPU timing
-remain absent.
+game retires that list, sets its GU marker and starts a new command buffer.
+Its original dither writer emits four commands while the new GPU list remains
+stalled, then reaches the next setup helper. Drawing and GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
+[command-buffer start and dither review](docs/gu-list-start-review.md),
 [DrawSync and GU return review](docs/ge-draw-sync-review.md),
 [GE state-list review](docs/ge-state-list-review.md),
 [GE callback-registration review](docs/ge-callback-review.md),

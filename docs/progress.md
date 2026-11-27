@@ -4629,3 +4629,47 @@ behavior references; binary differences remain authoritative. No code copied.
 Next retain a truly stalled list without executing/completing it, after checked
 callback/options contracts. No framework change, assets tracked or publishing.
 Review docs/gu-list-start-review.md.
+
+## 2026-11-27 — retained initial stall and first native command-buffer writes
+
+Added checked initially-stalled enqueue after native GU list-start entry. Requires
+mapped/aligned start=stall aliases, existing callback slot, size16/context0
+options and mapped aligned1..32-entry32-byte stack array. Duplicate active
+buffer/stack and capacity refuse atomically; rejecting shared pre-start stacks
+is a documented diagnostic restriction. Canonical PC equals stall, zero words,
+not finished/completed/retired; callback/opts/stack retained. No command fetch,
+stack/context write, callback invocation, timer charge or fabricated completion.
+Both sync helpers reject incomplete work. New Test-GeStalledList passes actual
+synthetic predecessor/retirement, real callback registration, cached-slot handler
+replacement, alias normalization, deliberately unsupported unfetched first word,
+metadata, blocked sync, atomic refusal and full CPU/RAM/VRAM/register/callback
+preservation. Receipt ge-stalled-list-tests-first.log. Actual framework handler
+replacement/cache code and primary SDK GE/options/stack layout inspected.
+
+-GuStalledEnqueue full native passed atF208 RA08A0EC14 SP09FABE40 UID109; actual
+options16/0/32/08AF66C8 and new ID35000001 retained. Original caller stores ID at
+08AF6198. CPU/main-RAM/VRAM and all earlier proofs passed; still245 AOT routines.
+Receipt local/reports/gu-stalled-enqueue-first.log.
+
+-GuDither adds complete08A0F208/12C throughF330 (nextF334 excluded), now246 AOT
+routines/217 wrappers. Original leaf reads real private4x4 matrix, emits four
+E2..E5 command words through48AFE340 and advances write pointer16 bytes. No data
+or commands supplied by host. Initial strict check reached right boundary but
+failed v0 prediction(C00 vs actualC10): independent formula omitted the third
+row's second nibble. Original OR instructionsF2C8/CC confirmed it; corrected
+expected formula pack(row2)&FFF0. Generated game code and all memory already
+matched and were unchanged. Read-only mismatch diagnostics retained. First ad
+hoc diagnostic lacked storage-root env and stopped earlier; reran configured.
+Receipts gu-dither-first.log and gu-dither-diagnostic-configured.log.
+
+Corrected full reproducible build/run passes nativeF334 RA08A0EC20 SP09FABE40
+UID109, args16/16. Complete CPU/main-RAM/VRAM, four word stores/pointer advance,
+all interrupt boundaries, earlier heap/object/worker checks and prerequisites
+pass. New list still zero executed words at original stall; original retired
+initialization list/GE registers preserved. Time16684/deadlines16800/17684/41684
+unchanged. Receipt local/reports/gu-dither-corrected.log. Headers with/without
+macros, whitespace and tracked-asset checks pass. No new framework change,
+installed tool, tracked game files or publication. CPU remains AOT; no CPU
+interpreter/JIT fallback. GPU/service compatibility still lacks rendering,
+stall advancement and callback delivery. Next native patch-division/default
+writers, then real stall-update execution. Review docs/gu-list-start-review.md.

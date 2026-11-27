@@ -1,12 +1,13 @@
 #pragma once
 #include "psprecomp/runtime.hpp"
+#include "ge-callback-services.hpp"
 #include <array>
 #include <map>
 #include <memory>
 #include <optional>
 namespace ff4 {
-// Bounded synchronous state-only GE frontend. No drawing, transfer, cache,
-// stall, callback or synchronization-service implementation is supplied.
+// Bounded state-only frontend plus initial stalled-list registration.
+// No drawing, transfers, stall advancement or callback delivery.
 struct GeStateListServices {
     template<unsigned Size> struct Matrix {
         std::optional<unsigned> cursor;
@@ -23,10 +24,15 @@ struct GeStateListServices {
         Registers(){commands[0x10]=0x10000000;}
         bool operator==(const Registers &)const=default;
     };
+    struct StalledSubmission {
+        unsigned stall,callback_id,options,stack_count,stack_address;
+        bool operator==(const StalledSubmission &)const=default;
+    };
     struct List {
         std::uint32_t start=0,next_pc=0;
         unsigned words=0;
         bool finish=false,completed=false,retired=false;
+        std::optional<StalledSubmission> stalled{};
         bool operator==(const List &)const=default;
     };
     struct State {
@@ -41,8 +47,8 @@ struct GeStateListServices {
         SyncTiming timing=SyncTiming::Unknown;
         bool dispatch_enabled=false,in_interrupt=true;
     };
-    // Read-only completed-list contract. It is deliberately not registered as
-    // HLE until the native caller/context and timing policy are checked.
+    // Native profiles must validate caller/context and select an explicit
+    // timing policy before binding this read-only completed-list contract.
     static bool completed_sync_result(const State &state,unsigned id,unsigned mode,
                                       const SyncContext &context,unsigned &result,std::string &error){
         auto refuse=[&](const char *why){error=why;return false;};
@@ -138,6 +144,44 @@ struct GeStateListServices {
             if(!process(runtime.memory(),cpu.gpr[4],registers,list,error)){refuse(error);return;}
             runtime.memory().memory_barrier();owned->registers=std::move(registers);owned->lists.emplace(id,list);
             ++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);
+        });
+    }
+    // Registration of a list stalled before its first word. No command fetch,
+    // context save, stack write or callback invocation is allowed on this path.
+    static void bind_stalled_enqueue(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
+                                     std::shared_ptr<GeCallbackServices::State> callbacks){
+        rt.register_hle("sceGe_user",0xab49e76a,[owned,callbacks](auto &runtime,auto &cpu){
+            auto refuse=[&](const char *why){++owned->refused;runtime.stop(why);};
+            const auto start=cpu.gpr[4],stall=cpu.gpr[5],callback=cpu.gpr[6],options=cpu.gpr[7];
+            const auto physical=start&0x0fffffff;
+            if(!start || !stall || ((start|stall)&3) || physical!=(stall&0x0fffffff) ||
+               !runtime.memory().contains(start,4) || !runtime.memory().contains(stall,4)){
+                refuse("Initially stalled GE list address/stall unsupported");return;
+            }
+            if(!callbacks || callback>=callbacks->slots.size() || !callbacks->slots[callback]){
+                refuse("Initially stalled GE list callback unavailable");return;
+            }
+            if(!options || (options&3) || !runtime.memory().contains(options,16)){
+                refuse("Initially stalled GE list options range unsupported");return;
+            }
+            const auto size=runtime.memory().load32(options),context=runtime.memory().load32(options+4);
+            const auto count=runtime.memory().load32(options+8),stack=runtime.memory().load32(options+12);
+            if(size!=16 || context || !count || count>32 || !stack || (stack&3) || !runtime.memory().contains(stack,count*32)){
+                refuse("Initially stalled GE list context/stack options unsupported");return;
+            }
+            for(const auto &[id,list]:owned->lists){(void)id;
+                if(!list.retired && ((list.start&0x0fffffff)==physical ||
+                   (list.stalled && list.stalled->stack_address==stack))){
+                    refuse("Initially stalled GE duplicate active list/stack unsupported");return;
+                }
+            }
+            const auto id=owned->next_id;
+            if(id<0x35000000 || id>=0x35000010 || owned->lists.contains(id)){
+                refuse("Initially stalled GE diagnostic ID capacity/state unsupported");return;
+            }
+            List list;list.start=physical;list.next_pc=physical;
+            list.stalled=StalledSubmission{stall&0x0fffffff,callback,options,count,stack};
+            owned->lists.emplace(id,list);++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);
         });
     }
 };
