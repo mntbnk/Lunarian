@@ -4361,3 +4361,53 @@ before adding graphics services. Replacement/deletion, allocation failure,
 graphics setup, contention and live-input behavior remain unverified. No
 interpreter/JIT, live keyboard binding, tracked game files or publication.
 Review: docs/next-object-review.md.
+
+### GE startup, backed EDRAM query and renderer-source assessment — 2026-11-27
+
+Added GeInit243 with complete08A0E960/13C including error tails throughEA98
+and excluding next functionEA9C. Actual flag08AF6180=0 selects first-init
+path. Exact five saved registers, complete CPU/main-RAM/VRAM and retained
+configuration entry pass at missing sceGeEdramGetAddr: PC08A2F698 RA08A0E998
+SP09FABE40 UID109. Expected-unbound receipt local/reports/ge-init-first.log.
+No initialized flag, callback or completion was supplied.
+
+Added GeEdramQuery profile using the same243 routines and217 wrappers, binding
+only E47E40E4 to the existing backed GuestMemory EDRAM address04000000 after
+validating its full2MiB backing. Native query entry/publication changes onlyv0;
+original guest delay slot stores the returned address at08AF6194. Exact whole
+CPU/main-RAM/VRAM passes at next untranslated08A0FF1C RA08A0E9A0, same SP/UID.
+Graphics flag stays0. Receipt local/reports/ge-edram-query-first.log.
+
+New standalone EDRAM tests pass actual AOT mirrored-boundary stores, physical/
+cached/uncached alias reads, repeated queries, binding lifetime, exact CPU/RAM/
+VRAM retention and explicitly unbound GE enqueue. Query owns no renderer,
+callback/list state or fake success/completion. Timing remains diagnostic;
+no PSP cycle-charge claim. Evidence local/reports/ge-edram-tests-first.log.
+Both native builds passed earlier utility/storage/controller prerequisites;
+query build also reruns the new suite. Standalone full checker headers compile
+with and without query macro under all usual warnings. No new native compile/
+runtime failure; the first missing-import stop is an expected tested boundary.
+
+Inspected actual GU service sequence and cross-checked PSPSDK sceGuInit and
+pinned PPSSPP GE reference. After address/reset, this binary needs event flags,
+GE callback registration, enqueue, list/draw sync and error cleanup. These
+remain unbound in FFIV; no GE command has executed. CPU stays AOT with no
+interpreter/JIT fallback. Next helper's opening resets GU globals/dimensions;
+complete body remains to be inspected and recompiled.
+
+Core audit found memory/EDRAM and NID labels but no general GE renderer. Wider
+repository audit found substantial candidate support in profiles/vcs: GE HLE
+and async list/callback state in vcs_profile.cpp, software primitive rendering,
+DX12 backend, actual sprite/scissor/blend assertions and a DX12 draw probe.
+Root/profile docs place this in the VCS ULUS10160 profile with VS2022/DX12
+build requirements. This is source/documentation evidence, not a new VCS run or
+FFIV rendering validation. Game config/Project2DFX/overlay/camera dependencies,
+scheduler ownership and state-command coverage require isolation and tests.
+No VCS implementation/assets or reference implementation source was imported.
+
+Next: complete native GU reset, then actual event-flag/callback contracts;
+separately test the reusable GE/primitive interfaces before backend selection.
+Current main-RAM/VRAM checks, earlier heap/free/mutex/object proofs, saved
+contexts and time16684/deadlines16800/17684/41684 all pass. No framework patch,
+new tools installed, live input binding, tracked game files or publication.
+Review and primary sources: docs/ge-startup-review.md.

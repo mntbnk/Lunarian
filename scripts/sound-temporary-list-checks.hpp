@@ -124,6 +124,7 @@ struct SoundTemporaryListChecks {
         std::cout<<"Native temporary list allocated sentinel "<<std::hex<<predicted_node<<"; heap accounting, old live payloads, write bounds and caller ABI passed\n";
     }
     const char *expected_stop(psprecomp::Runtime &rt) const {
+        if(rt.has_function(0x08a0e960)){require(next_object_checks && next_object_checks->ge_checks,"GE checkpoint entered");return next_object_checks->ge_checks->expected_stop();}
         if(rt.has_function(0x0891ea0c))return "No recompiled function registered at 0x08A0E960";
         if(rt.has_function(0x0891ead0))return "No recompiled function registered at 0x0891EA0C";
         if(rt.has_function(0x08a2beb8))return "No recompiled function registered at 0x0891EAD0";

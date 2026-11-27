@@ -91,3 +91,8 @@ the GE/EDRAM service and rendering requirements against existing framework code
 before binding any graphics service. No graphics operation or backend availability
 is reported successful by these construction checkpoints. Game files remain
 untracked and nothing was published externally.
+
+Follow-up: the bundled VCS profile does contain GE processing and DX12/software
+rendering outside the reusable core searched above. See
+[the GE startup/backend assessment](ge-startup-review.md) for the inspected
+interfaces, coupling and FFIV-specific validation still required.
