@@ -4,6 +4,7 @@
 #include "sound-temporary-list-checks.hpp"
 #include "display-mode-services.hpp"
 #include "semaphore-services.hpp"
+#include "main-second-metadata-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr){
     (void)semaphores;
@@ -260,7 +261,12 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
         threads.idle_resumes==idle_before+2 && threads.expired_delays==expired_before+2 && threads.delays==delays_before+1 &&
         threads.timer_serial==display_timer_serial+1,"input/timer/queue order and pending display/module work preserved");
     std::cout<<"Explicit neutral input event17502 delivered; SoundMain parked on4000; actual main metadata continuation selected at17684 pc="
-             <<std::hex<<rt.cpu().pc<<" result="<<rt.cpu().gpr[2]<<"; native main continuation not yet executed\n";
+             <<std::hex<<rt.cpu().pc<<" result="<<rt.cpu().gpr[2]<<'\n';
+#ifdef FF4_SECOND_METADATA_PROBE
+    check_native_second_metadata(rt,threads);
+    check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters &&
+        ge->registers==ge_registers && ge->lists==ge_lists,"input/semaphore/GPU unchanged during original main continuation");
+#endif
 #endif
 #endif
 }

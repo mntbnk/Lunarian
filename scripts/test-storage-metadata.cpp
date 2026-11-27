@@ -21,6 +21,10 @@ struct Fixture {
         rt.register_function(0x08821000,[](auto &rt,auto &cpu){cpu.pc=cpu.gpr[31];rt.stop("Virtual clock boundary");},"metadata_worker_fixture");
     }
     void call(){rt.invoke_import("IoFileMgrForUser",0xace946e8,rt.cpu());}
+    void idle(bool enabled=true){
+        threads.ready_queue.clear();threads.ready_id.reset();threads.threads.at(0x101).ready=false;
+        threads.allow_idle_delay=true;service.bind(rt,threads,1000,enabled);
+    }
     void success(std::uint32_t result){
         auto expected=rt.cpu();expected.set_gpr(2,result);expected.pc=expected.gpr[31];
         const auto bytes=rt.memory().bytes();std::vector<std::uint8_t> ram(bytes.begin(),bytes.end());
@@ -32,10 +36,10 @@ struct Fixture {
         const auto before=rt.cpu();const auto bytes=rt.memory().bytes();const std::vector<std::uint8_t> ram(bytes.begin(),bytes.end());
         call();check(rt.stopped() && rt.stop_reason()!="Thread wait switch pending" && !service.state->queries && !service.state->last &&
               ff4::ThreadServices::same_context(rt.cpu(),before) && std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()) &&
-              !threads.pending_handoff && !threads.delays,"metadata refusal publication");
+              !threads.pending_handoff && !threads.pending_idle_delay && !threads.delays,"metadata refusal publication");
     }
 };
-int main(int argc,char **argv){
+int main(int argc,char **argv){try{
     if(argc!=2)return 2;const std::filesystem::path root=argv[1];
     {std::ofstream out(root/"data.bin",std::ios::binary|std::ios::trunc);out<<"fixture";check(bool(out),"fixture creation");}
     {
@@ -68,6 +72,36 @@ int main(int argc,char **argv){
               f.rt.cpu().gpr[2]==ff4::StorageMetadata::missing,"missing-file delayed result bits");
     }
     {Fixture f(argv[1],"ms0:/folder");f.success(0);check((f.rt.memory().load32(0x08810200)&0xf000)==0x1000 && f.rt.memory().load32(0x08810208)==0,"directory metadata");}
+    for(bool missing:{false,true}){
+        Fixture f(argv[1],missing?"ms0:/not-here.bin":"ms0:/data.bin");f.idle();
+        auto expected=f.rt.cpu();expected.set_gpr(2,missing?ff4::StorageMetadata::missing:0);expected.pc=expected.gpr[31];
+        auto ram=f.rt.memory().bytes();const auto vram=f.rt.memory().vram_bytes();f.call();
+        check(f.rt.stop_reason()=="Idle delay pending" && f.service.state->queries==1 &&
+            f.threads.pending_idle_delay && f.threads.pending_idle_delay->deadline==1000 && !f.threads.virtual_us &&
+            ff4::ThreadServices::same_context(f.rt.cpu(),expected),"idle real metadata staged without time jump");
+        if(!missing)std::copy(f.service.state->last->value.fields.begin(),f.service.state->last->value.fields.end(),ram.begin()+0x810200);
+        check(f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram,"idle exact metadata RAM/VRAM");
+        check(!f.threads.resume_idle_at_next_timer(f.rt,999) && f.threads.pending_idle_delay && !f.threads.virtual_us,"external event guards metadata timer");
+        auto event=f.threads.resume_idle_at_next_timer(f.rt);
+        check(event && event->to==0x100 && f.threads.virtual_us==1000 && !f.threads.pending_idle_delay &&
+            ff4::ThreadServices::same_context(f.rt.cpu(),expected) && f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram,"idle metadata actual saved return resumes");
+    }
+    {
+        Fixture f(argv[1],"ms0:/data.bin");f.idle();auto &peer=f.threads.threads.at(0x101);
+        peer.delay_until=500;peer.timer_order=1;f.threads.timer_serial=1;f.call();
+        const auto event=f.threads.resume_idle_at_next_timer(f.rt);
+        check(event && event->to==0x101 && f.threads.virtual_us==500 && f.threads.threads.at(0x100).delay_until==1000 &&
+            ff4::ThreadServices::same_context(f.rt.cpu(),peer.context),"earlier real timer wins over metadata return");
+    }
+    for(unsigned i=0;i<7;++i){Fixture f(argv[1],"ms0:/data.bin");f.idle(i!=0);
+        if(i==1)f.threads.allow_idle_delay=false;
+        if(i==2)f.interrupts=false;
+        if(i==3)f.callbacks=true;
+        if(i==4)f.rt.cpu().gpr[31]=0;
+        if(i==5){f.threads.threads.at(0x101).delay_until=500;f.threads.threads.at(0x101).timer_order=0;}
+        if(i==6)f.threads.virtual_us=UINT64_MAX-500;
+        f.refusal();
+    }
     for(const std::string path:{"ms0:/../outside","ms0:/folder/../../outside","ms0:/CON.txt","ms0:/data.bin:stream","ms0:/folder\\outside",
                                 "ms0:/folder//file","ms0:/folder/trailing.","ms0:/folder/","disc0:/file","ms0:/","ms0:/escape/outside.bin","ms0:/data.bin/child",
                                 "ms0:/NUL .txt","ms0:/CONIN$","ms0:/CONOUT$"}){
@@ -86,5 +120,5 @@ int main(int argc,char **argv){
     check(attrs!=INVALID_FILE_ATTRIBUTES && SetFileAttributesW(file.c_str(),attrs|FILE_ATTRIBUTE_READONLY),"readonly fixture attribute");
     try{Fixture f(argv[1],"ms0:/data.bin");f.success(0);check(f.rt.memory().load32(0x08810200)==0x216d && f.rt.memory().load32(0x08810204)==0x21,"FAT readonly projection");}
     catch(...){SetFileAttributesW(file.c_str(),attrs);throw;}check(SetFileAttributesW(file.c_str(),attrs),"restore fixture attribute");
-    std::cout<<"Real file/directory/missing/readonly metadata, exact local timestamps/microseconds, FAT private-byte preservation, timed result resumes and 20 refusal cases passed\n";
-}
+    std::cout<<"Real file/directory/missing/readonly metadata, exact timestamps/private bytes, ready/idle result resumes, earlier timer ordering and 27 refusal cases passed\n";
+}catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

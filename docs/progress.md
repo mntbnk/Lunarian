@@ -4810,3 +4810,24 @@ local/reports/gu-neutral-input-corrected.log. First full build failed from a
 checker-local duplicate variable name; renamed the new snapshots, syntax
 checked, then reran the complete build successfully. No game code changed to
 resolve that compile error. Next: execute Main's real metadata continuation.
+
+## 2026-11-27 — real second installation metadata lookup
+
+-MainSecondMetadata full build and native run pass, same254/217 corpus. Main's
+actual missing PARAM.SFO return executes through the original scan loop and
+path builder to ms0:/PSP/SAVEDATA/ULUS10560Install/PAC1.BIN. One real host query
+returns missing80010002 in this local storage root. Explicit opt-in idle timed
+Getstat stages Main100's exact continuation until18684 without advancing time
+past17684. Full predicted CPU/main-RAM/VRAM, path-builder stack effects, saved
+context and existing thread waits pass. No file/metadata was synthesized.
+The diagnostic1000us I/O duration is inherited policy, not measured PSP timing.
+
+Storage tests now cover actual present/missing idle results, exact field/private
+byte publication, external horizon refusal, earlier real timer selection and
+seven new atomic refusals (27 total). First test attempt used ready_id=0,
+which sets a present optional ID rather than clearing it; corrected fixture to
+reset(), added readable exception reporting, and reran successfully. Receipts:
+local/reports/storage-metadata-idle-tests-corrected.log and
+local/reports/main-second-metadata-first.log. Next is real second return and
+native scan completion toward existing storage unlock. Renderer, live input,
+GPU stall advancement and CPU interpreter/JIT fallback remain absent.
