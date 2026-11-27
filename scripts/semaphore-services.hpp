@@ -49,7 +49,8 @@ struct SemaphoreServices {
                         rt.stop("Unsupported semaphore name address"); return;
                     }
                     const auto c=rt.memory().load8(static_cast<std::uint32_t>(address));
-                    if (!c) break; text.push_back(static_cast<char>(c));
+                    if (!c) break;
+                    text.push_back(static_cast<char>(c));
                 }
                 if (next_id>=0x5000) { rt.stop("Diagnostic semaphore ID capacity exhausted"); return; }
                 const auto id=next_id++; objects.emplace(id,Semaphore{text,initial,{}});

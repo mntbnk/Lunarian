@@ -57,7 +57,7 @@ public:
         const auto owner=threads.current_id();
         if(!next_ || !owner || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
            !threads.allow_idle_delay || !threads.allow_wait_switches || !threads.pending_idle_delay ||
-           threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
+           threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_idle_semaphore || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
            !threads.can_handoff || !threads.can_handoff() || !threads.has_pending_callbacks ||
            threads.pending_idle_delay->from!=*owner || !threads.threads.at(*owner).started ||
            !ThreadServices::same_context(rt.cpu(),threads.threads.at(*owner).context) ||

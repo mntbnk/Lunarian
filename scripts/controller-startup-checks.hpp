@@ -177,6 +177,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     if(reconcile)std::cout<<"Original record reconciliation reached its zero-count temporary-list constructor; exact 80-byte frame effects and complete CPU/RAM passed\n";
 #ifdef FF4_DISPLAY_AUDIO_PROBE
     clear_controller_config_observation();
+#ifdef FF4_IDLE_SEMAPHORE_PROBE
+    threads.allow_idle_semaphore=true;constexpr bool idle_semaphore=true;
+#else
+    constexpr bool idle_semaphore=false;
+#endif
     check(semaphores && semaphores->objects.contains(0x4000),"actual shared semaphore table");
     const auto stable_ram=rt.memory().bytes(),stable_vram=rt.memory().vram_bytes();
     const auto sound_cpu=threads.threads.at(0x106).context,display_cpu=threads.threads.at(0x109).context;
@@ -209,22 +214,31 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);
     psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
     rt.run(rt.cpu().pc,10000);
-    check(lock_cpu && rt.stop_reason()=="Unsupported wait scheduling state/idle/interrupts" &&
-        ThreadServices::same_context(rt.cpu(),*lock_cpu) && rt.memory().bytes()==lock_ram && rt.memory().vram_bytes()==stable_vram,
-        "original shared lock call exact CPU/RAM/VRAM at unsupported idle semaphore wait");
+    check(lock_cpu.has_value(),"observed original module lock");
+    auto expected_lock=*lock_cpu;
+    if(idle_semaphore){expected_lock.set_gpr(2,0);expected_lock.pc=expected_lock.gpr[31];}
+    check(rt.stop_reason()==(idle_semaphore?"Idle semaphore wait pending":"Unsupported wait scheduling state/idle/interrupts") &&
+        ThreadServices::same_context(rt.cpu(),expected_lock) && rt.memory().bytes()==lock_ram && rt.memory().vram_bytes()==stable_vram,
+        "original shared lock and wait result exact CPU/RAM/VRAM");
     check(threads.current_id()==0x106 && !threads.best_ready() && !threads.pending_idle_delay && !threads.pending_handoff &&
         !threads.threads.at(0x106).waiting_semaphore && threads.virtual_us==16800 && clock.next_deadline()==17502 &&
         threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
         threads.threads.at(0x109).delay_until==33367 && !display_mode.complete(threads,rt.cpu()),"no fake wait completion or skipped deadline");
+    if(idle_semaphore){
+        check(threads.pending_idle_semaphore==ThreadServices::IdleSemaphore{0x106,0x4000} &&
+            !threads.resume_idle_at_next_timer(rt,clock.next_deadline()) && threads.virtual_us==16800 &&
+            threads.pending_idle_semaphore==ThreadServices::IdleSemaphore{0x106,0x4000},"semaphore wait staged; earlier input event prevents timer jump");
+    }else check(!threads.pending_idle_semaphore,"unsupported profile did not stage wait");
     const auto &sem=semaphores->objects.at(0x4000);
-    check(sem.count==0 && sem.waiters==waiters && semaphores->blocks==blocks_before &&
+    if(idle_semaphore)waiters.push_back(0x106);
+    check(sem.count==0 && sem.waiters==waiters && semaphores->blocks==blocks_before+unsigned(idle_semaphore) &&
         threads.idle_resumes==idle_before+1 && threads.delays==delays_before+1 && threads.expired_delays==expired_before+1 &&
         threads.completed_handoffs==handoffs_before+1 && threads.completed_wait_switches==switches_before+1 &&
         threads.timer_serial==display_timer_serial+1 && ge->registers==ge_registers && ge->lists==ge_lists &&
-        ge->submissions==2 && !ge->refused,"real timer commit, atomic semaphore refusal and preserved GE state");
-    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x109?display_cpu:contexts.at(id)),"audio pass saved contexts");
+        ge->submissions==2 && !ge->refused,"real timer commit, correct semaphore state and preserved GE state");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x109?display_cpu:(id==0x106 && idle_semaphore?expected_lock:contexts.at(id))),"audio pass saved contexts");
     clear_controller_config_observation();
-    std::cout<<"Display worker parked for33367; original SoundMain resumed at16800 and reached contended semaphore4000; exact lock CPU/RAM/VRAM passed; input17502 preserved\n";
+    std::cout<<"Display worker parked for33367; original SoundMain resumed at16800 and reached contended semaphore4000; "<<(idle_semaphore?"waiter queued without token; input17502 prevents timer jump":"unsupported idle wait verified; input17502 preserved")<<"; exact CPU/RAM/VRAM passed\n";
 #endif
 }
 }

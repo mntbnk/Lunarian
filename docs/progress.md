@@ -4766,3 +4766,29 @@ local/reports/gu-display-audio-final.log. Default header and whitespace checks
 pass, and tracked-asset audit is empty. Initial audio expectation/filter failures
 were checker assumptions; no native game instructions, fake semaphore tokens
 or service completion results were changed to make this checkpoint pass.
+
+## 2026-11-27 — idle semaphore queue/park/real wake
+
+ThreadServices now has opt-in pending idle semaphore record and common safe
+preflight. WaitSema queues the original waiter without token/time advancement;
+idle timer arbiter can park it on its exact resource and select a real due peer.
+Other scheduling paths reject unconsumed semaphore state. Existing SignalSema
+FIFO/priority path grants the token only after a real signal. No semaphore
+timer, fake release, timeout/cancel or callback support added.
+
+Standalone test passes actual synthetic semaphore creation, queue, external
+horizon refusal, timer park17684 with display33367 preserved, actual signal and
+priority resume with full saved CPU/RAM/VRAM. Eight atomic refusals and corrupt
+resource commit guard pass. Added follow-up earlier FIFO waiter case for next
+full run. Initial test warnings (existing name-parser indentation and fixture
+aggregate initialization) corrected before full build. Receipt idle-semaphore-
+tests-first.log and gu-idle-semaphore-first.log.
+
+Native -GuIdleSemaphore full build/prerequisites pass, same254/217 corpus.
+Actual SoundMain wait saved atPC/RA089321B4 SP09FC3E50 UID106, COModule4000 queue
+appended once/count0/block+1. No critical-section execution, no token. Input17502
+prevents timer jump to17684; time16800 unchanged. Display33367 and loader41684,
+saved contexts, all main-RAM/VRAM and stalled GPU records preserved. No new
+native compile/runtime failure. Next explicitly neutral sampling test at17502,
+then real timer selection, while keeping live input support separate.
+Review docs/idle-semaphore-review.md. No framework/assets/publishing change.
