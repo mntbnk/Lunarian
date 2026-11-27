@@ -10,6 +10,9 @@
 #include "ge-finish-callback-checks.hpp"
 #include "gu-finish-return-checks.hpp"
 #include "display-framebuffer-checks.hpp"
+#ifdef FF4_MAIN_AFTER_DISPLAY_PROBE
+#include "main-after-display-checks.hpp"
+#endif
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr){
     (void)semaphores;
@@ -295,6 +298,12 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     auto framebuffer=check_native_display_framebuffer(rt,threads,*interrupts,display_mode.state,*ge);
     check(framebuffer.state->pending && !framebuffer.state->current && samples->unread()==1 && clock.next_deadline()==34185 &&
         sem.count==0 && sem.waiters==waiters,"pending framebuffer preserves earlier input and contended module semaphore");
+#ifdef FF4_MAIN_AFTER_DISPLAY_PROBE
+    const auto main_gpu_registers=ge->registers;const auto main_gpu_lists=ge->lists;
+    check_native_main_after_display(rt,threads,framebuffer,clock,*samples);
+    check(sem.count==0 && sem.waiters==waiters && ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,
+        "actual Main continuation preserves GPU state and contended SoundMain semaphore");
+#endif
 #endif
 #endif
 #endif

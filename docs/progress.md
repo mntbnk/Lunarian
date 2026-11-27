@@ -5223,3 +5223,35 @@ preserved. No new image, latch, user callback execution or host presentation.
 docs/gu-sync-framebuffer-review.md records service limits and primary display
 source research. README updated283 and reproduction. Next actual Main code and
 earlier event arbitration; nonempty callback handlers still unsupported.
+
+## 2026-11-27 — actual Main second loop and input during idle vblank
+
+Fast main-after-display-corrected.log passes283/217, no new game bodies. Original
+Main resumes088F0EE0 at33367, increments counter1->2, follows actual unchanged
+pending10E4/root state, executes four real mutex pairs and idle storage path,
+queries seven actual workers and stages idle vblank50050. Full CPU/RAM/VRAM,
+root/tail entry CPU, route and result counts pass. Only counter has net RAM
+change across the loop; residual frame writes repeat their previous values.
+Discovery receipt deliberately threw without a prediction claim. First checked
+guard wrongly assumed absent-card flags; prior capacity evidence/disassembly
+corrected expectation to ready flags1, with no guest-state modifications.
+
+ControllerSamplingClock now accepts explicitly enabled, phase-valid staged idle
+vblank alongside its old delay/semaphore paths. New actual-service fixture checks
+sample34185 before module41684, retained vblank/accounting and13 atomic refusals.
+Fixture expectations for peek history/digital axes corrected; corrected2 unit
+receipt passes. No production sample semantics changed to satisfy fixtures.
+
+Fast main-vblank-input-first.log passes: actual second-loop vblank receives
+declared neutral event34185, both unread records17502/34185 retained, next input
+50868. Existing timer arbitration bounded by pending framebuffer50050 selects
+DevModule102 at41684/PC0891D848, with original Main/display waits tagged vblank
+until50050. CPU/all saved contexts/RAM/VRAM/counters/GPU/contended semaphore and
+pending framebuffer verified; selected module body not yet run. Review
+docs/main-vblank-input-review.md records evidence and limits. Full latest profile
+passes every prerequisite suite, fresh generation/compilation and actual native
+diagnostic exit10: main-vblank-input-full.log,283 bodies/217 wrappers. Earlier
+delay/semaphore controller paths pass their existing regression suites. Source
+inspection of DevModule0891D848 and loop0891DA50 saved privately for next work;
+no continuation execution or further module-load success claimed. Asset audit
+empty; preexisting external src/elf32.cpp patch preserved, nothing published.

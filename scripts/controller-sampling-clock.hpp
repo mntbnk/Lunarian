@@ -49,16 +49,18 @@ public:
             return timer==at && sample_at(at,input);
         });
     }
-    // Call after Runtime::run unwinds. Bounded last-thread delay/semaphore path:
+    // Call after Runtime::run unwinds. Bounded last-thread delay/vblank/semaphore path:
     // preserve its staged wait and stop while delivering an earlier event.
     // Equal-time timers and other external events are deliberately unresolved.
     bool sample_idle_at_boundary(psprecomp::Runtime &rt,ThreadServices &threads,ControllerSamples::Input input,
                                  std::optional<std::uint64_t> other_event={}){
         const auto owner=threads.current_id();
         const bool delay=threads.pending_idle_delay.has_value(),semaphore=threads.pending_idle_semaphore.has_value();
+        const bool vblank=delay && threads.pending_idle_delay->vblank;
         if(!next_ || !owner || !rt.stopped() || unsigned(delay)+unsigned(semaphore)!=1 ||
-           rt.stop_reason()!=(semaphore?"Idle semaphore wait pending":"Idle delay pending") ||
+           rt.stop_reason()!=(semaphore?"Idle semaphore wait pending":(vblank?"Idle vblank wait pending":"Idle delay pending")) ||
            (semaphore?!threads.allow_idle_semaphore:!threads.allow_idle_delay) || !threads.allow_wait_switches ||
+           (vblank && (!threads.allow_idle_vblank || ThreadServices::next_vblank_deadline(threads.virtual_us)!=threads.pending_idle_delay->deadline)) ||
            threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
            !threads.can_handoff || !threads.can_handoff() || !threads.has_pending_callbacks ||
            (semaphore?(threads.pending_idle_semaphore->from!=*owner || !threads.pending_idle_semaphore->resource):threads.pending_idle_delay->from!=*owner) || !threads.threads.at(*owner).started ||

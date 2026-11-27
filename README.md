@@ -49,6 +49,9 @@ installs its user callback pointers. Original display enable requests a deferred
 RGBA8888 framebuffer at04088000 with stride512. The bounded display service
 retains that request for virtual time50050. The worker sets its display flag,
 waits for vblank and hands control to Main at33367; no buffer has latched yet.
+Main's next original loop updates its counter, checks storage and seven worker
+states, then waits for50050. An explicit neutral input event is delivered at34185
+before DevModule's41684 timer resumes its saved continuation at0891D848.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -81,8 +84,8 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is Main's resumed continuation and
-arbitration of the earlier input/module events before the framebuffer deadline.
+scan and storage unlock complete; next is DevModule's resumed code and
+arbitration of the pending framebuffer event before the next input deadline.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
 [idle vblank review](docs/idle-vblank-review.md) and
@@ -97,6 +100,9 @@ The [GU synchronization and framebuffer review](docs/gu-sync-framebuffer-review.
 covers completed-list retirement, callback pointer stores, the deferred display
 request and the original worker's vblank handoff. Reproduce with
 `scripts/Build-AvcodecLoadProbe.ps1 -DisplayFramebuffer -IsoPath <your-ISO-path>`.
+The [Main loop and vblank input review](docs/main-vblank-input-review.md) covers
+the later continuation and ordering checks. Its latest profile is
+`scripts/Build-AvcodecLoadProbe.ps1 -MainVblankInput -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
