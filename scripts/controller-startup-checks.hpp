@@ -6,6 +6,7 @@
 #include "semaphore-services.hpp"
 #include "main-second-metadata-checks.hpp"
 #include "display-mode-return-checks.hpp"
+#include "ge-stall-update-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr){
     (void)semaphores;
@@ -274,6 +275,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check(!display_mode.complete(threads,rt.cpu()) && display_mode.state->completions==1 && samples->unread()==1 &&
         clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters && ge->registers==ge_registers && ge->lists==ge_lists,
         "single display mode completion; unread input, semaphore and stalled GE preserved");
+#ifdef FF4_GE_STALL_UPDATE_PROBE
+    check_native_ge_stall_update(rt,threads,ge,list_checks->next_object_checks->ge_checks->callbacks.state);
+    check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
+        "stall processing preserves unread input and contended module semaphore");
+#endif
 #endif
 #endif
 #endif

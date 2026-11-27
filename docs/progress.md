@@ -5107,3 +5107,24 @@ unbound import. GPU/list state unchanged, no fabricated stall success. Next
 state-only stall-update service must respect retained finish callback descriptor;
 queueing/delivery must not be silently bypassed. Primary PPSSPP sceGe.cpp
 GeIntrHandler inspected for FINISH interrupt and callback ABI/complete timing.
+
+## 2026-11-27 — bounded state-only stall release with finish interrupt pending
+
+Test-GeStallUpdate passes real callback registration/stalled enqueue, aliases,
+exact terminal boundary, no premature completion, null-finish-handler case and
+17 atomic refusals (ge-stall-update-tests-first.log). Added first-release-only
+service for one active state-only list, explicit synchronous/no-charge diagnostic
+policy, bounded reads before new stall, transactional register/list publication.
+Retained nonzero finish callback queues explicit descriptor/token/PC event,
+saves result/return context and stops before native caller continuation; list
+remains incomplete. No callback silently dropped, draw/control/transfer supported
+or hardware timing claimed.
+
+Fast ge-stall-update-native-first.log passes279/217. Actual51 original words
+processed, independent full raw-register prediction matches, main-RAM/VRAM and
+full CPU exact, predecessor/IDs/callback registry preserved. Pending event is
+list35000001/token0, FINISH08AFE404/END08AFE408, descriptor finish08A0FEE8 arg
+08AF6150. Original caller saved at08A10070 with result0; GPU list incomplete.
+Timers, ready Main and input/COModule unchanged. Next bounded original finish
+interrupt execution/restoration, using primary PPSSPP GeIntrHandler and
+GPUCommon FINISH/END code as ABI context, not substitute code.

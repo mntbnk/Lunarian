@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <functional>
 namespace ff4 {
 // Bounded state-only frontend plus initial stalled-list registration.
 // No drawing, transfers, stall advancement or callback delivery.
@@ -36,10 +37,17 @@ struct GeStateListServices {
         bool operator==(const List &)const=default;
     };
     struct State {
+        struct FinishInterrupt {
+            unsigned list_id,token,finish_pc,end_pc,callback_id;
+            GeCallbackServices::Descriptor descriptor;
+            bool operator==(const FinishInterrupt &)const=default;
+        };
         Registers registers;
         std::map<std::uint32_t,List> lists;
         std::uint32_t next_id=0x35000000;
         unsigned submissions=0,refused=0;
+        unsigned stall_updates=0;
+        std::optional<FinishInterrupt> pending_finish;
     };
     std::shared_ptr<State> state=std::make_shared<State>();
     enum class SyncTiming { Unknown, DiagnosticSynchronousNoCharge };
@@ -96,12 +104,14 @@ struct GeStateListServices {
     }
     // Transactional diagnostic policy: unsupported/malformed lists publish no
     // partial register changes. Hardware may already have processed a prefix.
-    static bool process(const psprecomp::GuestMemory &memory,unsigned start,Registers &registers,List &list,std::string &error){
+    static bool process(const psprecomp::GuestMemory &memory,unsigned start,Registers &registers,List &list,std::string &error,
+                        std::optional<unsigned> exclusive_stall={}){
         auto candidate=registers;List result;result.start=start;
         auto fail=[&](const char *why){error=why;return false;};
         if(!start || (start&3))return fail("GE state list address/alignment unsupported");
         for(unsigned count=0;count<4096;++count){
             const auto address=std::uint64_t(start)+count*4;
+            if(exclusive_stall && address>=*exclusive_stall)return fail("GE state list reached stall before completion");
             if(address>0xfffffffb || !memory.contains(static_cast<unsigned>(address),4))return fail("GE state list command range unsupported");
             const auto word=memory.load32(static_cast<unsigned>(address)),command=word>>24,data=word&0xffffff;
             if(result.finish && command!=0x0c)return fail("GE state list requires END immediately after FINISH");
@@ -133,6 +143,48 @@ struct GeStateListServices {
             }
         }
         return fail("GE state list exceeds diagnostic command budget");
+    }
+    // First release only, complete state-only list ending exactly at new stall.
+    // Transactional synchronous/no-charge diagnostic timing, not GPU timing.
+    // A retained finish handler queues an explicit interrupt and prevents list
+    // completion/native caller continuation until a separate delivery backend.
+    static void bind_state_only_stall_update(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
+        std::shared_ptr<GeCallbackServices::State> callbacks,std::function<SyncContext()> context){
+        rt.register_hle("sceGe_user",0xe0d68148,[owned,callbacks,context](auto &runtime,auto &cpu){
+            auto refuse=[&](const char *why){++owned->refused;runtime.stop(why);};
+            const auto policy=context?context():SyncContext{};
+            if(policy.timing!=SyncTiming::DiagnosticSynchronousNoCharge || !policy.dispatch_enabled || policy.in_interrupt){
+                refuse("GE stall-update timing/interrupt policy unsupported");return;
+            }
+            const auto found=owned->lists.find(cpu.gpr[4]);
+            if(owned->pending_finish || found==owned->lists.end()){refuse("GE stall-update list/pending interrupt unavailable");return;}
+            const auto &before=found->second;
+            if(before.retired || before.completed || before.finish || before.words || before.next_pc!=before.start || !before.stalled ||
+                before.stalled->stall!=before.start){refuse("GE stall-update first-release state unsupported");return;}
+            const auto stall=cpu.gpr[5]&0x0fffffff;
+            if(!cpu.gpr[5] || (cpu.gpr[5]&3) || !runtime.memory().contains(cpu.gpr[5],4) || stall<=before.start ||
+                (stall-before.start)/4>4096){refuse("GE stall-update address/span unsupported");return;}
+            for(const auto &[id,list]:owned->lists)if(id!=cpu.gpr[4] && !list.retired){refuse("GE stall-update queued predecessor unsupported");return;}
+            const auto callback=before.stalled->callback_id;
+            if(!callbacks || callback>=callbacks->slots.size() || !callbacks->slots[callback]){refuse("GE stall-update callback unavailable");return;}
+            const auto descriptor=*callbacks->slots[callback];
+            if(descriptor.finish && (!cpu.gpr[31] || (cpu.gpr[31]&3) || !runtime.memory().contains(cpu.gpr[31],4))){
+                refuse("GE stall-update saved return unavailable");return;
+            }
+            auto registers=owned->registers;List processed;std::string error;
+            if(!process(runtime.memory(),before.start,registers,processed,error,stall)){
+                ++owned->refused;runtime.stop(error);return;
+            }
+            if(processed.next_pc!=stall){refuse("GE stall-update requires exact terminal boundary");return;}
+            processed.stalled=before.stalled;processed.stalled->stall=stall;
+            if(descriptor.finish)processed.completed=false;
+            runtime.memory().memory_barrier();owned->registers=std::move(registers);found->second=processed;++owned->stall_updates;
+            cpu.set_gpr(2,0);
+            if(descriptor.finish){
+                owned->pending_finish=typename State::FinishInterrupt{cpu.gpr[4],0,stall-8,stall-4,callback,descriptor};
+                cpu.pc=cpu.gpr[31];runtime.stop("GE finish interrupt pending");
+            }
+        });
     }
     void bind(psprecomp::Runtime &rt){
         rt.register_hle("sceGe_user",0xab49e76a,[owned=state](auto &runtime,auto &cpu){
