@@ -11,7 +11,7 @@ struct GuSetupContinuationChecks {
     std::vector<std::uint8_t> ram,vram,observed_ram;
     std::vector<Write> journal;std::size_t applied=0;
     std::vector<Boundary> boundaries;unsigned entries=0;
-    bool viewport=false,near_far=false,scissor=false,raster=false,texture=false;
+    bool viewport=false,near_far=false,scissor=false,raster=false,texture=false,finish=false;
     static constexpr unsigned global=0x08af6180,context=global+0x4c;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU setup continuation mismatch: ")+why);}
     unsigned load(unsigned address)const{const auto offset=psprecomp::GuestMemory::canonical(address)-psprecomp::GuestMemory::kPhysicalBase;
@@ -23,6 +23,7 @@ struct GuSetupContinuationChecks {
     void apply(std::size_t count){require(applied<=count && count<=journal.size(),"ordered prediction journal");
         while(applied<count){const auto &write=journal[applied++];std::memcpy(observed_ram.data()+write.offset,&write.value,4);}}
     const char *expected_stop()const{
+        if(finish)return "Missing HLE import sceGe_user::0xE0D68148";
         if(texture)return "No recompiled function registered at 0x08A0F3F8";
         if(raster)return "No recompiled function registered at 0x08A0F89C";
         if(scissor)return "No recompiled function registered at 0x08A0F980";
@@ -151,11 +152,28 @@ struct GuSetupContinuationChecks {
             require(load(sp)==0x0891ea5c,"original initializer saved caller return");
             regs({{29,sp+16},{31,0x0891ea64}});expected.pc=0x08a0f3f8;
         }
+        finish=rt.has_function(0x08a0f3f8);
+        if(finish){
+            require(texture && rt.has_function(0x08a0ed04) && rt.has_function(0x08a10028) && load(global+0x0c)==0 &&
+                load(context+0x10)==0 && load(global+0x18)==0x35000001 && rt.memory().load32(0x08ab545c)==0x08a0ed64,
+                "actual mode0 finish, original helper and active list ID");
+            save(0x08a0f3f8);const auto outer_sp=expected.gpr[29];
+            word(outer_sp-16,expected.gpr[31]);regs({{4,0},{29,outer_sp-16},{31,0x08a0f408}});save(0x08a0ed04);
+            word(outer_sp-32,expected.gpr[16]);word(outer_sp-28,expected.gpr[17]);word(outer_sp-24,0x08a0f408);
+            const auto output=load(context+8);word(output,0x0f000000);word(output+4,0x0c000000);word(context+8,output+8);
+            regs({{2,0x80000000},{3,0},{4,1},{5,global},{6,0x08a0ed64},{7,0},{8,0x08ab545c},{9,0},
+                {10,0x08ab545c},{11,0x08ab0000},{12,output+4},{13,0x0c000000},{14,context},{15,output+8},
+                {16,0x08af0000},{17,output},{24,0x0f000000},{25,0x0f000000},{29,outer_sp-32},{31,0x08a0ed94}});
+            save(0x08a10028);word(outer_sp-48,0x08a0ed94);
+            regs({{2,0},{3,context},{4,0x35000001},{5,output+8},{29,outer_sp-48},{31,0x08a10070}});
+            save(0x08a2f690);
+        }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc!=0x08a0f640 && pc!=0x08a0f714 && pc!=0x08a0f7b8 && pc!=0x08a0fbe4 && pc!=0x08a0f944 && pc!=0x08a0fdbc &&
             pc!=0x08a0f980 && pc!=0x08a0f920 && pc!=0x08a0f848 && pc!=0x08a0fe3c &&
             pc!=0x08a0f89c && pc!=0x08a0f8f4 && pc!=0x08a0f704 && pc!=0x08a0f6f4 && pc!=0x08a0f870 && pc!=0x08a0f820 && pc!=0x08a0fc8c &&
+            pc!=0x08a0f3f8 && pc!=0x08a0ed04 && pc!=0x08a10028 && pc!=0x08a2f690 &&
             !(pc==0x08a0f698 && cpu.gpr[4]==4) && !(pc==0x08a0f9d8 &&
             (cpu.gpr[31]==0x08a0f670 || (cpu.gpr[31]==0x08a0f6c8 && cpu.gpr[5]==4))))return;
         require(entries<boundaries.size(),"bounded setup entries");const auto &boundary=boundaries[entries++];
@@ -167,7 +185,8 @@ struct GuSetupContinuationChecks {
         apply(journal.size());require(observed_ram==ram,"complete predicted journal matches independent final RAM");
         require(entries==boundaries.size() && rt.stop_reason()==expected_stop() && ThreadServices::same_context(rt.cpu(),expected) &&
             rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete setup return CPU/RAM/VRAM");
-        if(texture)std::cout<<"Original graphics defaults initializer completed through viewport/depth/scissor, blend, shade, texture bias/filter, front face and state5; "<<std::dec<<entries<<" exact native boundaries; list pointer="<<std::hex<<load(context+8)<<"; next original list-finish helper08A0F3F8 reached; complete CPU/RAM/VRAM passed\n";
+        if(finish)std::cout<<"Original mode0 list finish emitted FINISH/END; pointer="<<std::hex<<load(context+8)<<"; actual stall-update request ID35000001 reached at08A2F690; "<<std::dec<<entries<<" native boundaries and complete CPU/RAM/VRAM passed; GPU unchanged\n";
+        else if(texture)std::cout<<"Original graphics defaults initializer completed through viewport/depth/scissor, blend, shade, texture bias/filter, front face and state5; "<<std::dec<<entries<<" exact native boundaries; list pointer="<<std::hex<<load(context+8)<<"; next original list-finish helper08A0F3F8 reached; complete CPU/RAM/VRAM passed\n";
         else std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(raster?"viewport, depth range, scissor, blend, depth compare, state1 and shade model passed; next original LOD-bias helper08A0F89C reached":(scissor?"viewport, near/far, state4 disable, scissor and state8 enable passed; next original blend helper08A0F980 reached":(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached"))))<<"; complete CPU/RAM/VRAM passed\n";
     }
 };

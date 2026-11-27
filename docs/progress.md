@@ -5094,3 +5094,16 @@ mode0->ED64 emitsFINISH/END then helper08A10028 size58hex. A helper mode0/contex
 branch calls sceGe_userE0D68148 (list stall update); native selection and service
 semantics remain to verify. Do not fake successful stall advance/retirement.
 Tracked asset audit empty; no publishing. Preexisting external elf32.cpp left.
+
+## 2026-11-27 — original list finish reaches real stall-update import
+
+Fast gu-finish-first.log passes279 AOT bodies/217 wrappers. Added original
+finish wrapper08A0F3F8 size1C, body08A0ED04 size248 and update helper08A10028
+size58hex. Actual mode0/context0 and table08AB545C->08A0ED64 execute original
+FINISH0F000000/END0C000000 stores, pointer48AFE404->48AFE40C. Originalhelper
+requests list35000001/current pointer through08A2F690 (sceGe_userE0D68148).
+Thirty exact native boundaries and complete CPU/RAM/VRAM pass at deliberately
+unbound import. GPU/list state unchanged, no fabricated stall success. Next
+state-only stall-update service must respect retained finish callback descriptor;
+queueing/delivery must not be silently bypassed. Primary PPSSPP sceGe.cpp
+GeIntrHandler inspected for FINISH interrupt and callback ABI/complete timing.
