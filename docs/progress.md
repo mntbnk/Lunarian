@@ -5203,3 +5203,23 @@ SetFramebuf should not itself delay the thread. Next bounded deferred service,
 then actual guest display return/flag store and vblank request. No runtime
 checker failure. New user callbacks remain nonempty and unsupported for future
 finish delivery until their original bodies are recompiled/tested.
+
+## 2026-11-27 — deferred framebuffer and original worker handoff
+
+Full -DisplayFramebuffer build passes283 bodies/217 wrappers, every prerequisite
+suite and native exit10 (display-framebuffer-full.log). Bounded deferred service
+retains actual04088000/512/format3/sync1 request for50050 without clock/pixel
+writes or immediate visibility. Same-vblank replacement supported; exact latch
+is separately tested but not invoked by this native checkpoint. Unit fixtures
+cover aliases, replacement, early/late/exact latch and13 atomic request refusals.
+First fixture compile mixed unlike auto declarations; corrected separate types,
+reran unit and fast native, then full profile successfully. Receipts retained.
+
+Actual GuDisplay return writes08AF6188=1, restores original frame and requests
+vblank. Checked scheduler stages and commits109->100 handoff at33367: worker109
+parks until50050, original Main PC088F0EE0 restored, ready queue empty. Full CPU,
+RAM/VRAM, GPU records, SoundMain semaphore4000, DevModule41684 and input34185
+preserved. No new image, latch, user callback execution or host presentation.
+docs/gu-sync-framebuffer-review.md records service limits and primary display
+source research. README updated283 and reproduction. Next actual Main code and
+earlier event arbitration; nonempty callback handlers still unsupported.

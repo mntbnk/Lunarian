@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 280-routine main-continuation probe executes startup, memory management,
+The 283-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -44,7 +44,11 @@ with49 command words emitted. Original list finish adds FINISH/END; the bounded
 frontend processes51 state/terminal words and queues its retained finish event.
 The original finish callback executes in a checked diagnostic IRQ context;
 the interrupted worker is restored and native finish returns204 bytes to its
-caller. The next GU synchronization wrapper remains uncompiled.
+caller. Original GU synchronization retires the completed list, and the game
+installs its user callback pointers. Original display enable requests a deferred
+RGBA8888 framebuffer at04088000 with stride512. The bounded display service
+retains that request for virtual time50050. The worker sets its display flag,
+waits for vblank and hands control to Main at33367; no buffer has latched yet.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -77,8 +81,9 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is native GU sync and callback configuration.
-GPU stall advancement and rendering remain later dependencies. See the
+scan and storage unlock complete; next is Main's resumed continuation and
+arbitration of the earlier input/module events before the framebuffer deadline.
+Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
 [idle vblank review](docs/idle-vblank-review.md) and
 [main storage continuation review](docs/main-storage-return-review.md).
@@ -88,6 +93,10 @@ The [completed defaults initializer review](docs/gu-defaults-completion-review.m
 covers the longer verified return and corrects historical screen-offset naming.
 The [list-finish and interrupt review](docs/gu-finish-interrupt-review.md) covers
 actual state-only processing, original callback execution and their limits.
+The [GU synchronization and framebuffer review](docs/gu-sync-framebuffer-review.md)
+covers completed-list retirement, callback pointer stores, the deferred display
+request and the original worker's vblank handoff. Reproduce with
+`scripts/Build-AvcodecLoadProbe.ps1 -DisplayFramebuffer -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

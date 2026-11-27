@@ -9,6 +9,7 @@
 #include "ge-stall-update-checks.hpp"
 #include "ge-finish-callback-checks.hpp"
 #include "gu-finish-return-checks.hpp"
+#include "display-framebuffer-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr){
     (void)semaphores;
@@ -290,6 +291,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_gu_finish_return(rt,threads,*interrupts,*ge);
     check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters,
         "original finish return preserves input and contended module semaphore");
+#ifdef FF4_DISPLAY_FRAMEBUFFER_PROBE
+    auto framebuffer=check_native_display_framebuffer(rt,threads,*interrupts,display_mode.state,*ge);
+    check(framebuffer.state->pending && !framebuffer.state->current && samples->unread()==1 && clock.next_deadline()==34185 &&
+        sem.count==0 && sem.waiters==waiters,"pending framebuffer preserves earlier input and contended module semaphore");
+#endif
 #endif
 #endif
 #endif
