@@ -12,8 +12,9 @@ struct NextObjectChecks {
     unsigned locks=0,unlocks=0,allocations=0,constructors=0,configures=0,service_locks=0,service_unlocks=0;
     bool pending=false,configuring;
     std::unique_ptr<GeInitChecks> ge_checks;
+    const ThreadServices *thread_state;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native next object mismatch: ")+why);}
-    NextObjectChecks(psprecomp::Runtime &rt,const ThreadServices &threads):entry(rt.cpu()),configuring(rt.has_function(0x0891ea0c)){
+    NextObjectChecks(psprecomp::Runtime &rt,const ThreadServices &threads):entry(rt.cpu()),configuring(rt.has_function(0x0891ea0c)),thread_state(&threads){
         const auto bytes=rt.memory().bytes();before.assign(bytes.begin(),bytes.end());
         manager=rt.memory().load32(0x08aca1d8);size=rt.memory().load32(manager+4);flags=rt.memory().load32(manager+20);
         heap=inspect_manager(rt,manager,size);const auto &thread=threads.threads.at(0x109);stack=thread.stack_base;stack_size=thread.stack_size;
@@ -63,7 +64,7 @@ struct NextObjectChecks {
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x08a0e960 && rt.has_function(pc)){
-            require(configuring && !ge_checks,"one GE initialization entry");verify_object(rt);ge_checks=std::make_unique<GeInitChecks>(rt);
+            require(configuring && !ge_checks,"one GE initialization entry");verify_object(rt);ge_checks=std::make_unique<GeInitChecks>(rt,thread_state);
         }
         if(ge_checks){ge_checks->observe(rt,cpu,pc);return;}
         if(pc==0x089319dc){++locks;require(locks==1 && cpu.gpr[31]==0x0891eb0c,"initializer lock caller");}

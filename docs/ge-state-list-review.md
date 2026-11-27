@@ -141,3 +141,37 @@ or advance the verified native stop. Next: verify the worker's actual waiting
 context, bind the explicitly selected policy and check the original continuation
 at DrawSync. No full native rebuild was needed for this unbound helper-only
 increment; the last native receipt remains gu-state-list-retry.log.
+
+## Follow-up: narrow native ListSync binding
+
+`-GuListSync` selects the prior state-list corpus and explicitly enables the
+DiagnosticSynchronousNoCharge policy for ListSync. Only the known ordinary
+worker call site is admitted: current started worker 0x109, PC 0x08A2F650,
+RA 0x08A0EA30 and SP 0x09FABE40. Actual ThreadServices state must have no pending
+handoff/idle continuation and must pass its existing interrupt-enabled safe-call
+guard. This host profile has no dispatch-suspension implementation or interrupt
+delivery; it does not infer general interrupt-context support from a thread ID.
+Other contexts stop rather than being silently accepted.
+
+The bound service calls the tested read-only completed-list contract against
+the actual retained list, then publishes its result with a memory barrier.
+Its table/call counter are retained independently of observer lifetime. It
+changes only v0 and that host counter. The diagnostic timing policy is explicit:
+no service-cycle charge, timer movement or scheduling handoff is claimed. This
+does not implement waiting for queued/running lists or general ListSync behavior.
+
+Read-only observers check full CPU/main-RAM/VRAM at entry, return and the next
+native boundary, and recheck all retained list/register effects. The expected
+continuation is the game's original DrawSync call (B287BD61), PC 0x08A2F680,
+RA 0x08A0EA38, same SP/worker, mode zero. DrawSync stays unbound.
+
+The full native build/run passed at that exact DrawSync boundary, with one
+ListSync request/return and one successful contract call. Complete CPU/main-RAM/
+VRAM and retained graphics state matched, as did all earlier heap/object/worker
+checks. Time remained 16684 us and deadlines 16800/17684/41684 were preserved.
+The initialization flag remained zero. The build reran existing prerequisites
+and the completed-list contract suite. Headers compile with/without the service
+macros. Evidence: local/reports/gu-list-sync-first.log. No compilation/runtime
+failure occurred. The 244-routine/217-wrapper corpus is unchanged. Next: a
+state-derived DrawSync contract and native continuation, with the same explicit
+diagnostic timing limits; no general GPU completion or rendering claim.

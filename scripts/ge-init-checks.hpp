@@ -32,8 +32,14 @@ struct GeInitChecks {
     std::vector<std::uint8_t> list_ram;
     bool executing=false,list_pending=false;
     unsigned list_requests=0,list_publications=0;
+    psprecomp::AllegrexContext sync_cpu;
+    std::vector<std::uint8_t> sync_ram;
+    bool syncing=false,sync_pending=false;
+    unsigned sync_requests=0,sync_publications=0;
+    std::shared_ptr<unsigned> sync_calls=std::make_shared<unsigned>(0);
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GE init mismatch: ")+why);}
-    GeInitChecks(psprecomp::Runtime &rt):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
+    GeInitChecks(psprecomp::Runtime &rt,const ThreadServices *threads=nullptr):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
+        (void)threads;
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());vram=rt.memory().vram_bytes();
         const auto flag=rt.memory().load32(0x08af6180);std::cout<<"Original GE initialization flag="<<std::hex<<flag<<'\n';
         require(flag==0,"actual first initialization branch");
@@ -90,8 +96,30 @@ struct GeInitChecks {
         expected.set_gpr(2,0x35000000);expected.set_gpr(4,0x35000000);expected.set_gpr(16,0x35000000);
         expected.set_gpr(31,0x08a0ea30);expected.pc=0x08a2f650;put(0x08af6198,0x35000000);
 #endif
+#ifdef FF4_GE_LIST_SYNC_PROBE
+        require(executing && threads,"ListSync requires processed list and actual thread state");
+        syncing=true;sync_cpu=expected;sync_ram=ram;
+        rt.register_hle("sceGe_user",0x03444eb4,[owned=state_lists.state,calls=sync_calls,threads](auto &runtime,auto &cpu){
+            // This profile has no dispatch-suspension handler or interrupt
+            // delivery. Admit only its verified ordinary worker call site.
+            if(threads->current_id()!=0x109 || !threads->threads.at(0x109).started ||
+               !threads->valid_switch_call(runtime,cpu) || threads->pending_handoff ||
+               threads->pending_idle_sleep || threads->pending_idle_delay || threads->pending_idle_controller ||
+               cpu.pc!=0x08a2f650 || cpu.gpr[31]!=0x08a0ea30 || cpu.gpr[29]!=0x09fabe40){
+                runtime.stop("Unsupported native GE ListSync worker context");return;
+            }
+            unsigned result=0xffffffff;std::string error;
+            if(!GeStateListServices::completed_sync_result(*owned,cpu.gpr[4],cpu.gpr[5],
+                {GeStateListServices::SyncTiming::DiagnosticSynchronousNoCharge,true,false},result,error)){
+                runtime.stop(error);return;
+            }
+            runtime.memory().memory_barrier();++*calls;cpu.set_gpr(2,result);
+        });
+        expected.set_gpr(2,0);expected.set_gpr(4,0);expected.set_gpr(31,0x08a0ea38);expected.pc=0x08a2f680;
+#endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(syncing && pc==0x08a2f650){++sync_requests;require(sync_requests==1 && ThreadServices::same_context(cpu,sync_cpu) && rt.memory().bytes()==sync_ram && rt.memory().vram_bytes()==vram,"ListSync entry complete CPU/RAM/VRAM");sync_pending=true;}
         if(executing && pc==0x08a2f678){++list_requests;require(list_requests==1 && ThreadServices::same_context(cpu,list_cpu) &&
             rt.memory().bytes()==list_ram && rt.memory().vram_bytes()==vram,"GE list entry complete CPU/RAM/VRAM");list_pending=true;}
         if(registering && pc==0x08a2f670){++callback_requests;require(callback_requests==1 && ThreadServices::same_context(cpu,callback_cpu) &&
@@ -105,6 +133,10 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM query entry complete CPU/RAM/VRAM");pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        if(sync_pending){auto published=sync_cpu;published.set_gpr(2,0);
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==sync_ram && rt.memory().vram_bytes()==vram && *sync_calls==1,"ListSync return complete CPU/RAM/VRAM");
+            verify_state_list();++sync_publications;sync_pending=false;return;
+        }
         if(list_pending){auto published=list_cpu;published.set_gpr(2,0x35000000);
             require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==list_ram && rt.memory().vram_bytes()==vram,"GE list return complete CPU/RAM/VRAM");
             verify_state_list();++list_publications;list_pending=false;return;
@@ -137,17 +169,18 @@ struct GeInitChecks {
         require(first_zero(registers.bone) && first_zero(registers.world) && first_zero(registers.view) && first_zero(registers.projection) && first_zero(registers.texture),"five first matrix writes and untouched unknown elements");
         require(!registers.vertex && !registers.index && !registers.offset && registers.texture_flushes==1 && registers.texture_syncs==1 && registers.empty_palette_loads==1,"address and empty palette/cache state");
     }
-    const char *expected_stop() const {return executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
+    const char *expected_stop() const {return syncing?"Missing HLE import sceGe_user::0xB287BD61":executing?"Missing HLE import sceGe_user::0x03444EB4":registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
+        require(sync_requests==unsigned(syncing) && sync_publications==unsigned(syncing) && *sync_calls==unsigned(syncing) && !sync_pending,"ListSync call counts");
         require(list_requests==unsigned(executing) && list_publications==unsigned(executing) && !list_pending && state_lists.state->submissions==unsigned(executing) && !state_lists.state->refused && state_lists.state->next_id==0x35000000+unsigned(executing),"GE state-list execution counts");
         if(executing)verify_state_list();
         require(callback_requests==unsigned(registering) && callback_publications==unsigned(registering) && !callback_pending && callbacks.state->registrations==unsigned(registering) && !callbacks.state->refused,"GE callback registration counts");
         require(flag_requests==unsigned(creating) && flag_publications==unsigned(creating) && !flag_pending && event_flags.state->creates==unsigned(creating) && !event_flags.state->refused && event_flags.state->next_id==0x6000+unsigned(creating),"event flag calls and retained UID");
         require(ThreadServices::same_context(rt.cpu(),expected) && std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"GE init boundary complete CPU/RAM/VRAM");
         require(!rt.memory().load32(0x08af6180),"graphics not reported initialized");
-        std::cout<<"Original GE first-init branch reached "<<(executing?"list synchronization after processing 212 state-list words":registering?"display-list submission after retained GE callback registration":creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; "<<(executing?"state-only processing; rendering unavailable":"no GE completion supplied")<<'\n';
+        std::cout<<"Original GE first-init branch reached "<<(syncing?"draw synchronization after completed-list sync":executing?"list synchronization after processing 212 state-list words":registering?"display-list submission after retained GE callback registration":creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; "<<(executing?"state-only processing; rendering unavailable":"no GE completion supplied")<<'\n';
     }
 };
 }

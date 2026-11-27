@@ -27,8 +27,9 @@ address query returns the framework's backed PSP video-memory address. Original
 code resets five GU context records, creates a retained kernel event flag through
 the host service, stores its ID and registers a retained GE callback descriptor.
 A bounded GE frontend processes the first 212-word state-only list, including
-matrix writes and its FINISH/END pair. The game stores its list ID and reaches
-the unbound list-synchronization service. Drawing and GPU timing remain absent.
+matrix writes and its FINISH/END pair. The game stores its list ID, completes
+the bounded ListSync call and reaches unbound DrawSync. Drawing and GPU timing
+remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
 [GE state-list review](docs/ge-state-list-review.md),

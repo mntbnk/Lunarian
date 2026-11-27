@@ -4555,3 +4555,28 @@ no full native rebuild for this helper-only change. Next: check actual worker
 wait context and selected diagnostic timing policy, then bind and verify native
 continuation to DrawSync. Current last native receipt gu-state-list-retry.log.
 No publishing, framework changes, new tools, tracked game files or CPU fallback.
+
+## 2026-11-27 — narrow native ListSync continuation to DrawSync
+
+-GuListSync enables the completed-list helper at the actual worker call site.
+Passed through actual ThreadServices pointer from next-object checks. Requires
+started/current109, PC08A2F650 RA08A0EA30 SP09FABE40, no pending handoff/idle,
+and existing interrupt-enabled safe-call guard. Profile has no general dispatch
+suspension or interrupt delivery. Explicit DiagnosticSynchronousNoCharge timing;
+no measured cycles, timer movement or active-list waiting claimed. Table/counter
+retained independently of observer lifetime. Only v0 and host counter change.
+
+Full build/run and prerequisite suites passed, including all completed-list
+contract tests. Original AOT continuation reaches unbound DrawSyncB287BD61,
+PC08A2F680 RA08A0EA38, mode0, same SP/UID. Entry/return/final complete CPU,
+main-RAM and VRAM match; exactly one contract call. Retained list/register,
+earlier heap/object/worker proofs and time16684/deadlines16800/17684/41684
+preserved. Initialization flag remains0. Evidence:
+local/reports/gu-list-sync-first.log. Headers pass with/without macros; no new
+compile/runtime failure. Corpus stays244 AOT routines/217 import wrappers.
+
+Next: state-derived DrawSync, then verify original initialization return and
+next native dependency. General queued GPU execution, rendering, interrupt
+callbacks and hardware timing remain unsupported. CPU has no interpreter/JIT
+fallback. No framework changes, new tools, tracked game files or publication.
+Review: docs/ge-state-list-review.md, narrow native ListSync section.

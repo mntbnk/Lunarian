@@ -70,8 +70,8 @@ SDK version. The binary's own branches and cleanup tails remain authoritative.
 | Event-flag creation | 08A2F7D8 / 55C20A00 | Tested retained creation; see GU reset review |
 | GE callback registration | 08A2F670 / A4FC06A4 | Tested idle descriptor registry; delivery unsupported |
 | GE list enqueue | 08A2F678 / AB49E76A | Tested synchronous state-only subset; no draw/transfer/callback support |
-| List synchronization | 08A2F650 / 03444EB4 | Reached; unbound |
-| Draw synchronization | 08A2F680 / B287BD61 | Unbound; not yet reached |
+| List synchronization | 08A2F650 / 03444EB4 | Tested completed-list call at verified worker/site; diagnostic no-charge timing |
+| Draw synchronization | 08A2F680 / B287BD61 | Reached; unbound |
 | Error cleanup: event flag | 08A2F790 / EF9E4C70 | Unbound; not yet reached |
 | Error cleanup: GE callback | 08A2F658 / 05DB22CE | Unbound; not yet reached |
 
@@ -79,7 +79,7 @@ Event flags, callback delivery, queued work and synchronization need stateful
 contracts. Returning an ID or success cannot establish that the initialization
 list was processed. The current FFIV profile binds narrow creation/registration
 services. A later bounded frontend processes the initial state-only list;
-callback delivery, rendering and synchronization remain unsupported.
+callback delivery, rendering and general synchronization remain unsupported.
 See the [state-list checkpoint](ge-state-list-review.md).
 
 ## Existing backend candidate, outside the reusable core
