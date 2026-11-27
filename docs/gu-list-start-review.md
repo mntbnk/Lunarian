@@ -124,3 +124,21 @@ state-check failure above was corrected without changing generated game code.
 Next: recompile the patch-division/default-state writers and inspect where the
 game advances its stall. Commands written by the CPU must not become executed
 GPU work until a tested stall-update/command-processing path permits it.
+
+## Default writers and list-start return
+
+`-GuDefaults` adds complete patch division0x08A0F334/0x2C, material color
+0x08A0F360/0x28, specular0x08A0F388/0x2C and texture scale0x08A0F3B4/0x44:
+250 AOT routines/217 wrappers. Each entry passes an independent full CPU/RAM/
+VRAM prediction. Their five additional words follow the original four dither
+words. The original list-start tail then writes three draw-buffer commands,
+updates its context defaults, marks first-start setup complete and returns.
+No host routine writes these commands on the game's behalf.
+
+The caller's native vector load/store and scalar-zero store initialize the
+worker object's first16 bytes. Complete final CPU (including FPR/VFPU), main
+RAM and VRAM match at the next configuration body0x0891E7E4, RA0x0891EA5C,
+SP0x09FABE70, worker0x109. Twelve commands occupy48 bytes; the queued GE list
+still has zero executed words and its original stall. Time/deadlines and all
+earlier proofs remain unchanged. Full prerequisite suites and native build/run
+pass without compile/runtime failure. Evidence: local/reports/gu-defaults-first.log.

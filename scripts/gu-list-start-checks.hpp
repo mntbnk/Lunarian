@@ -23,6 +23,10 @@ struct GuListStartChecks {
     unsigned dithers=0;
     psprecomp::AllegrexContext dither_cpu;
     std::vector<std::uint8_t> dither_ram;
+    struct WriterBoundary {unsigned pc;psprecomp::AllegrexContext cpu;std::vector<std::uint8_t> ram;};
+    std::vector<WriterBoundary> writer_boundaries;
+    unsigned writers=0;
+    bool defaults=false;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU list start mismatch: ")+why);}
     GuListStartChecks(psprecomp::Runtime &rt,const ThreadServices *owner,std::shared_ptr<GeStateListServices::State> state,std::shared_ptr<GeCallbackServices::State> callbacks={}):expected(rt.cpu()),ram(rt.memory().bytes()),vram(rt.memory().vram_bytes()),threads(owner),ge(std::move(state)),registers(ge->registers),lists(ge->lists){
         (void)callbacks;
@@ -72,10 +76,47 @@ struct GuListStartChecks {
             expected.set_gpr(8,0xe2000000|pack(0));expected.set_gpr(9,buffer+16);expected.set_gpr(10,buffer+4);expected.set_gpr(11,record);
             expected.set_gpr(12,matrix[12]);expected.set_gpr(13,high|third);expected.set_gpr(14,second);expected.set_gpr(15,matrix[13]&15);
             expected.set_gpr(24,high);expected.set_gpr(25,third);expected.set_gpr(31,0x08a0ec20);expected.pc=0x08a0f334;
+            if(rt.has_function(0x08a0f334)){
+                defaults=true;
+                require(rt.has_function(0x08a0f360) && rt.has_function(0x08a0f388) && rt.has_function(0x08a0f3b4),"four complete default writers");
+                auto checkpoint=[&](unsigned pc){expected.pc=pc;writer_boundaries.push_back({pc,expected,ram});};
+                checkpoint(0x08a0f334);
+                put(0x08afe350,0x36001010);put(record+8,buffer+20);
+                expected.set_gpr(10,0x08af0000);expected.set_gpr(7,record);expected.set_gpr(9,0x1000);expected.set_gpr(8,0x1010);
+                expected.set_gpr(6,buffer+16);expected.set_gpr(4,7);expected.set_gpr(3,0x36001010);expected.set_gpr(2,buffer+20);expected.set_gpr(31,0x08a0ec28);
+                checkpoint(0x08a0f360);
+                put(0x08afe354,0x53000007);put(record+8,buffer+24);
+                const auto scalar=rt.memory().load32(0x08ab5440),float24=scalar>>8;
+                expected.set_gpr(9,0x08af0000);expected.set_gpr(6,0x08ab0000);expected.set_gpr(7,7);expected.set_gpr(8,0x53000000);
+                expected.set_gpr(5,buffer+20);expected.set_gpr(2,0x53000007);expected.set_gpr(3,buffer+24);
+                expected.set_fpr_bits(20,scalar);expected.set_fpr_bits(12,scalar);expected.set_gpr(31,0x08a0ec38);
+                checkpoint(0x08a0f388);
+                put(0x08afe358,0x5b000000|float24);put(record+8,buffer+28);
+                expected.set_gpr(3,0x08af0000);expected.set_gpr(6,record);expected.set_gpr(9,scalar);expected.set_gpr(8,0x5b000000);
+                expected.set_gpr(5,buffer+24);expected.set_gpr(7,float24);expected.set_gpr(4,0x5b000000|float24);expected.set_gpr(2,buffer+28);
+                expected.set_fpr_bits(13,scalar);expected.set_gpr(31,0x08a0ec44);
+                checkpoint(0x08a0f3b4);
+                put(0x08afe35c,0x48000000|float24);put(0x08afe360,0x49000000|float24);put(global+4,1);
+                const auto format=rt.memory().load32(global+0x24),width=rt.memory().load32(global+0x28),height=rt.memory().load32(global+0x40),fb=rt.memory().load32(global+0x2c);
+                require(format==1 && width==480 && height==272 && fb==0,"actual initial draw-buffer settings");
+                put(record+0x9c,format);put(record+0xa0,rt.memory().load32(global+0x3c));put(record+0xa4,height);
+                put(0x08afe364,0xd2000000|format);put(0x08afe368,0x9d000000|((fb>>24)&15)<<16|width);put(0x08afe36c,0x9c000000|(fb&0xffffff));put(record+8,buffer+48);
+                expected.set_gpr(2,0);expected.set_gpr(3,0);expected.set_gpr(4,original.gpr[16]);expected.set_gpr(5,rt.memory().load32(global+0x3c));expected.set_gpr(6,height);
+                expected.set_gpr(7,buffer+48);expected.set_gpr(8,0x9c000000|(fb&0xffffff));expected.set_gpr(9,buffer+40);expected.set_gpr(10,0x9d000000|((fb>>24)&15)<<16|width);
+                expected.set_gpr(11,record);expected.set_gpr(12,fb&0xffffff);expected.set_gpr(13,0x9c000000);expected.set_gpr(14,0x9d000000|((fb>>24)&15)<<16);expected.set_gpr(15,width);
+                expected.set_gpr(24,(fb>>24)&15);expected.set_gpr(25,format);
+                for(unsigned r=16;r<=20;++r)expected.set_gpr(r,original.gpr[r]);
+                expected.set_fpr_bits(20,original.fpr_bits(20));expected.set_fpr_bits(12,0);expected.set_gpr(29,original.gpr[29]);expected.set_gpr(31,0x0891ea5c);expected.pc=0x0891e7e4;
+                for(unsigned lane=0;lane<4;++lane){const auto bits=rt.memory().load32(0x08af9430+4*lane);expected.vfpu[lane]=std::bit_cast<float>(bits);put(original.gpr[16]+4*lane,bits);}
+                put(original.gpr[16]+12,0);
+            }
         }
 #endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(defaults && (pc==0x08a0f334 || pc==0x08a0f360 || pc==0x08a0f388 || pc==0x08a0f3b4)){
+            require(writers<writer_boundaries.size(),"bounded default writer entries");const auto &boundary=writer_boundaries[writers++];
+            require(pc==boundary.pc && ThreadServices::same_context(cpu,boundary.cpu) && rt.memory().bytes()==boundary.ram && rt.memory().vram_bytes()==vram,"default writer entry complete CPU/RAM/VRAM");}
         if(dither && pc==0x08a0f208){++dithers;require(dithers==1 && ThreadServices::same_context(cpu,dither_cpu) && rt.memory().bytes()==dither_ram && rt.memory().vram_bytes()==vram,"original dither helper entry CPU/RAM/VRAM");}
         if(accepting && pc==0x08a2f678){++enqueue_requests;
             require(enqueue_requests==1 && ThreadServices::same_context(cpu,enqueue_cpu) && rt.memory().bytes()==enqueue_ram && rt.memory().vram_bytes()==vram,"stalled enqueue entry CPU/RAM/VRAM");enqueue_pending=true;}
@@ -100,7 +141,7 @@ struct GuListStartChecks {
             stalled.stalled=GeStateListServices::StalledSubmission{0x08afe340,0,0x08ab53f0,32,0x08af66c8};
             require(ge->lists.at(0x35000001)==stalled,"actual initial stall, options and zero executed commands");}
     }
-    const char *expected_stop()const{return dither?"No recompiled function registered at 0x08A0F334":accepting?"No recompiled function registered at 0x08A0F208":"GE state list stall/callback/options unsupported";}
+    const char *expected_stop()const{return defaults?"No recompiled function registered at 0x0891E7E4":dither?"No recompiled function registered at 0x08A0F334":accepting?"No recompiled function registered at 0x08A0F208":"GE state list stall/callback/options unsupported";}
     void verify(psprecomp::Runtime &rt){
         require(entered==4 && returned==4 && !pending && threads->can_handoff(),"two balanced original interrupt pairs");
         if(!ThreadServices::same_context(rt.cpu(),expected))for(unsigned r=0;r<32;++r)if(rt.cpu().gpr[r]!=expected.gpr[r])
@@ -110,7 +151,8 @@ struct GuListStartChecks {
         require(ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"stalled-list boundary complete CPU/RAM/VRAM");
         require(enqueue_requests==unsigned(accepting) && enqueue_publications==unsigned(accepting) && !enqueue_pending,"stalled enqueue counts");verify_ge();
         require(dithers==unsigned(dither),"one original dither helper");
-        std::cout<<"Original GU list start published context and cached buffer aliases; two interrupt pairs and exact CPU/RAM/VRAM passed; "<<(dither?"original dither writer emitted four command words; list remains stalled":accepting?"real stalled list retained; reached first default-state helper":"enqueue explicitly unsupported")<<'\n';
+        require(writers==4*unsigned(defaults),"four original default writers");
+        std::cout<<"Original GU list start published context and cached buffer aliases; two interrupt pairs and exact CPU/RAM/VRAM passed; "<<(defaults?"twelve original commands written; caller vector/object stores passed; GPU still stalled":dither?"original dither writer emitted four command words; list remains stalled":accepting?"real stalled list retained; reached first default-state helper":"enqueue explicitly unsupported")<<'\n';
     }
 };
 }

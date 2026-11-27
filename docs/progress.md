@@ -4673,3 +4673,18 @@ installed tool, tracked game files or publication. CPU remains AOT; no CPU
 interpreter/JIT fallback. GPU/service compatibility still lacks rendering,
 stall advancement and callback delivery. Next native patch-division/default
 writers, then real stall-update execution. Review docs/gu-list-start-review.md.
+
+## 2026-11-27 — remaining GU first-start defaults and native return
+
+-GuDefaults adds full F334/2C,F360/28,F388/2C,F3B4/44:250 AOT units/217 wrappers.
+Native patch division/material/specular/texture-scale entries each match full
+CPU/main-RAM/VRAM prediction; five additional words plus three original tail
+framebuffer words bring buffer to12 commands/48 bytes. GU first-start flag and
+context dimensions updated by original code, saved registers/FPR20/stack restored.
+Caller vector load/store and scalar-zero store update worker first16 bytes;
+full final FPU/VFPU/integer CPU/RAM/VRAM passes at0891E7E4 RA0891EA5C SP09FABE70,
+UID109. GPU remains initially stalled, zero commands fetched/completed. Earlier
+heap/object/worker/timer proofs unchanged. Prerequisites/full build pass; no new
+compile/runtime failure. Receipt gu-defaults-first.log. Next actual object
+setup body configures draw/display/depth buffers and viewport; inspect its
+real command outputs. No new hardware HLE, framework changes, assets or publish.
