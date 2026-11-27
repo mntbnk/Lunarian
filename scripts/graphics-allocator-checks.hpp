@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-config-checks.hpp"
 #include <cstring>
+#include "graphics-object-checks.hpp"
 namespace ff4 {
 struct GraphicsAllocatorChecks {
     struct Boundary {psprecomp::AllegrexContext cpu;std::vector<std::uint8_t> ram;};
@@ -8,6 +9,7 @@ struct GraphicsAllocatorChecks {
     std::vector<std::uint8_t> ram,vram;
     psprecomp::AllegrexContext expected;
     bool configured=false,active=false;unsigned seen=0;
+    std::unique_ptr<GraphicsObjectChecks> object;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics allocator mismatch: ")+why);}
     GraphicsAllocatorChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &entry,const std::vector<std::uint8_t> &before):ram(before),vram(rt.memory().vram_bytes()),expected(entry){
         auto load=[&](unsigned address){unsigned value=0;const auto at=address-psprecomp::GuestMemory::kPhysicalBase;require(at<=ram.size()-4,"prediction read range");
@@ -57,20 +59,25 @@ struct GraphicsAllocatorChecks {
             require(load(sp+16)==0x08907d78,"actual resource initializer caller");
             expected.set_gpr(29,sp+32);expected.set_gpr(31,0x08907d80);expected.pc=0x0891c270;
         }
+        if(rt.has_function(0x0891c270)){require(configured,"complete graphics-object profile");object=std::make_unique<GraphicsObjectChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(object){object->observe(rt,cpu,pc);if(object->active)return;}
         if(pc==0x08a100e8)active=true;if(!active)return;
         if(pc!=0x08a100e8 && pc!=0x08a1012c && pc!=0x08a10248 && pc!=0x08a10284 && pc!=0x08a10170 && pc!=0x08a101f0)return;
         require(seen<boundaries.size() && pc==boundaries[seen].cpu.pc && ThreadServices::same_context(cpu,boundaries[seen].cpu) &&
             rt.memory().bytes()==boundaries[seen].ram,"original hook/configuration helper order and full CPU/RAM");++seen;
     }
     void verify(psprecomp::Runtime &rt){
-        require(seen==boundaries.size() && rt.stop_reason()==(configured?"No recompiled function registered at 0x0891C270":"No recompiled function registered at 0x08A10248") &&
+        require(seen==boundaries.size(),"complete prior allocator setup sequence");
+        if(object){object->verify(rt);return;}
+        require(rt.stop_reason()==(configured?"No recompiled function registered at 0x0891C270":"No recompiled function registered at 0x08A10248") &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete native hook/configuration CPU/RAM/VRAM prediction");
         std::cout<<"Original allocator/free hooks registered their real game addresses; ";
         if(configured)std::cout<<"original16/64-byte configuration and conditional inheritance passed; resource initializer returned to next0891C270; ";
         else std::cout<<"next original configuration08A10248; ";
         std::cout<<"full CPU/RAM/VRAM passed, no allocator callback invoked or allocation invented\n";
     }
+    bool post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){if(!object || !object->active)return false;object->post_import(rt,cpu);return true;}
 };
 }

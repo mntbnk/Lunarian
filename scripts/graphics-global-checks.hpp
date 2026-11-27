@@ -68,7 +68,7 @@ struct GraphicsGlobalChecks {
             require(ThreadServices::same_context(cpu,prediction) && rt.memory().bytes()==frame,"original outer prologue and cleanup entry CPU/RAM");
         }else require(ThreadServices::same_context(cpu,prediction) && rt.memory().bytes()==image,"original helper entry full CPU/RAM");
     }
-    void post_import(psprecomp::Runtime &,psprecomp::AllegrexContext &){if(!route.empty())++imports;}
+    void post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){if(pool && pool->post_import(rt,cpu))return;if(!route.empty())++imports;}
     void verify(psprecomp::Runtime &rt){
         require(route==wanted && !imports,"exact original route without invented service work");
         if(pool)pool->verify(rt);

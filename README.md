@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 306-routine main-continuation probe executes startup, memory management,
+The 309-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -70,8 +70,12 @@ exact1/256 scales, and writes ten command-template words to RAM. No commands are
 submitted. Its caller next requests allocator-hook setter08A100E8.
 Original SDK setters now retain the game's two allocator/free pairs. Their real
 configuration wrappers write16/64-byte-alignment records and apply conditional
-inheritance. The resource initializer restores its frame and returns; the next
-graphics initializer0891C270 remains the current missing-code boundary.
+inheritance. The resource initializer restores its frame and returns into
+graphics initializer0891C270.
+That original initializer now allocates640 bytes with a real manager lock pair.
+Its constructor executes the shared base/ID initialization, scalar defaults and
+two VFPU identity matrices. It next requests0891B744; the object remains
+unpublished while this constructor is incomplete.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -104,7 +108,7 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is original graphics initializer0891C270
+scan and storage unlock complete; next is original graphics setup0891B744
 while preserving input50868 and loader66684.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
@@ -139,6 +143,9 @@ is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsPoolDimensions -IsoPath <your-IS
 The [graphics allocator review](docs/graphics-allocator-review.md) covers actual
 hook stores, configuration and the resource-initializer return. Reproduce with
 `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsAllocatorConfig -IsoPath <your-ISO-path>`.
+The [graphics object and defaults review](docs/graphics-object-review.md) covers
+the640-byte allocation, real mutex checks, common base and matrix stores. Its
+profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsObjectDefaults -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

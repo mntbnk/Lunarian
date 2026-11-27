@@ -73,7 +73,7 @@ struct GraphicsPoolChecks {
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x0890ea74){active=true;++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original constructor entry CPU/RAM");}
         if(!active)return;
-        if(allocator)allocator->observe(rt,cpu,pc);
+        if(allocator){allocator->observe(rt,cpu,pc);if(allocator->object && allocator->object->active)return;}
         if(pc==0x089ffd2c){++clears;require(ThreadServices::same_context(cpu,clear) && rt.memory().bytes()==clear_ram,"original static descriptor clear exact CPU/RAM");}
         if(pc==0x089ffea8){++copies;require(ThreadServices::same_context(cpu,copy) && rt.memory().bytes()==copy_ram,"original label copy entry exact CPU/RAM");}
         if(dimensions && (pc==0x0890daac || pc==0x0890dab8 || pc==0x0890db38 || pc==0x088f8d5c)){
@@ -96,5 +96,6 @@ struct GraphicsPoolChecks {
         else std::cout<<"next0890DAAC; ";
         std::cout<<"full CPU/RAM/VRAM passed, no allocation or pixel writes\n";
     }
+    bool post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){return allocator && allocator->post_import(rt,cpu);}
 };
 }

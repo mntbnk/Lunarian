@@ -5400,3 +5400,32 @@ Full latest -GraphicsAllocatorConfig profile passes all prerequisite suites,
 fresh306-body/217-wrapper generation/compilation and actual native exit10
 (graphics-allocator-config-full.log). Asset audit empty; preexisting external
 elf32.cpp patch preserved and nothing published.
+
+## 2026-11-27 — original640-byte graphics object and matrix defaults
+
+Added0891C270F8hex,0891BD5C40hex and0891BC4011Chex:309/217. Actual first-object
+path allocates640 bytes under one original manager lock/unlock pair. New owned
+import checks use existing real mutex handler, exact pre/post CPU/RAM and
+ownership states; unknown work refuses. Composed observers route those imports
+to the active object phase, preserving earlier no-import and arena assertions.
+Independent front-split model/full partition validates used+640/free-656/block+1.
+
+Original concrete/common-base constructors initialize links/fields and object ID,
+then scalar defaults, preserved prior VFPU C720 quad and two identity matrices.
+Primary PPSSPP VFPU register mapping inspected; previous worker math constants
+established quad lanes120..123 as zero. Generated matrix-init statements are
+fixed-argument native semantic helpers, no interpreter/JIT. Exact full CPU/FPU/
+VFPU/control/RAM/VRAM predictions pass before missing0891B744/RA0891BD50 with
+maskFFFFFFFF. Constructor incomplete; global08AC9CB4 remains null. Parent's later
+publication/identity/float stores have not executed. No pixel/GE state changes.
+
+Fast307 graphics-object-allocate-first.log and309 graphics-object-defaults-first.log
+both pass first checked runs; no compile/native-state failure. Replaced a redundant
+local heap comparison with explicit delta checks before final fresh build.
+All earlier heap/hook states, contexts/timers/input50868/loader66684, framebuffer,
+SoundMain contention and GPU state preserved. Review docs/graphics-object-review.md
+records limits, primary mapping source and reproduction. Latest full
+-GraphicsObjectDefaults profile passes all prerequisite suites, fresh309-body/
+217-wrapper generation/compilation and actual native exit10
+(graphics-object-defaults-full.log). No further failure. Asset audit empty;
+preexisting external elf32.cpp patch preserved, nothing published.
