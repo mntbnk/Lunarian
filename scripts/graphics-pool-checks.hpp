@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-config-checks.hpp"
 #include <cstring>
+#include "graphics-allocator-checks.hpp"
 namespace ff4 {
 struct GraphicsPoolChecks {
     psprecomp::AllegrexContext entry,clear,copy,expected,pool_return;
@@ -11,6 +12,7 @@ struct GraphicsPoolChecks {
     std::vector<psprecomp::AllegrexContext> dimension_cpus;
     std::vector<std::uint8_t> dimension_ram,first_power_ram,second_power_ram;
     unsigned dimension_calls=0,returns=0;
+    std::unique_ptr<GraphicsAllocatorChecks> allocator;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics pool mismatch: ")+why);}
     GraphicsPoolChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):
         entry(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()){
@@ -66,10 +68,12 @@ struct GraphicsPoolChecks {
             expected=pool_return;expected.set_gpr(4,0x0890d75c);expected.set_gpr(5,0x0890d824);expected.set_gpr(16,0x0890d75c);
             expected.set_gpr(17,0x0890d824);expected.set_gpr(31,0x0890ef60);expected.pc=0x08a100e8;
         }
+        if(rt.has_function(0x08a100e8)){require(dimensions,"complete allocator-hook profile");allocator=std::make_unique<GraphicsAllocatorChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x0890ea74){active=true;++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original constructor entry CPU/RAM");}
         if(!active)return;
+        if(allocator)allocator->observe(rt,cpu,pc);
         if(pc==0x089ffd2c){++clears;require(ThreadServices::same_context(cpu,clear) && rt.memory().bytes()==clear_ram,"original static descriptor clear exact CPU/RAM");}
         if(pc==0x089ffea8){++copies;require(ThreadServices::same_context(cpu,copy) && rt.memory().bytes()==copy_ram,"original label copy entry exact CPU/RAM");}
         if(dimensions && (pc==0x0890daac || pc==0x0890dab8 || pc==0x0890db38 || pc==0x088f8d5c)){
@@ -81,7 +85,9 @@ struct GraphicsPoolChecks {
         require(rt.memory().vram_bytes()==vram,"pool metadata does not write pixels");
     }
     void verify(psprecomp::Runtime &rt){
-        require(entries==1 && clears==1 && copies==1 && dimension_calls==unsigned(dimensions)*6 && returns==unsigned(dimensions) &&
+        require(entries==1 && clears==1 && copies==1 && dimension_calls==unsigned(dimensions)*6 && returns==unsigned(dimensions),"complete prior pool native sequence");
+        if(allocator){allocator->verify(rt);return;}
+        require(
             rt.stop_reason()==(dimensions?"No recompiled function registered at 0x08A100E8":"No recompiled function registered at 0x0890DAAC") &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,
             "complete original pool prefix CPU/RAM/VRAM and next dimension helper");

@@ -5377,3 +5377,26 @@ Full latest -GraphicsPoolDimensions profile passes every prerequisite suite,
 fresh300-body/217-wrapper generation/compilation and actual native exit10
 (graphics-pool-dimensions-full.log). No further native failure. Asset audit
 empty; preexisting external elf32.cpp patch preserved and nothing published.
+
+## 2026-11-27 — actual allocator hooks, configuration and resource return
+
+Added08A100E844hex,08A1012C34hex,08A102483Chex,08A102843Chex,
+08A1017080hex and08A101F058hex. Latest306/217. Native SDK setters store actual
+game allocator/free pairs0890D75C/0890D824 and0890D7C4/0890D860 in SDK fields.
+Real16/64-byte configuration wrappers/write/inheritance routines execute,
+preserving explicit destination configuration. No allocator callback invoked,
+allocation/free result, HLE or GPU operation invented. Original resource init
+restores its frame and returns to global caller, which reaches missing0891C270,
+RA08907D80. Full entry/final CPU/RAM/VRAM predictions and prior pool/arena checks
+pass, including heap, saved contexts/timers, input50868, loader66684, framebuffer,
+SoundMain contention and GPU state preservation.
+
+Fast302 graphics-allocator-hooks-first.log and306 graphics-allocator-config-first.log
+both pass first checked runs. No compile/native failure; unused prediction-helper
+argument removed before final fresh build. Review docs/graphics-allocator-review.md
+records exact scope, source sizes and reproduction. Next0891C270 inspected
+privately (allocation, matrix/float initialization,0891C08C dependency); unexecuted.
+Full latest -GraphicsAllocatorConfig profile passes all prerequisite suites,
+fresh306-body/217-wrapper generation/compilation and actual native exit10
+(graphics-allocator-config-full.log). Asset audit empty; preexisting external
+elf32.cpp patch preserved and nothing published.
