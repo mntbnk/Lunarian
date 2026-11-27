@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 283-routine main-continuation probe executes startup, memory management,
+The 288-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -56,6 +56,10 @@ That original code requests SASCORE301. A bounded load-state contract retains
 the module and stages its loader until66684. The pending framebuffer then
 latches at50050 before the two vblank waiters are released, selecting the
 display worker at0891EAB4. This changes display metadata; no image is presented.
+The worker's original arena initialization now allocates its owner, descriptor
+and4096 bookkeeping records, initializes the remaining VRAM range and publishes
+the arena. Configuration restores its frame and reaches the next graphics
+initializer08907D5C, with input and loader deadlines preserved.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -88,8 +92,8 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is the display worker's resumed
-graphics-object initialization while preserving input50868 and loader66684.
+scan and storage unlock complete; next is graphics initializer08907D5C and its
+callees while preserving input50868 and loader66684.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
 [idle vblank review](docs/idle-vblank-review.md) and
@@ -110,6 +114,10 @@ the later continuation and ordering checks. Its latest profile is
 The [DevModule, SASCORE load and framebuffer latch review](docs/devmodule-sas-latch-review.md)
 covers the latest service and event checks. Reproduce them with
 `scripts/Build-AvcodecLoadProbe.ps1 -FramebufferLatch -IsoPath <your-ISO-path>`.
+The [graphics arena review](docs/graphics-arena-review.md) records the latest
+five original bodies, full CPU/RAM/VRAM predictions and corrected checkpoint
+failure. Its profile is
+`scripts/Build-AvcodecLoadProbe.ps1 -GraphicsArenaRange -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

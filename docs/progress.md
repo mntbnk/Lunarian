@@ -5290,3 +5290,36 @@ preexisting external src/elf32.cpp unchanged, nothing published.
 Next inspected0891EAB4 jal0891E908 (currently missing body): graphics object VRAM
 fields/EDRAM queries/new allocation, private receipts retained. Review
 docs/devmodule-sas-latch-review.md records limits/reproduction and primary source.
+
+## 2026-11-27 — original graphics arena allocations and range publication
+
+Added original0891E908104hex bytes,08930298118hex,08930188110hex,
+0893012464hex and08930E6C14hex: latest corpus288/217. Actual worker109 at50050
+performs two backed EDRAM queries, writes VRAM-related object fields, allocates
+28->32-byte owner,64-byte descriptor and65536-byte4096-record array using three
+real manager lock/allocation/unlock chains. Original range setup clears records,
+creates lists, finds first record, links actual free range04174000..04200000,
+updates cursor/count1, and returns through native constructor/parent. Arena
+published at object+48, byte25 cleared, configuration restored; next missing
+graphics initializer08907D5C/RA0891EB68. No pixel or command writes.
+
+Independent complete RAM model covers all front-split metadata, saved frames,
+fields, record clear and publication. Full CPU entry/service/return/final and
+complete RAM/VRAM match; inspect_manager verifies full partition,3 extra blocks,
+65632 extra used bytes and65680 less free including headers. Saved contexts,
+ready Main100, loader66684, input50868, latched framebuffer and SoundMain/GPU
+state preserved. No new HLE, instruction/result patch, interpreter or JIT.
+
+Private exploratory discovery deliberately throws without prediction claim.
+Fast284 graphics-arena-first.log and285 graphics-arena-construct-first.log pass.
+First range checker wrongly treated pre-dispatch stop as an execution barrier:
+framework still ran caller epilogue, so final CPU failed despite exact observed
+return/RAM/VRAM/counts. First/inspect-counts receipts retained; read runtime and
+generated code, removed artificial stop, predicted real epilogue/missing target.
+graphics-arena-range-corrected.log passes all final predictions. No guest or
+framework code altered for correction. Review docs/graphics-arena-review.md
+records source sizes, path limits and reproduction. Full latest profile passes
+all prerequisite suites, fresh288-body/217-wrapper generation/compilation and
+actual native exit10 (graphics-arena-range-full.log). Final CPU/RAM/VRAM allmatch;
+input50868, loader66684 and framebuffer/GPU state intact. No assets tracked,
+preexisting external elf32.cpp patch untouched, nothing published.

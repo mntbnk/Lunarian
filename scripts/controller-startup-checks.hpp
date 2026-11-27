@@ -16,6 +16,9 @@
 #ifdef FF4_DEVMODULE_RETURN_PROBE
 #include "devmodule-return-checks.hpp"
 #endif
+#ifdef FF4_GRAPHICS_ARENA_PROBE
+#include "graphics-arena-checks.hpp"
+#endif
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr
 #ifdef FF4_DEVMODULE_RETURN_PROBE
@@ -314,6 +317,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_devmodule_return(rt,threads,framebuffer,modules);
     check(sem.count==0 && sem.waiters==waiters && samples->unread()==2 && clock.next_deadline()==50868 &&
         ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,"module continuation preserves input, semaphore and GPU state");
+#ifdef FF4_GRAPHICS_ARENA_PROBE
+    check_native_graphics_arena(rt,threads,framebuffer);
+    check(sem.count==0 && sem.waiters==waiters && samples->unread()==2 && clock.next_deadline()==50868 &&
+        ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,"graphics arena preserves input, semaphore and GPU state");
+#endif
 #endif
 #endif
 #endif
