@@ -4860,3 +4860,24 @@ return/lock-release checks. No arbitrary host permission success, manufactured
 file result, renderer, interpreter/JIT fallback, asset or publication added.
 README current state updated. Tracked-asset audit empty; preexisting external
 framework src/elf32.cpp modification left unchanged.
+
+## 2026-11-27 — explicit card switch and real storage lock release
+
+-StorageProtection complete build/prerequisites and native checkpoint pass,
+254 AOT bodies/217 wrappers (storage-protection-full.log). Added explicit
+optional virtual write-protection switch, default unset. Supported02425824
+ms0:/fatms0: queries report configured0/1 through exactly four checked bytes;
+no host ACL or save-write support inferred. Both states/names, aliases/endRAM,
+FAT independence and13 atomic refusals pass (write-protection-tests-first.log).
+
+Native profile opts into writable virtual card at actual unsupported boundary.
+Full CPU/RAM/VRAM checks pass at result, native unlock wrapper, original method,
+real LwMutex HLE input and validated workarea release. Original object counter
+then decrements to0 and processor returns to new missing getter088F0CD8,
+RA088F0F20/SP09FDFA00. Entire predicted final CPU/RAM/VRAM pass. Time18684,
+COModule4000 waiter, display33367/loader41684, unread input and stalled GE retained.
+Fast native receipts storage-protection-native-first.log and
+storage-protection-exact-return.log also pass; no checker failure this phase.
+Review docs/storage-protection-review.md. Next: actual three-instruction flag
+getter, worker-status polling, next main-loop vblank request. No asset, renderer,
+CPU interpreter/JIT fallback or publish. Earlier profiles keep unset policy.

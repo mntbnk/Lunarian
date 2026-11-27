@@ -13,8 +13,32 @@ struct MemoryStickServices {
     std::optional<StorageCapacity> capacity;
     std::optional<StorageCapacity::Sample> last_capacity;
     unsigned capacity_queries=0;
+    // Explicit virtual card switch, not a statement about host ACLs or save I/O.
+    // Unset keeps this operation unsupported in older diagnostic profiles.
+    std::optional<bool> write_protected;
+    struct ProtectionQuery {std::uint32_t output,value;};
+    std::optional<ProtectionQuery> last_protection;
+    unsigned protection_queries=0;
     static bool main_range(psprecomp::Runtime &rt,std::uint32_t p,std::uint32_t size){
         return psprecomp::GuestMemory::canonical(p)>=psprecomp::GuestMemory::kPhysicalBase && rt.memory().contains(p,size);
+    }
+    template<std::size_t N> static bool name_is(psprecomp::Runtime &rt,std::uint32_t p,const char (&name)[N]){
+        if(!main_range(rt,p,N))return false;
+        for(unsigned i=0;i<N;++i)if(rt.memory().load8(p+i)!=static_cast<std::uint8_t>(name[i]))return false;
+        return true;
+    }
+    void protection_call(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx){
+        if(!write_protected || !inserted){rt.stop("Write-protection device policy/state unsupported");return;}
+        const auto output=ctx.gpr[8];
+        if(ctx.gpr[6] || ctx.gpr[7] || ctx.gpr[9]!=4 || (output&3) || !main_range(rt,output,4)){
+            rt.stop("Write-protection input/output ABI unsupported");return;
+        }
+        const auto a=psprecomp::GuestMemory::canonical(output),b=psprecomp::GuestMemory::canonical(ctx.gpr[4]);
+        const auto name_size=name_is(rt,ctx.gpr[4],"ms0:")?5u:8u;
+        if(a<b+name_size && b<a+4){rt.stop("Write-protection device/output alias unsupported");return;}
+        const auto value=std::uint32_t(*write_protected);
+        rt.memory().store32(output,value);last_protection=ProtectionQuery{output,value};++protection_queries;
+        ctx.set_gpr(2,0);
     }
     void capacity_call(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx){
         const auto input=ctx.gpr[6];
@@ -38,6 +62,9 @@ struct MemoryStickServices {
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
                 constexpr char device[]="fatms0:";
                 const auto name=ctx.gpr[4],command=ctx.gpr[5],input=ctx.gpr[6],length=ctx.gpr[7];
+                if(write_protected.has_value() && command==0x02425824 && (name_is(rt,name,"ms0:") || name_is(rt,name,"fatms0:"))){
+                    protection_call(rt,ctx);return;
+                }
                 bool capacity_name=main_range(rt,name,5);
                 constexpr char ms[]="ms0:";
                 if(capacity_name)for(unsigned i=0;i<sizeof(ms);++i)capacity_name &= rt.memory().load8(name+i)==static_cast<std::uint8_t>(ms[i]);

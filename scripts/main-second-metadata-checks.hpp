@@ -1,10 +1,12 @@
 #pragma once
 #include "storage-metadata-services.hpp"
 #include "controller-config-checks.hpp"
+#include "memstick-services.hpp"
+#include "storage-protection-checks.hpp"
 #include <cstdlib>
 namespace ff4 {
 // Prediction of the reviewed first-missing-file branch, independent of AOT execution.
-inline void check_native_second_metadata(psprecomp::Runtime &rt,ThreadServices &threads){
+inline void check_native_second_metadata(psprecomp::Runtime &rt,ThreadServices &threads,MemoryStickServices *storage=nullptr){
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Second metadata mismatch: ")+why+": "+rt.stop_reason());};
     const auto before=rt.cpu();const auto sp=before.gpr[29];
     check(threads.current_id()==0x100 && threads.virtual_us==17684 && before.pc==0x088fe8d4 &&
@@ -88,6 +90,9 @@ inline void check_native_second_metadata(psprecomp::Runtime &rt,ThreadServices &
         threads.threads.at(0x102).delay_until==41684,"unsupported write-protection operation leaves exact request and other waits intact");
     std::cout<<"Original second missing-file return completed scan and cleared native request flags; next real requirement ms0: write-protection devctl02425824; diagnostic stop="<<rt.stop_reason()
         <<" pc="<<std::hex<<rt.cpu().pc<<" ra="<<rt.cpu().gpr[31]<<" sp="<<rt.cpu().gpr[29]<<'\n';
+#ifdef FF4_STORAGE_PROTECTION_PROBE
+    check(storage!=nullptr,"actual storage service");check_native_storage_protection(rt,threads,*storage);
+#endif
 #endif
 }
 }
