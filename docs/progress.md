@@ -5043,3 +5043,20 @@ state8 table08AB54A4->08A0FAFC emits1C000001 and sets actual flag100hex. Caller
 reaches original blend08A0F980. No GE execution/timer/input changes; next blend,
 depth compare and front-face calls are being inspected. Final reproducible full
 profile follows batch. No runtime/checker failure this phase.
+
+## 2026-11-27 — blend, depth compare, depth enable and shade model
+
+Fast gu-raster-first.log passes269 bodies/217 wrappers. Original blend emits
+DF000032/E0000000/E1000000; depth comparatorDE000007; original state1 enable
+(table5488->FA1C) emits23000001, preserves other flags; original shade wrapper
+F848/helperFE3C emits50000001. Complete CPU/RAM/VRAM over17 native boundaries
+and next LOD-biasF89C match. Code/CSV naming corrected before commit:50000001
+is shade mode (SDK sceGuShadeModel), front face is later9B writer, notF848.
+Initial private receipt text used earlier provisional label; bytes/checks passed.
+
+Checker now records ordered predicted word writes and reconstructs full expected
+RAM at each boundary, rather than retaining a whole RAM copy per boundary.
+Full native comparisons and final reconstructed-vs-predicted RAM pass; no guest
+behavior changes. This permits longer initializer coverage with bounded RAM
+snapshot overhead. No renderer/GPU execution, HLE success substitution or CPU
+fallback. Next final texture/face/context setup and original initializer return.
