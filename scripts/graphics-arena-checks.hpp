@@ -3,6 +3,9 @@
 #include "controller-config-checks.hpp"
 #include "manager-checks.hpp"
 #include <cstring>
+#ifdef FF4_GRAPHICS_GLOBAL_PROBE
+#include "graphics-global-checks.hpp"
+#endif
 namespace ff4 {
 inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &threads,DisplayFramebufferServices &framebuffer){
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics arena mismatch: ")+why+": "+rt.stop_reason());};
@@ -93,8 +96,14 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
     }
     unsigned entries=0,queries=0,query_results=0,allocations=0,locks=0,unlocks=0,lock_results=0,unlock_results=0,constructors=0;
     unsigned range_entries=0,head_initializers=0,record_finders=0,clears=0,returns=0;
+#ifdef FF4_GRAPHICS_GLOBAL_PROBE
+    GraphicsGlobalChecks globals(rt,threads,framebuffer,expected,ram);
+#endif
     ControllerConfigObservationScope scope;
     controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+#ifdef FF4_GRAPHICS_GLOBAL_PROBE
+        globals.observe(runtime,cpu,pc);
+#endif
         if(pc==0x0891e908){++entries;check(ThreadServices::same_context(cpu,entry) && runtime.memory().bytes()==initial_ram,"original initializer entry full CPU/RAM");}
         if(pc==0x08a2f698){check(queries<2,"query count");const auto &cpu_expected=queries==0?first:second;const auto &image=queries==0?first_ram:second_ram;
             check(ThreadServices::same_context(cpu,cpu_expected) && runtime.memory().bytes()==image,"both original EDRAM requests full CPU/RAM");++queries;}
@@ -111,6 +120,9 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
         check(threads.virtual_us==50050 && runtime.memory().vram_bytes()==vram,"no implicit time or pixel writes");
     };
     controller_config_observer=[&](auto &runtime,auto &cpu){
+#ifdef FF4_GRAPHICS_GLOBAL_PROBE
+        globals.post_import(runtime,cpu);
+#endif
         if(cpu.pc==0x08a2f698){check(query_results<2,"EDRAM result count");auto result=query_results==0?first:second;result.set_gpr(2,0x04000000);
             check(ThreadServices::same_context(cpu,result) && runtime.memory().bytes()==(query_results==0?first_ram:second_ram),"backed address query exact CPU/RAM result");++query_results;}
         if(cpu.pc==0x08a2f908){check(cpu.gpr[2]==0 && cpu.gpr[4]==0x08af3f08,"real manager mutex acquire");++lock_results;}
@@ -119,6 +131,21 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
     psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
     psprecomp::set_runtime_post_import_hook(&observe_controller_config);
     rt.run(before.pc,10000);clear_controller_config_observation();
+#ifdef FF4_GRAPHICS_GLOBAL_PROBE
+    check(entries==1 && queries==2 && query_results==2 && constructors==1 && allocations==3 && locks==3 && unlocks==3 &&
+        lock_results==3 && unlock_results==3 && range_entries==1 && head_initializers==3 && record_finders==1 && clears==1 && returns==1,"prior arena sequence complete");
+    globals.verify(rt);
+    const auto global_heap=inspect_manager(rt,manager,size);
+    check(global_heap.blocks.size()==heap.blocks.size()+3 && global_heap.used==heap.used+32+64+0x10000 &&
+        global_heap.free+32+64+0x10000+48==heap.free && rt.memory().load32(manager+20)==flags && rt.memory().load32(object+0x48)==arena,
+        "complete arena heap and publication preserved by globals continuation");
+    check(threads.timer_serial==serial && threads.delays==delays && threads.expired_delays==expired && threads.vblank_waits==waits &&
+        threads.expired_vblank_waits==expired_waits && threads.completed_handoffs==handoffs && threads.completed_wait_switches==switches &&
+        threads.idle_resumes==idle && !threads.pending_handoff && !threads.pending_idle_delay && threads.ready_id==0x100,
+        "globals continuation preserves all timer accounting and scheduling");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"all saved contexts after globals continuation");
+    return;
+#endif
     const auto after=inspect_manager(rt,manager,size);const unsigned count=construct?3:1,bytes=construct?32+64+0x10000:32;
     std::cout<<"Arena checked counts entry/query/result/ctor/alloc/lock/unlock/lock-result/unlock-result/range/head/find/clear/return="
         <<std::dec<<entries<<','<<queries<<','<<query_results<<','<<constructors<<','<<allocations<<','<<locks<<','<<unlocks<<','<<lock_results<<','<<unlock_results<<','

@@ -5323,3 +5323,30 @@ all prerequisite suites, fresh288-body/217-wrapper generation/compilation and
 actual native exit10 (graphics-arena-range-full.log). Final CPU/RAM/VRAM allmatch;
 input50868, loader66684 and framebuffer/GPU state intact. No assets tracked,
 preexisting external elf32.cpp patch untouched, nothing published.
+
+## 2026-11-27 — original graphics globals cleanup and resource-init entry
+
+Added seven inspected original bodies:08907D5C2B0hex,08907C88D4hex,
+08907C4048hex,0891C3704Chex,0890EF04BChex,0890EED82Chex,0892F6904Chex.
+Latest295/217 corpus executes actual null previous-resource branches, real
+globals reset (including conditional unsigned high-water update) and empty
+resource-list destruction. Original resource-init next requests pool constructor
+0890EA74/RA0890EF44 with real head08AC9A28,label08A6B794,flag0. No free,
+allocation or service success invented; larger initializers remain incomplete.
+
+Independent composed model verifies original arena entry into globals, every
+new helper entry and final full CPU/RAM/VRAM, saved frames, exact call sequence
+and absence of new HLE work. Existing arena heap partition/accounting/publication,
+all saved contexts/timer counters, ready Main, loader66684, input50868, latched
+framebuffer, contended semaphore and GPU state preserved.
+
+First292-body graphics-global-first.log failed checker because import count
+included earlier arena calls. Scoped count to observed globals entry; no guest
+or service changes.295-body graphics-resource-init-first.log passes full checks
+including292-body intermediate boundary. Review docs/graphics-globals-review.md
+records limits/failure/reproduction. Inspected next pool constructor privately;
+its body has not executed. Latest full -GraphicsResourceInit profile passes all
+prerequisite suites, fresh295-body/217-wrapper generation/compilation and actual
+native exit10 (graphics-resource-init-full.log). Asset audit empty; preexisting
+external elf32.cpp patch preserved and nothing published. Next stage must scope
+shared byte-fill/manager observation after globals entry before testing the pool.
