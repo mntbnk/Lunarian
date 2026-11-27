@@ -2,8 +2,14 @@
 #include "controller-read-services.hpp"
 #include "controller-config-checks.hpp"
 #include "sound-temporary-list-checks.hpp"
+#include "display-mode-services.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads){
+#ifdef FF4_DISPLAY_MODE_WAIT_PROBE
+    threads.allow_idle_delay=true;
+    DisplayModeServices display_mode;display_mode.bind(rt,threads);
+    const auto display_timer_serial=threads.timer_serial;
+#endif
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native startup read mismatch: ")+why+": "+rt.stop_reason());};
     check(rt.stop_reason()=="Missing HLE import sceCtrl::sceCtrlReadBufferPositive" && rt.cpu().pc==0x08a2f6d8 &&
           threads.current_id()==0x109 && threads.virtual_us==16684,"original read boundary");
@@ -146,7 +152,21 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check(rt.memory().load32(0x08ac9cd8)==(rt.has_function(0x08a2beb8)?object:0u) && threads.current_id()==0x109 && threads.virtual_us==16684 &&
           threads.threads.at(0x106).delay_until==16800 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
           clock.next_deadline()==17502,"retained object publication and all deadlines");
-    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");
+    for(const auto &[id,t]:threads.threads){
+#ifdef FF4_DISPLAY_MODE_WAIT_PROBE
+        if(id==0x109){check(ThreadServices::same_context(t.context,rt.cpu()),"display owner's saved continuation");continue;}
+#endif
+        check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");
+    }
+#ifdef FF4_DISPLAY_MODE_WAIT_PROBE
+    check(display_mode.state->mode==DisplayModeServices::Mode{0,480,272} &&
+        display_mode.state->pending==DisplayModeServices::Wait{0x109,0x08a0efc4,33367} && display_mode.state->requests==1 &&
+        !display_mode.state->completions && !display_mode.state->refused && threads.pending_idle_delay &&
+        threads.pending_idle_delay->from==0x109 && threads.pending_idle_delay->deadline==33367 &&
+        threads.pending_idle_delay->order==display_timer_serial+1 && threads.timer_serial==display_timer_serial,
+        "display mode retained and next-vblank wait staged without skipping earlier events");
+    std::cout<<"Display LCD mode retained; native continuation waits for33367; audio16800 and input17502 remain earlier; no native wait completion claimed\n";
+#endif
     std::cout<<"Original input update consumed the explicit startup record; exact CPU/RAM and timers passed; no live sample was manufactured\n";
     if(optional)std::cout<<"Original predicates selected the actual existing secondary object path; checked intermediate CPU/RAM boundaries passed\n";
     if(manager_update)std::cout<<"Original sound manager getter and empty-list updater returned; exact stack/CPU/RAM and secondary getter passed\n";

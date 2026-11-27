@@ -265,6 +265,29 @@ struct ThreadServices {
         }
         return true;
     }
+    // Exact-duration HLE result for a last running thread. This stages only;
+    // the existing idle engine must arbitrate earlier timers/external events.
+    bool can_request_idle_timed_result(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx,std::uint64_t duration)const{
+        const auto from=current_id();
+        if(!allow_idle_delay || !allow_wait_switches || !from || !duration || virtual_us>UINT64_MAX-duration ||
+           timer_serial==UINT64_MAX || !ready_queue.empty() || ready_id || !valid_switch_call(rt,ctx) ||
+           !has_pending_callbacks || !threads.at(*from).started)return false;
+        unsigned timers=0;std::set<std::uint64_t> orders;
+        for(const auto &[id,t]:threads){
+            const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+unsigned(t.waiting_controller)+
+                unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.delay_until.has_value());
+            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*from) ||
+               (t.vblank_wait && !t.delay_until) || has_pending_callbacks(id))return false;
+            if(t.delay_until && (*t.delay_until<=virtual_us || !t.timer_order || t.timer_order>timer_serial ||
+               !orders.insert(t.timer_order).second || (++timers>1 && !allow_multiple_timers)))return false;
+        }
+        return true;
+    }
+    bool request_idle_timed_result(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,std::uint64_t duration,std::uint32_t result){
+        if(!can_request_idle_timed_result(rt,ctx,duration)){rt.stop("Idle timed HLE result scheduling unavailable");return false;}
+        const auto from=*current_id();ctx.set_gpr(2,result);ctx.pc=ctx.gpr[31];threads.at(from).context=ctx;
+        pending_idle_delay=IdleDelay{from,virtual_us+duration,timer_serial+1};rt.stop("Idle delay pending");return true;
+    }
     bool request_timed_result(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,
                               std::uint64_t duration,std::uint32_t result) {
         if (!can_request_timed_result(rt,ctx,duration)) {

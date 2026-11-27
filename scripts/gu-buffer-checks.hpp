@@ -12,6 +12,8 @@ struct GuBufferChecks {
     std::shared_ptr<GeStateListServices::State> ge;
     GeStateListServices::Registers registers;
     std::map<std::uint32_t,GeStateListServices::List> lists;
+    bool waiting_mode=false;unsigned mode_entries=0;
+    psprecomp::AllegrexContext mode_cpu;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU buffers mismatch: ")+why);}
     GuBufferChecks(psprecomp::Runtime &rt,std::shared_ptr<GeStateListServices::State> state):expected(rt.cpu()),ram(rt.memory().bytes()),vram(rt.memory().vram_bytes()),ge(std::move(state)),registers(ge->registers),lists(ge->lists){
         constexpr unsigned global=0x08af6180,record=global+0x4c,buffer=0x48afe340;
@@ -42,18 +44,23 @@ struct GuBufferChecks {
         expected.set_gpr(2,0);expected.set_gpr(3,512);expected.set_gpr(4,0);expected.set_gpr(5,480);expected.set_gpr(6,272);
         expected.set_gpr(16,global);expected.set_gpr(17,512);expected.set_gpr(18,480);expected.set_gpr(19,272);expected.set_gpr(20,0x88000);expected.set_gpr(21,3);
         expected.set_gpr(29,display);expected.set_gpr(31,0x08a0efc4);expected.pc=0x08a2f6a0;
+#ifdef FF4_DISPLAY_MODE_WAIT_PROBE
+        waiting_mode=true;mode_cpu=expected;expected.set_gpr(2,0);expected.pc=expected.gpr[31];
+#endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(waiting_mode && pc==0x08a2f6a0){++mode_entries;require(mode_entries==1 && ThreadServices::same_context(cpu,mode_cpu) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"display mode entry complete CPU/RAM/VRAM");return;}
         if(pc!=0x08a0f0f0 && pc!=0x08a0f578 && pc!=0x08a0ef4c)return;
         require(entries<boundaries.size(),"bounded configuration entries");const auto &boundary=boundaries[entries++];
         require(pc==boundary.pc && ThreadServices::same_context(cpu,boundary.cpu) && rt.memory().bytes()==boundary.ram && rt.memory().vram_bytes()==vram,"configuration entry complete CPU/RAM/VRAM");
     }
-    const char *expected_stop()const{return "Missing HLE import sceDisplay::0x0E20F177";}
+    const char *expected_stop()const{return waiting_mode?"Idle delay pending":"Missing HLE import sceDisplay::0x0E20F177";}
     void verify(psprecomp::Runtime &rt){
         if(!ThreadServices::same_context(rt.cpu(),expected))for(unsigned r=0;r<32;++r)if(rt.cpu().gpr[r]!=expected.gpr[r])std::cerr<<"GU buffers r"<<std::dec<<r<<" actual="<<std::hex<<rt.cpu().gpr[r]<<" expected="<<expected.gpr[r]<<'\n';
         require(entries==3 && ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"display-mode boundary complete CPU/RAM/VRAM");
+        require(mode_entries==unsigned(waiting_mode),"one display-mode wait entry");
         require(ge->registers==registers && ge->lists==lists && ge->submissions==2 && !ge->refused,"GPU remains stalled with prior graphics state preserved");
-        std::cout<<"Original draw/display buffer setup emitted three commands and configured five contexts; automatic depth offset=88000; exact CPU/RAM/VRAM passed at unbound display-mode service\n";
+        std::cout<<"Original draw/display buffer setup emitted three commands and configured five contexts; automatic depth offset=88000; exact CPU/RAM/VRAM passed; "<<(waiting_mode?"display-mode vblank wait staged":"display-mode service unbound")<<'\n';
     }
 };
 }

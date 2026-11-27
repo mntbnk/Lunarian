@@ -4703,3 +4703,26 @@ Inspected pinned sceDisplaySetMode source: success waits for vblank, so instant
 zero would be wrong. Next real mode state/timed wait, with earlier deadlines
 preserved. No HLE success, renderer, framework changes, assets or publishing.
 Review docs/gu-buffer-review.md.
+
+## 2026-11-27 — display-mode configuration retains real vblank wait
+
+Added exact idle timed-HLE-result preflight/staging to ThreadServices, using
+existing validated idle timer engine. No DelayThread duration rounding, no
+clock jump. Mode service validates0/480/272, retains mode and owner/deadline/
+resumePC; result remains staged until actual scheduler selection. Completion
+requires matching saved continuation at/afterdeadline; no premature success.
+Uses generic timed-result representation, not complete PSP wait-type reporting.
+
+Standalone tests pass full CPU/main-RAM/VRAM, scheduling refusals, earlier16800
+selection before external17502/display33367, external-event guard, isolated
+owner completion at33367 and no duplicate completion. First compile warned one
+independent statement's indentation, fixed before full build. Full prerequisites
+and -GuDisplayWait native build pass, same254 AOT routines/217 wrappers. Actual
+LCD mode retained and native wait staged atPC/RA08A0EFC4 SP09FABE30 UID109;
+requests1/completions0, timer33367. Time16684 unchanged; SoundMain16800/input17502/
+main17684/DevModule41684 remain earlier/later as appropriate. Only owner context
+updated; all other saved CPU contexts/main-RAM/VRAM and earlier proofs pass.
+Receipt gu-display-wait-first.log. No native compile/runtime failure.
+Next commit wait and run earlier native SoundMain polls through timer arbiter.
+No renderer, framebuffer submission, GPU stall advancement, CPU fallback,
+framework changes, game assets or publication. Review docs/display-mode-review.md.
