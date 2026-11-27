@@ -5350,3 +5350,30 @@ prerequisite suites, fresh295-body/217-wrapper generation/compilation and actual
 native exit10 (graphics-resource-init-full.log). Asset audit empty; preexisting
 external elf32.cpp patch preserved and nothing published. Next stage must scope
 shared byte-fill/manager observation after globals entry before testing the pool.
+
+## 2026-11-27 — original resource-pool constructor and dimensions
+
+Added0890EA741BChex,0890DAACChex,0890DAB880hex,0890DB38Chex and088F8D5C74hex.
+Latest300/217. Actual pool08AC9A28 uses reserved VRAM04154000; original64-byte
+descriptor clear, label copy,256x256 halfwords and field setup pass. Handed shared
+helper observation to globals/pool stage after observed globals entry, preserving
+old arena assertions. Fast296-body graphics-pool-first.log passes first run.
+
+Original width/height, rounding loop/popcount, exact1/256 scale calculations and
+ten main-RAM command-template stores execute. Constructor restores its frame and
+returns0890EF44; caller reaches missing allocator-hook setter08A100E8/RA0890EF60
+with actual manager wrappers0890D75C/0890D824. No hook registration/invocation or
+GE submission claimed. Full original helper-entry/return/final CPU and complete
+RAM/VRAM prediction pass; arena heap, timer/context/input/framebuffer/GPU/semaphore
+state unchanged. No new HLE, interpreter/JIT, allocation or pixel writes.
+
+Initial300-body checker compile had a local const dimensions name shadowing its
+bool member. Renamed local packed word; no expected values/game code changed.
+Private compiler notes/corrected compilation retained; native
+graphics-pool-dimensions-corrected.log passes. Review docs/graphics-pool-review.md
+records actual path limits, failure, templates, source sizes and reproduction.
+Next original hook setters/configuration helpers inspected, remain uncompiled.
+Full latest -GraphicsPoolDimensions profile passes every prerequisite suite,
+fresh300-body/217-wrapper generation/compilation and actual native exit10
+(graphics-pool-dimensions-full.log). No further native failure. Asset audit
+empty; preexisting external elf32.cpp patch preserved and nothing published.

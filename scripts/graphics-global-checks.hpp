@@ -2,6 +2,7 @@
 #include "display-framebuffer-services.hpp"
 #include "controller-config-checks.hpp"
 #include <cstring>
+#include "graphics-pool-checks.hpp"
 namespace ff4 {
 struct GraphicsGlobalChecks {
     psprecomp::AllegrexContext entry,cleanup,reset,destroy,expected,resource_cpu,resource_cleanup_cpu,list_destroy_cpu;
@@ -12,6 +13,7 @@ struct GraphicsGlobalChecks {
     bool resource=false;
     ThreadServices &threads;DisplayFramebufferServices &framebuffer;
     unsigned imports=0;
+    std::unique_ptr<GraphicsPoolChecks> pool;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics globals mismatch: ")+why);}
     GraphicsGlobalChecks(psprecomp::Runtime &rt,ThreadServices &scheduler,DisplayFramebufferServices &display,
         const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):entry(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()),threads(scheduler),framebuffer(display){
@@ -48,8 +50,10 @@ struct GraphicsGlobalChecks {
             expected=resource_cpu;expected.set_gpr(4,0x08ac9a28);expected.set_gpr(5,0x08a6b794);expected.set_gpr(6,0);
             expected.set_gpr(29,frame);expected.set_gpr(31,0x0890ef44);expected.pc=0x0890ea74;
         }
+        if(rt.has_function(0x0890ea74)){require(resource,"complete pool profile");pool=std::make_unique<GraphicsPoolChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(pool)pool->observe(rt,cpu,pc);
         if(std::find(wanted.begin(),wanted.end(),pc)==wanted.end())return;
         route.push_back(pc);require(route.size()<=wanted.size() && pc==wanted[route.size()-1],"original cleanup call order");
         if(pc==0x0890ef04 || pc==0x0890eed8 || pc==0x0892f690){
@@ -67,11 +71,13 @@ struct GraphicsGlobalChecks {
     void post_import(psprecomp::Runtime &,psprecomp::AllegrexContext &){if(!route.empty())++imports;}
     void verify(psprecomp::Runtime &rt){
         require(route==wanted && !imports,"exact original route without invented service work");
-        require(rt.stop_reason()==(resource?"No recompiled function registered at 0x0890EA74":"No recompiled function registered at 0x0890EF04") &&
+        if(pool)pool->verify(rt);
+        else require(rt.stop_reason()==(resource?"No recompiled function registered at 0x0890EA74":"No recompiled function registered at 0x0890EF04") &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete cleanup and next resource initializer CPU/RAM/VRAM");
         require(threads.virtual_us==50050 && threads.current_id()==0x109 && threads.ready_queue==std::deque<unsigned>{0x100} &&
             threads.threads.at(0x102).delay_until==66684 && framebuffer.state->current==DisplayFramebufferServices::Buffer{0x04088000,512,3} &&
             !framebuffer.state->pending && framebuffer.state->latches==1,"timers and latched buffer preserved");
+        if(pool)return;
         std::cout<<"Original graphics globals followed empty-resource cleanup and reset counters/lists; ";
         if(resource)std::cout<<"original resource initializer destroyed its actual empty list and reached pool constructor0890EA74; ";
         else std::cout<<"next resource initializer0890EF04; ";

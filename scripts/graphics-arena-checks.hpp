@@ -103,6 +103,7 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
     controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
 #ifdef FF4_GRAPHICS_GLOBAL_PROBE
         globals.observe(runtime,cpu,pc);
+        if(!globals.route.empty())return;
 #endif
         if(pc==0x0891e908){++entries;check(ThreadServices::same_context(cpu,entry) && runtime.memory().bytes()==initial_ram,"original initializer entry full CPU/RAM");}
         if(pc==0x08a2f698){check(queries<2,"query count");const auto &cpu_expected=queries==0?first:second;const auto &image=queries==0?first_ram:second_ram;
@@ -122,6 +123,7 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
     controller_config_observer=[&](auto &runtime,auto &cpu){
 #ifdef FF4_GRAPHICS_GLOBAL_PROBE
         globals.post_import(runtime,cpu);
+        if(!globals.route.empty())return;
 #endif
         if(cpu.pc==0x08a2f698){check(query_results<2,"EDRAM result count");auto result=query_results==0?first:second;result.set_gpr(2,0x04000000);
             check(ThreadServices::same_context(cpu,result) && runtime.memory().bytes()==(query_results==0?first_ram:second_ram),"backed address query exact CPU/RAM result");++query_results;}
