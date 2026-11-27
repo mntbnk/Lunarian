@@ -45,6 +45,7 @@ struct ThreadServices {
     bool allow_idle_delay=false;
     bool allow_idle_controller=false;
     bool allow_idle_semaphore=false;
+    bool allow_idle_vblank=false;
     bool allow_vfpu_threads=false;
     unsigned argument_starts=0;
     std::uint64_t argument_bytes=0;
@@ -54,7 +55,7 @@ struct ThreadServices {
     struct Handoff { std::uint32_t from,to; WaitKind wait=WaitKind::none; std::uint32_t resource=0; std::uint64_t deadline=0; };
     std::optional<Handoff> pending_handoff;
     std::optional<std::uint32_t> pending_idle_sleep;
-    struct IdleDelay { std::uint32_t from; std::uint64_t deadline,order; };
+    struct IdleDelay { std::uint32_t from; std::uint64_t deadline,order; bool vblank=false; };
     std::optional<IdleDelay> pending_idle_delay;
     std::optional<std::uint32_t> pending_idle_controller;
     struct IdleSemaphore {std::uint32_t from,resource;bool operator==(const IdleSemaphore &)const=default;};
@@ -360,6 +361,11 @@ struct ThreadServices {
                 if (!id || !has_pending_callbacks || has_pending_callbacks(*id) || !deadline || timer_serial==UINT64_MAX) {
                     rt.stop("Unsupported vblank callback/deadline state"); return;
                 }
+                if(!best_ready() && allow_idle_vblank){
+                    const auto duration=*deadline-virtual_us;
+                    if(!request_idle_timed_result(rt,ctx,duration,0))return;
+                    pending_idle_delay->vblank=true;rt.stop("Idle vblank wait pending");return;
+                }
                 for (const auto &[uid,t]:threads) if (t.delay_until && !allow_multiple_timers) {
                     rt.stop("Multiple outstanding timed waits unimplemented"); return;
                 }
@@ -415,14 +421,15 @@ struct ThreadServices {
         const std::function<bool(std::uint64_t)> &before_commit={}) {
         const auto from=current_id();
         const bool delay=pending_idle_delay.has_value();
+        const bool vblank=delay && pending_idle_delay->vblank;
         const bool controller=pending_idle_controller.has_value();
         const bool semaphore=pending_idle_semaphore.has_value();
         if (unsigned(delay)+unsigned(controller)+unsigned(semaphore)+unsigned(pending_idle_sleep.has_value())!=1 ||
-            (delay?!allow_idle_delay:(controller?!allow_idle_controller:(semaphore?!allow_idle_semaphore:!allow_idle_sleep))) ||
+            (delay?(!allow_idle_delay || (vblank && !allow_idle_vblank)):(controller?!allow_idle_controller:(semaphore?!allow_idle_semaphore:!allow_idle_sleep))) ||
             (controller && before_commit) || !allow_wait_switches || !from ||
             *from!=(delay?pending_idle_delay->from:(controller?*pending_idle_controller:(semaphore?pending_idle_semaphore->from:*pending_idle_sleep))) ||
             (semaphore && !pending_idle_semaphore->resource) ||
-            !rt.stopped() || rt.stop_reason()!=(delay?"Idle delay pending":(controller?"Idle controller read pending":(semaphore?"Idle semaphore wait pending":"Idle sleep pending"))) || pending_handoff ||
+            !rt.stopped() || rt.stop_reason()!=(delay?(vblank?"Idle vblank wait pending":"Idle delay pending"):(controller?"Idle controller read pending":(semaphore?"Idle semaphore wait pending":"Idle sleep pending"))) || pending_handoff ||
             !ready_queue.empty() || ready_id || !can_handoff || !can_handoff() ||
             !has_pending_callbacks || has_pending_callbacks(*from) ||
             !same_context(rt.cpu(),threads.at(*from).context)) return {};
@@ -465,7 +472,8 @@ struct ThreadServices {
         const auto semaphore_id=semaphore?pending_idle_semaphore->resource:0;
         auto &parent=threads.at(*from); parent.running=false;
         if (delay) {
-            parent.delay_until=deadline; parent.timer_order=++timer_serial; ++delays;
+            parent.delay_until=deadline; parent.timer_order=++timer_serial;parent.vblank_wait=vblank;
+            if(vblank)++vblank_waits;else ++delays;
         } else if(controller)parent.waiting_controller=true;
         else if(semaphore)parent.waiting_semaphore=semaphore_id;
         else parent.sleeping=true;
@@ -482,7 +490,7 @@ struct ThreadServices {
         psprecomp::set_runtime_thread_identity(static_cast<std::int32_t>(selected),child.name);
         pending_idle_sleep.reset(); pending_idle_delay.reset(); pending_idle_controller.reset();pending_idle_semaphore.reset(); ++idle_resumes;
         if (*from!=selected) { ++completed_handoffs; ++completed_wait_switches; }
-        return Handoff{*from,selected,delay?WaitKind::delay:(controller?WaitKind::controller:(semaphore?WaitKind::semaphore:WaitKind::sleep)),semaphore_id,deadline};
+        return Handoff{*from,selected,delay?(vblank?WaitKind::vblank:WaitKind::delay):(controller?WaitKind::controller:(semaphore?WaitKind::semaphore:WaitKind::sleep)),semaphore_id,deadline};
     }
     // Observed external UMD event while a last-thread delay is staged. No CB wait.
     std::optional<Handoff> resume_idle_at_umd_event(psprecomp::Runtime &rt,std::uint64_t at) {

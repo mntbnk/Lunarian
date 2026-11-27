@@ -4896,3 +4896,24 @@ build.log and main-loop-wait-generated-build.log. Existing full prerequisite
 suites passed immediately before this native-only corpus/checker extension.
 Next: opt-in idle vblank staging and same-deadline timer arbitration. No new
 HLE result or scheduling behavior was added for this checkpoint.
+
+## 2026-11-27 — idle Main vblank and actual display/Main timer tie
+
+-MainIdleVblank full reproducible build/prerequisites/native run pass255/217
+(main-idle-vblank-full.log). ThreadServices adds explicit opt-in idle vblank,
+using a tagged existing idle timer and distinct stop reason. Original result0
+and PC088F0EE0 are staged at18684 for33367; no time/count/committed-order
+advance at stage. Common idle arbiter honors external horizons and marks actual
+vblank kind on park, accounts vblank wait/expiry separately and keeps FIFO/
+priority. Old profiles default off and all full prerequisites still pass.
+
+Standalone idle-vblank-tests-first.log passes exact stageCPU/RAM/VRAM, equal
+FIFO and higher-priority winners, earlier-timer park, separate accounting,
+external guard, nine atomic refusals and disabled-policy commit refusal.
+Native actual priorities select display109 at33367 PC08A0EFC4; Main100 becomes
+ready with saved PC088F0EE0. Both real deadlines expire once, all saved contexts
+and full RAM/VRAM pass, Sound4000 and loader41684 retained, sample unread andGE
+stalled. No selected native continuation executed in this profile; display-mode
+completion still separate. Diagnostic60000/1001 phase, not hardware cycle time.
+Review docs/idle-vblank-review.md. No checker failure this phase. Next: complete
+actual display-mode service wait and execute original display-buffer return.
