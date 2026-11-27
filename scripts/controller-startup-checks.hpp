@@ -239,6 +239,29 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x109?display_cpu:(id==0x106 && idle_semaphore?expected_lock:contexts.at(id))),"audio pass saved contexts");
     clear_controller_config_observation();
     std::cout<<"Display worker parked for33367; original SoundMain resumed at16800 and reached contended semaphore4000; "<<(idle_semaphore?"waiter queued without token; input17502 prevents timer jump":"unsupported idle wait verified; input17502 preserved")<<"; exact CPU/RAM/VRAM passed\n";
+#ifdef FF4_NEUTRAL_INPUT_PROBE
+    // Explicit deterministic test scenario, separate from live host input.
+    const auto queued_cpu=rt.cpu(),main_cpu=threads.threads.at(0x100).context;
+    const auto neutral_ram=rt.memory().bytes(),neutral_vram=rt.memory().vram_bytes();
+    check(idle_semaphore && samples->unread()==0 && clock.sample_idle_at_boundary(rt,threads,{0,128,128}) &&
+        threads.virtual_us==17502 && clock.next_deadline()==34185 && samples->unread()==1 &&
+        ThreadServices::same_context(rt.cpu(),queued_cpu) && rt.memory().bytes()==neutral_ram && rt.memory().vram_bytes()==neutral_vram,
+        "explicit neutral test input delivered at exact sampling event");
+    const auto packet=samples->prepare(1,false);check(packet && packet->samples().size()==1 && packet->samples()[0].timestamp==17502 &&
+        packet->samples()[0].buttons==0 && packet->samples()[0].x==128 && packet->samples()[0].y==128,"neutral packet retained for actual game reader");
+    const auto next=threads.resume_idle_at_next_timer(rt,clock.next_deadline());
+    check(next && next->from==0x106 && next->to==0x100 && next->wait==ThreadServices::WaitKind::semaphore && next->resource==0x4000 &&
+        threads.virtual_us==17684 && !threads.pending_idle_semaphore && threads.threads.at(0x106).waiting_semaphore==0x4000 &&
+        ThreadServices::same_context(rt.cpu(),main_cpu) && rt.memory().bytes()==neutral_ram && rt.memory().vram_bytes()==neutral_vram,
+        "semaphore park commits and actual metadata continuation is selected after input");
+    check(sem.count==0 && sem.waiters==waiters && threads.threads.at(0x109).delay_until==33367 &&
+        threads.threads.at(0x102).delay_until==41684 && !display_mode.complete(threads,rt.cpu()) &&
+        ge->registers==ge_registers && ge->lists==ge_lists && samples->unread()==1 &&
+        threads.idle_resumes==idle_before+2 && threads.expired_delays==expired_before+2 && threads.delays==delays_before+1 &&
+        threads.timer_serial==display_timer_serial+1,"input/timer/queue order and pending display/module work preserved");
+    std::cout<<"Explicit neutral input event17502 delivered; SoundMain parked on4000; actual main metadata continuation selected at17684 pc="
+             <<std::hex<<rt.cpu().pc<<" result="<<rt.cpu().gpr[2]<<"; native main continuation not yet executed\n";
+#endif
 #endif
 }
 }

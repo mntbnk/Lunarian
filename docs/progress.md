@@ -4792,3 +4792,21 @@ saved contexts, all main-RAM/VRAM and stalled GPU records preserved. No new
 native compile/runtime failure. Next explicitly neutral sampling test at17502,
 then real timer selection, while keeping live input support separate.
 Review docs/idle-semaphore-review.md. No framework/assets/publishing change.
+
+## 2026-11-27 — explicit neutral input and main-thread timer selection
+
+-GuNeutralInput passes the full reproducible build and native checks (254 AOT
+routines / 217 wrappers). An explicitly declared neutral test source supplies
+buttons0/axes128 at17502. This is a deterministic test scenario, not live input.
+The idle sampler preserves pending semaphore state, exact CPU/RAM/VRAM, and
+all thread timers. It then parks SoundMain on COModule4000 and selects Main100
+at17684 with its actual missing-metadata result80010002 and saved PC088FE8D4.
+No native main continuation executed in this checkpoint. Display33367,
+DevModule41684, semaphore count0/queue and stalled GE state remain intact.
+Standalone tests cover supplied sample contents, exact sampling/event order,
+subsequent timer commit and ten atomic refusals. Earlier FIFO semaphore test
+also passes. Evidence: local/reports/semaphore-input-event-tests-first.log and
+local/reports/gu-neutral-input-corrected.log. First full build failed from a
+checker-local duplicate variable name; renamed the new snapshots, syntax
+checked, then reran the complete build successfully. No game code changed to
+resolve that compile error. Next: execute Main's real metadata continuation.

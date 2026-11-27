@@ -49,26 +49,29 @@ public:
             return timer==at && sample_at(at,input);
         });
     }
-    // Call after Runtime::run unwinds. Bounded last-thread DelayThread path:
+    // Call after Runtime::run unwinds. Bounded last-thread delay/semaphore path:
     // preserve its staged wait and stop while delivering an earlier event.
     // Equal-time timers and other external events are deliberately unresolved.
     bool sample_idle_at_boundary(psprecomp::Runtime &rt,ThreadServices &threads,ControllerSamples::Input input,
                                  std::optional<std::uint64_t> other_event={}){
         const auto owner=threads.current_id();
-        if(!next_ || !owner || !rt.stopped() || rt.stop_reason()!="Idle delay pending" ||
-           !threads.allow_idle_delay || !threads.allow_wait_switches || !threads.pending_idle_delay ||
-           threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_idle_semaphore || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
+        const bool delay=threads.pending_idle_delay.has_value(),semaphore=threads.pending_idle_semaphore.has_value();
+        if(!next_ || !owner || !rt.stopped() || unsigned(delay)+unsigned(semaphore)!=1 ||
+           rt.stop_reason()!=(semaphore?"Idle semaphore wait pending":"Idle delay pending") ||
+           (semaphore?!threads.allow_idle_semaphore:!threads.allow_idle_delay) || !threads.allow_wait_switches ||
+           threads.pending_idle_sleep || threads.pending_idle_controller || threads.pending_handoff || !threads.ready_queue.empty() || threads.ready_id ||
            !threads.can_handoff || !threads.can_handoff() || !threads.has_pending_callbacks ||
-           threads.pending_idle_delay->from!=*owner || !threads.threads.at(*owner).started ||
+           (semaphore?(threads.pending_idle_semaphore->from!=*owner || !threads.pending_idle_semaphore->resource):threads.pending_idle_delay->from!=*owner) || !threads.threads.at(*owner).started ||
            !ThreadServices::same_context(rt.cpu(),threads.threads.at(*owner).context) ||
            *next_<=threads.virtual_us || (other_event && *other_event<=*next_) ||
-           threads.pending_idle_delay->deadline<=*next_ || threads.timer_serial==UINT64_MAX ||
-           threads.pending_idle_delay->order!=threads.timer_serial+1)return false;
-        unsigned timers=1;std::set<std::uint64_t> orders{threads.pending_idle_delay->order};
+           (delay && (threads.pending_idle_delay->deadline<=*next_ || threads.timer_serial==UINT64_MAX ||
+           threads.pending_idle_delay->order!=threads.timer_serial+1)))return false;
+        unsigned timers=unsigned(delay);std::set<std::uint64_t> orders;
+        if(delay)orders.insert(threads.pending_idle_delay->order);
         for(const auto &[id,t]:threads.threads){
             const auto active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
                 unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller)+unsigned(t.delay_until.has_value());
-            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) ||
+            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) || (semaphore && t.waiting_controller) ||
                (t.vblank_wait && !t.delay_until) || threads.has_pending_callbacks(id))return false;
             if(t.delay_until && ((*t.delay_until<=*next_) || !t.timer_order || t.timer_order>threads.timer_serial ||
                !orders.insert(t.timer_order).second || (++timers>1 && !threads.allow_multiple_timers)))return false;
