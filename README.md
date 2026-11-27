@@ -27,11 +27,13 @@ address query returns the framework's backed PSP video-memory address. Original
 code resets five GU context records, creates a retained kernel event flag through
 the host service, stores its ID and registers a retained GE callback descriptor.
 A bounded GE frontend processes the first 212-word state-only list, including
-matrix writes and its FINISH/END pair. The game stores its list ID, completes
-the bounded ListSync call and reaches unbound DrawSync. Drawing and GPU timing
+matrix writes and its FINISH/END pair. Bounded ListSync and DrawSync pass; the
+game retires that list, sets its GU marker, returns from initialization and
+reaches the next untranslated configuration helper. Drawing and GPU timing
 remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
+[DrawSync and GU return review](docs/ge-draw-sync-review.md),
 [GE state-list review](docs/ge-state-list-review.md),
 [GE callback-registration review](docs/ge-callback-review.md),
 [GU reset and event-flag review](docs/gu-state-reset-review.md),

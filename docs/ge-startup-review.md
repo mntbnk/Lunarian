@@ -71,7 +71,7 @@ SDK version. The binary's own branches and cleanup tails remain authoritative.
 | GE callback registration | 08A2F670 / A4FC06A4 | Tested idle descriptor registry; delivery unsupported |
 | GE list enqueue | 08A2F678 / AB49E76A | Tested synchronous state-only subset; no draw/transfer/callback support |
 | List synchronization | 08A2F650 / 03444EB4 | Tested completed-list call at verified worker/site; diagnostic no-charge timing |
-| Draw synchronization | 08A2F680 / B287BD61 | Reached; unbound |
+| Draw synchronization | 08A2F680 / B287BD61 | Tested completed-work retirement at verified worker/site; diagnostic timing |
 | Error cleanup: event flag | 08A2F790 / EF9E4C70 | Unbound; not yet reached |
 | Error cleanup: GE callback | 08A2F658 / 05DB22CE | Unbound; not yet reached |
 

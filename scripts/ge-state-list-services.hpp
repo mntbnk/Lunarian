@@ -26,7 +26,7 @@ struct GeStateListServices {
     struct List {
         std::uint32_t start=0,next_pc=0;
         unsigned words=0;
-        bool finish=false,completed=false;
+        bool finish=false,completed=false,retired=false;
         bool operator==(const List &)const=default;
     };
     struct State {
@@ -52,7 +52,19 @@ struct GeStateListServices {
         if(found==state.lists.end())return refuse("GE sync list ID unavailable");
         if(mode==0 && (!context.dispatch_enabled || context.in_interrupt))return refuse("GE sync waiting context unsupported");
         const auto &list=found->second;
+        if(list.retired)return refuse("GE sync list has been retired");
         if(!list.completed || !list.finish || list.words<2)return refuse("GE sync requires processed completed list");
+        result=0;error.clear();return true;
+    }
+    static bool completed_draw_sync(State &state,unsigned mode,const SyncContext &context,unsigned &result,std::string &error){
+        auto refuse=[&](const char *why){error=why;return false;};
+        if(context.timing!=SyncTiming::DiagnosticSynchronousNoCharge)return refuse("GE draw sync timing policy unavailable");
+        if(mode>1)return refuse("GE draw sync mode unsupported");
+        if(mode==0 && (!context.dispatch_enabled || context.in_interrupt))return refuse("GE draw sync waiting context unsupported");
+        for(const auto &[id,list]:state.lists){(void)id;
+            if(!list.completed || !list.finish || list.words<2)return refuse("GE draw sync requires all lists processed and complete");
+        }
+        if(mode==0)for(auto &[id,list]:state.lists){(void)id;list.retired=true;}
         result=0;error.clear();return true;
     }
     static bool plain_register(unsigned command){

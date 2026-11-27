@@ -74,6 +74,24 @@ int main(){try{
     unsigned poll_result=0xdeadbeef;std::string poll_error;
     check(Service::completed_sync_result(*contract.service.state,0x35000000,1,Context{Timing::DiagnosticSynchronousNoCharge,false,true},poll_result,poll_error) && poll_result==0,"poll does not require waiting context");
     check(ff4::ThreadServices::same_context(contract_cpu,contract.rt.cpu()) && contract.rt.memory().bytes()==contract_ram && contract.rt.memory().vram_bytes()==contract_vram && contract.service.state->registers==contract_registers && contract.service.state->lists==contract_lists && contract.service.state->submissions==1 && !contract.service.state->refused,"read-only sync contract CPU/RAM/VRAM/state");
+    Fixture draw;draw.words({0x42012345,0x0f000000,0x0c000000});draw.call();draw.call();
+    const auto draw_registers=draw.service.state->registers;const auto draw_cpu=draw.rt.cpu();
+    const auto draw_ram=draw.rt.memory().bytes(),draw_vram=draw.rt.memory().vram_bytes();
+    unsigned draw_result=0xdeadbeef;std::string draw_error;Context draw_context{Timing::DiagnosticSynchronousNoCharge,true,false};
+    check(Service::completed_draw_sync(*draw.service.state,1,draw_context,draw_result,draw_error) && !draw.service.state->lists.at(0x35000000).retired,"draw poll preserves active completed lists");
+    for(unsigned test=0;test<5;++test){auto state=*draw.service.state;auto context=draw_context;unsigned mode=0,result=0xdeadbeef;std::string error;
+        if(test==0)context.timing=Timing::Unknown;
+        if(test==1)mode=2;
+        if(test==2)context.dispatch_enabled=false;
+        if(test==3)context.in_interrupt=true;
+        if(test==4)state.lists.at(0x35000001).completed=false;
+        const auto lists=state.lists;
+        check(!Service::completed_draw_sync(state,mode,context,result,error) && result==0xdeadbeef && state.lists==lists,"draw refusal is atomic across all lists");
+    }
+    check(Service::completed_draw_sync(*draw.service.state,0,draw_context,draw_result,draw_error) && draw_result==0 && draw.service.state->lists.at(0x35000000).retired && draw.service.state->lists.at(0x35000001).retired,"waiting draw sync retires both completed lists");
+    draw_result=0xdeadbeef;check(!Service::completed_sync_result(*draw.service.state,0x35000000,1,draw_context,draw_result,draw_error) && draw_result==0xdeadbeef,"retired list is unavailable to ListSync");
+    Service::State empty;check(Service::completed_draw_sync(empty,0,draw_context,draw_result,draw_error) && draw_result==0,"idle empty queue completion");
+    check(draw.service.state->registers==draw_registers && ff4::ThreadServices::same_context(draw.rt.cpu(),draw_cpu) && draw.rt.memory().bytes()==draw_ram && draw.rt.memory().vram_bytes()==draw_vram,"draw retirement preserves registers and full CPU/RAM/VRAM");
     psprecomp::Runtime lifetime;std::shared_ptr<Service::State> retained;
     {Service service;retained=service.state;service.bind(lifetime);}
     lifetime.memory().store32(Fixture::address,0x0f000000);lifetime.memory().store32(Fixture::address+4,0x0c000000);
@@ -81,4 +99,5 @@ int main(){try{
     check(!lifetime.stopped() && retained->lists.size()==1,"retained frontend lifetime");
     std::cout<<"GE state lists: register/address effects, streaming matrix bits and preserved tails, FINISH/END lifecycle, empty palette/cache operations, aliases/IDs, full CPU/RAM/VRAM, atomic unsupported/range/budget refusals, lifetime and unbound sync passed\n";
     std::cout<<"Completed-list sync contract: state-derived wait/poll, explicit timing/context, eight refusals and read-only CPU/RAM/VRAM/state passed; game HLE remains unbound\n";
+    std::cout<<"Draw sync contract: poll/wait, all-list validation/retirement, atomic refusals, retired-ID refusal, empty queue and CPU/RAM/VRAM preservation passed\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

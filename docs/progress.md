@@ -4580,3 +4580,35 @@ next native dependency. General queued GPU execution, rendering, interrupt
 callbacks and hardware timing remain unsupported. CPU has no interpreter/JIT
 fallback. No framework changes, new tools, tracked game files or publication.
 Review: docs/ge-state-list-review.md, narrow native ListSync section.
+
+## 2026-11-27 — bounded DrawSync retires list; native GU initialization returns
+
+Added completed_draw_sync contract after inspecting pinned GPUCommon DrawSync:
+wait mode0 validates all lists/context/timing then retires completed slots;
+poll mode1 preserves slots. Retired records kept as history but ListSync refuses
+their IDs. No ID recycling yet (16-submission diagnostic limit). Validation is
+atomic across multiple lists. Empty idle queue supported. No constant-success
+handler, active work wait, renderer or hardware timing claim.
+
+Expanded Test-GeStateList passes actual synthetic list processing, poll/wait,
+two-list retirement, incomplete sibling refusal, timing/mode/context refusal,
+retired-ID refusal, empty idle queue and preserved registers/full CPU/RAM/VRAM.
+First standalone compile had misleading-indentation warnings on two test lines;
+fixed formatting before full build, which reruns the suite without warnings.
+Evidence: ge-draw-sync-contract.log and gu-draw-sync-first.log.
+
+-GuDrawSync native binding requires actual worker109/safe-call guard and known
+PC08A2F680 RA08A0EA38 SP09FABE40. Explicit synchronous no-cycle-charge policy.
+Full build/run passed original marker store08AF6180=1, GU return0, restored
+callee registers/stack and original caller arguments, then missing helper
+08A0EA9C RA0891EA3C SP09FABE70 UID109. Exact service entry/return/final CPU,
+main-RAM/VRAM, list retirement and earlier heap/object/worker checks passed.
+Time16684/deadlines16800/17684/41684 unchanged. 244 AOT routines/217 wrappers.
+No native compilation/runtime failure. Header/whitespace/asset audits passed.
+
+GU marker means completion of this state-only initialization path, not rendered
+graphics. Next inspect/recompile08A0EA9C and actual command-buffer requirements.
+No general queued GPU timing, callback delivery, drawing, transfers or display
+presentation added. CPU AOT with no interpreter/JIT fallback. No framework
+changes, installed tools, tracked game assets or publishing. Review and primary
+source: docs/ge-draw-sync-review.md.
