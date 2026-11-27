@@ -4726,3 +4726,43 @@ Receipt gu-display-wait-first.log. No native compile/runtime failure.
 Next commit wait and run earlier native SoundMain polls through timer arbiter.
 No renderer, framebuffer submission, GPU stall advancement, CPU fallback,
 framework changes, game assets or publication. Review docs/display-mode-review.md.
+
+## 2026-11-27 — display wait commits; native SoundMain reaches contended COModule gate
+
+-GuDisplayAudio commits the actual display-owner timed wait via existing idle
+arbiter: current109 parks until33367 and original SoundMain106 resumes at16800,
+before input17502. Display mode remains pending/incomplete. Corpus stays254.
+First attempt wrongly expected four old idle polls; actual native control flow
+instead requests semaphore4000. No fake signal/release or forced old path added.
+Receipt gu-display-audio-first.log. Follow-up lock observer initially filtered
+parent08B0A570 rather than actual lock subobject08B0A5E0; corrected filter reads
+actual argument's semaphore member, with no game/service behavior change.
+Trace-mode attempts stopped at earlier constructor-observation guards and were
+not evidence for this phase. Normal diagnostic replay passed after the filter
+correction: gu-display-audio-checked.log.
+
+Observed actual semaphore name COModule,count0. Independent local lock model
+at08932194 predicts16-byte frame/two saves/arguments and full final CPU/main-RAM/
+VRAM at WaitSema08A2F808 RA089321B4 SP09FC3E50, args4000/1/0. Prior SoundMain
+caller writes are bounded to its own stack; no other RAM or VRAM changes. No
+claim of independent prediction for every intermediate caller volatile register.
+Scheduler currently refuses semaphore wait with no ready peer, so no waiter/block
+count is committed. Native SoundMain stops at this explicit unsupported boundary;
+resource count/waiters unchanged. This is the identified missing functionality.
+
+Display worker really waits33367; currenttime16800, main/storage17684 and
+DevModule41684 preserved; input17502 untouched/no sample manufactured. All saved
+contexts and retired/stalled GE records/registers preserved; zero GPU commands
+fetched past stall. One real timer selection, serial/delay/expiry/handoff deltas
+checked. Display tests also cover expired/zero/duplicate timer orders, inconsistent
+ready flags, disabled multiple timers and peer callbacks. Next idle-semaphore
+park/wake plus input-event delivery before later deadlines. No render, framebuffer
+presentation, CPU interpreter/JIT fallback, framework changes, assets or publish.
+
+Final full reproducible -GuDisplayAudio rebuild/run passes all prerequisite
+suites and exact native contention boundary, with one timer-serial/delay/expiry/
+handoff increment and unchanged semaphore waiter/block state. Evidence:
+local/reports/gu-display-audio-final.log. Default header and whitespace checks
+pass, and tracked-asset audit is empty. Initial audio expectation/filter failures
+were checker assumptions; no native game instructions, fake semaphore tokens
+or service completion results were changed to make this checkpoint pass.

@@ -3,8 +3,10 @@
 #include "controller-config-checks.hpp"
 #include "sound-temporary-list-checks.hpp"
 #include "display-mode-services.hpp"
+#include "semaphore-services.hpp"
 namespace ff4 {
-inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads){
+inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr){
+    (void)semaphores;
 #ifdef FF4_DISPLAY_MODE_WAIT_PROBE
     threads.allow_idle_delay=true;
     DisplayModeServices display_mode;display_mode.bind(rt,threads);
@@ -173,5 +175,56 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     if(sound_state)std::cout<<"Original sound-state update reached its selection helper; exact 96-byte frame effects and complete CPU/RAM passed\n";
     if(selection)std::cout<<"Original empty-root selection helper returned; exact 48-byte frame effects, restored CPU/RAM and next call passed\n";
     if(reconcile)std::cout<<"Original record reconciliation reached its zero-count temporary-list constructor; exact 80-byte frame effects and complete CPU/RAM passed\n";
+#ifdef FF4_DISPLAY_AUDIO_PROBE
+    clear_controller_config_observation();
+    check(semaphores && semaphores->objects.contains(0x4000),"actual shared semaphore table");
+    const auto stable_ram=rt.memory().bytes(),stable_vram=rt.memory().vram_bytes();
+    const auto sound_cpu=threads.threads.at(0x106).context,display_cpu=threads.threads.at(0x109).context;
+    const auto idle_before=threads.idle_resumes,delays_before=threads.delays,expired_before=threads.expired_delays;
+    const auto handoffs_before=threads.completed_handoffs,switches_before=threads.completed_wait_switches;
+    const auto ge=list_checks->next_object_checks->ge_checks->state_lists.state;
+    const auto ge_registers=ge->registers;const auto ge_lists=ge->lists;
+    const auto event=threads.resume_idle_at_next_timer(rt,clock.next_deadline());
+    check(event && event->from==0x109 && event->to==0x106 && event->wait==ThreadServices::WaitKind::delay &&
+        event->deadline==33367 && threads.virtual_us==16800 && ThreadServices::same_context(rt.cpu(),sound_cpu) &&
+        threads.threads.at(0x109).delay_until==33367,"earlier SoundMain timer selected before display/input");
+    std::optional<psprecomp::AllegrexContext> lock_cpu;std::vector<std::uint8_t> lock_ram;
+    std::deque<std::uint32_t> waiters;unsigned blocks_before=0;
+    controller_update_observer=[&](auto &runtime,auto &cpu,unsigned pc){
+        if(pc!=0x08932194 || !runtime.memory().contains(cpu.gpr[4],12) || runtime.memory().load32(cpu.gpr[4]+4)!=0x4000)return;
+        check(!lock_cpu && threads.current_id()==0x106 && runtime.memory().load32(cpu.gpr[4]+4)==0x4000,"actual SoundMain shared lock entry");
+        const auto &sem=semaphores->objects.at(0x4000);check(sem.count==0,"actual unavailable semaphore");waiters=sem.waiters;blocks_before=semaphores->blocks;
+        lock_cpu=cpu;lock_ram=runtime.memory().bytes();
+        const auto &sound=threads.threads.at(0x106);
+        for(unsigned i=0;i<lock_ram.size();++i)if(lock_ram[i]!=stable_ram[i]){
+            const auto address=i+psprecomp::GuestMemory::kPhysicalBase;
+            check(address>=sound.stack_base && address<sound.stack_base+sound.stack_size,"SoundMain writes before lock stay inside its own stack");
+        }
+        auto put=[&](unsigned address,unsigned value){std::memcpy(lock_ram.data()+address-psprecomp::GuestMemory::kPhysicalBase,&value,4);};
+        const auto frame=cpu.gpr[29]-16;put(frame,cpu.gpr[16]);put(frame+4,cpu.gpr[31]);
+        lock_cpu->set_gpr(16,cpu.gpr[4]);lock_cpu->set_gpr(4,0x4000);lock_cpu->set_gpr(5,1);lock_cpu->set_gpr(6,0);
+        lock_cpu->set_gpr(29,frame);lock_cpu->set_gpr(31,0x089321b4);lock_cpu->pc=0x08a2f808;
+        std::cout<<"SoundMain actual shared lock="<<std::hex<<cpu.gpr[4]<<" semaphore name="<<sem.name<<" count=0; no ownership/release invented\n";
+    };
+    psprecomp::set_runtime_pre_dispatch_hook(&observe_controller_update_dispatch);
+    psprecomp::set_runtime_pre_chained_call_hook(&observe_controller_update_chain);
+    rt.run(rt.cpu().pc,10000);
+    check(lock_cpu && rt.stop_reason()=="Unsupported wait scheduling state/idle/interrupts" &&
+        ThreadServices::same_context(rt.cpu(),*lock_cpu) && rt.memory().bytes()==lock_ram && rt.memory().vram_bytes()==stable_vram,
+        "original shared lock call exact CPU/RAM/VRAM at unsupported idle semaphore wait");
+    check(threads.current_id()==0x106 && !threads.best_ready() && !threads.pending_idle_delay && !threads.pending_handoff &&
+        !threads.threads.at(0x106).waiting_semaphore && threads.virtual_us==16800 && clock.next_deadline()==17502 &&
+        threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
+        threads.threads.at(0x109).delay_until==33367 && !display_mode.complete(threads,rt.cpu()),"no fake wait completion or skipped deadline");
+    const auto &sem=semaphores->objects.at(0x4000);
+    check(sem.count==0 && sem.waiters==waiters && semaphores->blocks==blocks_before &&
+        threads.idle_resumes==idle_before+1 && threads.delays==delays_before+1 && threads.expired_delays==expired_before+1 &&
+        threads.completed_handoffs==handoffs_before+1 && threads.completed_wait_switches==switches_before+1 &&
+        threads.timer_serial==display_timer_serial+1 && ge->registers==ge_registers && ge->lists==ge_lists &&
+        ge->submissions==2 && !ge->refused,"real timer commit, atomic semaphore refusal and preserved GE state");
+    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,id==0x109?display_cpu:contexts.at(id)),"audio pass saved contexts");
+    clear_controller_config_observation();
+    std::cout<<"Display worker parked for33367; original SoundMain resumed at16800 and reached contended semaphore4000; exact lock CPU/RAM/VRAM passed; input17502 preserved\n";
+#endif
 }
 }

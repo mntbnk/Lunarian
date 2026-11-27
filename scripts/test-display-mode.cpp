@@ -38,6 +38,15 @@ int main(){try{
     Fixture idle;idle.call();check(idle.threads.resume_idle_at_next_timer(idle.rt).has_value() && idle.threads.virtual_us==33367 &&
         idle.display.complete(idle.threads,idle.rt.cpu()) && !idle.display.state->pending && idle.display.state->completions==1,"real timer selects owner and completes once");
     check(!idle.display.complete(idle.threads,idle.rt.cpu()),"no duplicate completion");
+    for(unsigned test=0;test<6;++test){Fixture bad(true);
+        if(test==0)bad.threads.threads.at(0x101).delay_until=16684;
+        if(test==1)bad.threads.threads.at(0x101).timer_order=0;
+        if(test==2)bad.threads.threads.at(0x102).timer_order=1;
+        if(test==3)bad.threads.threads.at(0x101).ready=true;
+        if(test==4)bad.threads.allow_multiple_timers=false;
+        if(test==5)bad.callback=0x101;
+        bad.call(true);
+    }
     for(unsigned test=0;test<7;++test){Fixture bad;
         if(test==0)bad.rt.cpu().set_gpr(4,1);
         if(test==1)bad.rt.cpu().set_gpr(5,640);

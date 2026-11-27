@@ -30,3 +30,7 @@ was copied or linked. Next is a stateful display-mode configuration and real
 timed wait using the existing scheduler, preserving earlier audio/input timers.
 This checkpoint does not register display-mode success, present a framebuffer,
 render or advance the stalled GPU list. CPU stays AOT without interpreter/JIT.
+
+The later [display-mode wait profile](display-mode-review.md) retains the LCD
+mode, honors its vblank wait and resumes the earlier SoundMain timer. The
+`-GuBuffers` profile above remains the unbound-service checkpoint.

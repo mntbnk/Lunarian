@@ -10,12 +10,11 @@ inline void observe_controller_config(psprecomp::Runtime &rt,psprecomp::Allegrex
 inline std::function<void(psprecomp::Runtime &,psprecomp::AllegrexContext &,std::uint32_t)> controller_update_observer;
 inline void observe_controller_update_dispatch(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,std::uint32_t pc,std::int32_t){if(controller_update_observer)controller_update_observer(rt,cpu,pc);}
 inline void observe_controller_update_chain(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,std::uint32_t pc,std::uint32_t){if(controller_update_observer)controller_update_observer(rt,cpu,pc);}
-struct ControllerConfigObservationScope {
-    ~ControllerConfigObservationScope(){
-        psprecomp::set_runtime_post_import_hook(nullptr);controller_config_observer={};
-        psprecomp::set_runtime_pre_dispatch_hook(nullptr);psprecomp::set_runtime_pre_chained_call_hook(nullptr);controller_update_observer={};
-    }
-};
+inline void clear_controller_config_observation(){
+    psprecomp::set_runtime_post_import_hook(nullptr);controller_config_observer={};
+    psprecomp::set_runtime_pre_dispatch_hook(nullptr);psprecomp::set_runtime_pre_chained_call_hook(nullptr);controller_update_observer={};
+}
+struct ControllerConfigObservationScope {~ControllerConfigObservationScope(){clear_controller_config_observation();}};
 inline void check_native_controller_config(psprecomp::Runtime &rt,ThreadServices &threads){
     auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("Native controller config mismatch: ")+why+": "+rt.stop_reason());};
     check(rt.stop_reason()=="Missing HLE import sceCtrl::sceCtrlSetSamplingMode" && rt.cpu().pc==0x08a2f6d0 &&
