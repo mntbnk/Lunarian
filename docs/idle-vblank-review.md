@@ -39,3 +39,44 @@ without CPU interpreter/JIT fallback. Assets and private results remain ignored.
 Initial passing private receipts: `local/reports/idle-vblank-tests-first.log`,
 `main-loop-wait-first.log` and `main-idle-vblank-first.log`. Full-script evidence
 and subsequent display-return work are recorded in the investigation log.
+
+The complete `-MainIdleVblank` reproducible build and native run subsequently
+passed, receipt `local/reports/main-idle-vblank-full.log`. All prerequisites,
+including the existing delay/display/controller service suites, passed with the
+tagged idle timer change. No prior diagnostic behavior was replaced.
+
+`-DisplayReturn` then completes the actual display-mode wait once at the
+selected UID109 context and executes its original continuation. The guard reads
+the actual global display-enable value0, so the original branch does not call
+framebuffer publication. The native configuration restores its frame; the
+display-buffer routine writes the same actual format/width/height into its five
+contexts, restores its frame and returns to the caller. A full independent
+CPU/main-RAM/VRAM prediction passes at next uncompiled depth-buffer helper
+08A0F5EC, RA0891E820, base00110000 and stride512. This is neither a fabricated
+frame nor a framebuffer success result. Display-mode completion count is1;
+repeated completion is refused. Main remains ready, sample unread and GE
+registers/lists unchanged. Initial receipt `local/reports/display-return-first.log`.
+
+Critical review added three more atomic commit refusals: a callback queued on
+another blocked worker after stage, a deadline that no longer matches the next
+diagnostic vblank phase, and an existing timer order beyond the committed serial.
+The common arbiter now rechecks all callbacks and timer orders for a staged
+vblank, and its deadline must remain the next phase. Together with disabling
+the policy, these are four commit refusals, alongside nine stage refusals.
+Independent receipt `local/reports/idle-vblank-review-guards.log` passes.
+
+Next reviewed original body is depth-buffer writer08A0F5EC,84bytes through its
+return delay slot. Its real caller supplies base00110000/stride512. It should
+write two command words and replace the previous automatic depth address in GU
+state, while the GE list stays stalled. The next implementation must compare
+those original effects and command pointer movement, then inspect its actual
+next caller; it must not treat command emission as GPU execution or rendering.
+
+Final `-DisplayReturn` full reproducible build, every prerequisite suite and
+native checkpoint passed (exit10): `local/reports/display-return-full.log`.
+This includes the three review-added commit guards above. Its last native
+boundary is the uncompiled depth-buffer helper, not a running frame or game.
+
+```powershell
+./scripts/Build-AvcodecLoadProbe.ps1 -DisplayReturn -IsoPath '<own ISO path>'
+```

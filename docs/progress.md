@@ -4917,3 +4917,33 @@ stalled. No selected native continuation executed in this profile; display-mode
 completion still separate. Diagnostic60000/1001 phase, not hardware cycle time.
 Review docs/idle-vblank-review.md. No checker failure this phase. Next: complete
 actual display-mode service wait and execute original display-buffer return.
+
+## 2026-11-27 — real display wait completion and original buffer return
+
+-DisplayReturn full reproducible build, all prerequisite tests and native
+checkpoint pass255/217 (display-return-full.log). Actual display109 mode wait
+completes once at33367; repeat completion refuses. Recompiled configuration
+and display-buffer continuations run from08A0EFC4, restore both real saved
+frames and repeat five actual context values without other RAM changes. They
+return to original caller, which reaches new uncompiled depth-buffer helper
+08A0F5EC, RA0891E820, base00110000/stride512. Complete predicted CPU/main-RAM/
+VRAM match. Actual display-enable global0 selects the existing no-framebuffer-
+publication branch; no branch/guest state is patched. Main100 stays ready,
+Sound4000/loader41684 retained, input unread, GE registers/list still stalled.
+Fast receipt display-return-first.log also passes. No runtime/checker failure.
+
+Critical review added atomic vblank commit refusals for callbacks newly queued
+on another blocked worker, deadline inconsistent with the next diagnostic phase,
+and timer order beyond committed serial. Standalone idle-vblank-review-guards.log
+and final full script pass nine stage/four commit refusals. These guards were
+added before the final script reached its idle-vblank suite/native compilation;
+that final receipt includes the updated tests and implementation.
+
+Next reviewed source body: depth-buffer writer08A0F5EC,84bytes, two GE words
+and new GU depth address. Recompile original body and predict exact command/
+context effects before advancing to caller's next requirement; command emission
+is not GPU execution. Reviewed private source dump next-depth-buffer-helper-
+inspection.txt. Current result still has no renderer/framebuffer presentation,
+GE stall advance or CPU interpreter/JIT fallback. No game assets tracked or
+publishing. README and review/reproduction notes updated; preexisting external
+framework elf32.cpp change left alone.

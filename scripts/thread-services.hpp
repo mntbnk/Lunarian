@@ -437,13 +437,14 @@ struct ThreadServices {
         unsigned outstanding=0; std::set<std::uint64_t> orders;
         if (delay) {
             if (pending_idle_delay->deadline<=virtual_us || timer_serial==UINT64_MAX || pending_idle_delay->order!=timer_serial+1) return {};
+            if(vblank && next_vblank_deadline(virtual_us)!=pending_idle_delay->deadline)return {};
             next=pending_idle_delay->deadline; orders.insert(pending_idle_delay->order); ++outstanding;
         }
         for (const auto &[id,t]:threads) {
             const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
                 unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller)+unsigned(t.delay_until.has_value());
             if (t.ready || active>1 || (t.running && id!=*from) || (t.vblank_wait && !t.delay_until)) return {};
-            if((controller || semaphore) && ((active && !t.started) || t.waiting_controller || has_pending_callbacks(id) ||
+            if((controller || semaphore || vblank) && ((active && !t.started) || ((controller || semaphore) && t.waiting_controller) || has_pending_callbacks(id) ||
                 (t.delay_until && t.timer_order>timer_serial)))return {};
             if (t.delay_until) {
                 if ((++outstanding>1 && !allow_multiple_timers) || *t.delay_until<=virtual_us ||

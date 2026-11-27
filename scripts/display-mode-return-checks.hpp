@@ -1,0 +1,32 @@
+#pragma once
+#include "thread-services.hpp"
+#include <iostream>
+namespace ff4 {
+inline void check_native_display_mode_return(psprecomp::Runtime &rt,ThreadServices &threads){
+    auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native display return mismatch: ")+why+": "+rt.stop_reason());};
+    const auto before=rt.cpu();const auto sp=before.gpr[29],global=before.gpr[16];
+    check(threads.current_id()==0x109 && threads.virtual_us==33367 && before.pc==0x08a0efc4 && before.gpr[31]==0x08a0efc4 &&
+        !before.gpr[2] && global==0x08af6180 && rt.memory().load32(global+8)==0,"actual completed mode wait and disabled framebuffer publication route");
+    auto expected=before;const auto ram=rt.memory().bytes(),vram=rt.memory().vram_bytes();
+    // Native configuration restores its frame; display-buffer's five context
+    // writes repeat already-established values, so all RAM must remain identical.
+    for(unsigned reg=16;reg<=21;++reg)expected.set_gpr(reg,rt.memory().load32(sp+4*(reg-16)));
+    check(expected.gpr[16]==global && rt.memory().load32(sp+24)==0x08a0f5b0 && rt.memory().load32(sp+36)==0x0891e814,
+        "actual two saved return frames");
+    const auto format=rt.memory().load32(global+0x24),width=rt.memory().load32(global+0x3c),height=rt.memory().load32(global+0x40);
+    for(unsigned i=0;i<5;++i){const auto context=global+0x4c+i*0xfc;
+        check(rt.memory().load32(context+0x9c)==format && rt.memory().load32(context+0xa0)==width &&
+            rt.memory().load32(context+0xa4)==height,"native repeated context stores preserve actual values");}
+    expected.set_gpr(16,rt.memory().load32(sp+32));
+    expected.set_gpr(2,0);expected.set_gpr(4,0x00110000);expected.set_gpr(5,512);expected.set_gpr(6,0xffffffff);
+    expected.set_gpr(7,height);expected.set_gpr(8,1);expected.set_gpr(9,format);
+    expected.set_gpr(29,sp+48);expected.set_gpr(31,0x0891e820);expected.pc=0x08a0f5ec;
+    rt.run(before.pc,10000);
+    check(rt.stop_reason()=="No recompiled function registered at 0x08A0F5EC" && ThreadServices::same_context(rt.cpu(),expected) &&
+        rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram && threads.virtual_us==33367 && threads.current_id()==0x109 &&
+        threads.ready_queue==std::deque<std::uint32_t>{0x100} && threads.ready_id==0x100 &&
+        threads.threads.at(0x106).waiting_semaphore==0x4000 && threads.threads.at(0x102).delay_until==41684,
+        "complete original mode/display-buffer return to depth-buffer helper CPU/RAM/VRAM");
+    std::cout<<"Original display-mode and display-buffer returns passed; five context updates preserved values; next native depth-buffer helper08A0F5EC reached with base110000 stride512; exact CPU/RAM/VRAM passed\n";
+}
+}

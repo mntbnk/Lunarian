@@ -44,3 +44,7 @@ policy explicit instead of adopting an unexplained constant result.
 Private initial native evidence: `local/reports/storage-protection-native-first.log`
 and `storage-protection-exact-return.log`. These runs passed exit10. The full
 script receipt is tracked in the investigation log when its run completes.
+
+The full `-StorageProtection` build/prerequisites/native run passed, receipt
+`local/reports/storage-protection-full.log`. Later profiles add the real loop
+getter and idle-vblank handoff described in [the next review](idle-vblank-review.md).

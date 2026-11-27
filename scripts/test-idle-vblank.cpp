@@ -55,5 +55,13 @@ int main(){try{
         f.stage(true);
     }
     {Fixture f;f.stage();f.threads.allow_idle_vblank=false;check(!f.threads.resume_idle_at_next_timer(f.rt) && f.threads.virtual_us==18684,"disabled vblank policy cannot commit staged wait");}
-    std::cout<<"Idle vblank: exact staged return, same-deadline FIFO/priority, earlier timer park, distinct accounting, external-event guard and nine atomic refusals passed\n";
+    for(unsigned test=0;test<3;++test){Fixture f;f.stage();const auto cpu=f.rt.cpu();const auto ram=f.rt.memory().bytes(),vram=f.rt.memory().vram_bytes();
+        if(test==0)f.callback=0x106;
+        if(test==1)f.threads.pending_idle_delay->deadline=33368;
+        if(test==2)f.threads.threads.at(0x102).timer_order=4;
+        check(!f.threads.resume_idle_at_next_timer(f.rt) && f.threads.virtual_us==18684 && f.threads.pending_idle_delay &&
+            ff4::ThreadServices::same_context(f.rt.cpu(),cpu) && f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram &&
+            !f.threads.vblank_waits && f.threads.timer_serial==2,"unsafe pending callback, altered vblank phase or future timer order refuses commit atomically");
+    }
+    std::cout<<"Idle vblank: exact staged return, same-deadline FIFO/priority, earlier timer park, distinct accounting, external guard, nine stage refusals and four commit refusals passed\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

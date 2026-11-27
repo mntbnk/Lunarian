@@ -5,6 +5,7 @@
 #include "display-mode-services.hpp"
 #include "semaphore-services.hpp"
 #include "main-second-metadata-checks.hpp"
+#include "display-mode-return-checks.hpp"
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr){
     (void)semaphores;
@@ -266,6 +267,14 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_second_metadata(rt,threads,storage);
     check(samples->unread()==1 && clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters &&
         ge->registers==ge_registers && ge->lists==ge_lists,"input/semaphore/GPU unchanged during original main continuation");
+#ifdef FF4_DISPLAY_RETURN_PROBE
+    check(display_mode.complete(threads,rt.cpu()) && !display_mode.state->pending && display_mode.state->completions==1,
+        "actual display mode wait completion at selected saved continuation");
+    check_native_display_mode_return(rt,threads);
+    check(!display_mode.complete(threads,rt.cpu()) && display_mode.state->completions==1 && samples->unread()==1 &&
+        clock.next_deadline()==34185 && sem.count==0 && sem.waiters==waiters && ge->registers==ge_registers && ge->lists==ge_lists,
+        "single display mode completion; unread input, semaphore and stalled GE preserved");
+#endif
 #endif
 #endif
 #endif
