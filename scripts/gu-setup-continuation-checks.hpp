@@ -11,7 +11,7 @@ struct GuSetupContinuationChecks {
     std::vector<std::uint8_t> ram,vram,observed_ram;
     std::vector<Write> journal;std::size_t applied=0;
     std::vector<Boundary> boundaries;unsigned entries=0;
-    bool viewport=false,near_far=false,scissor=false,raster=false;
+    bool viewport=false,near_far=false,scissor=false,raster=false,texture=false;
     static constexpr unsigned global=0x08af6180,context=global+0x4c;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU setup continuation mismatch: ")+why);}
     unsigned load(unsigned address)const{const auto offset=psprecomp::GuestMemory::canonical(address)-psprecomp::GuestMemory::kPhysicalBase;
@@ -22,7 +22,13 @@ struct GuSetupContinuationChecks {
     void save(unsigned pc){expected.pc=pc;boundaries.push_back({pc,expected,journal.size()});}
     void apply(std::size_t count){require(applied<=count && count<=journal.size(),"ordered prediction journal");
         while(applied<count){const auto &write=journal[applied++];std::memcpy(observed_ram.data()+write.offset,&write.value,4);}}
-    const char *expected_stop()const{return raster?"No recompiled function registered at 0x08A0F89C":(scissor?"No recompiled function registered at 0x08A0F980":(near_far?"No recompiled function registered at 0x08A0F944":(viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714")));}
+    const char *expected_stop()const{
+        if(texture)return "No recompiled function registered at 0x08A0F3F8";
+        if(raster)return "No recompiled function registered at 0x08A0F89C";
+        if(scissor)return "No recompiled function registered at 0x08A0F980";
+        if(near_far)return "No recompiled function registered at 0x08A0F944";
+        return viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714";
+    }
     void enable_simple(psprecomp::Runtime &rt,unsigned state,unsigned opcode,unsigned target){
         require(expected.gpr[4]==state && rt.memory().load32(0x08ab5484+4*state)==target,"actual simple-enable argument/table route");
         save(0x08a0f640);const auto entry=expected;const auto sp=entry.gpr[29],flags=load(global+0x44),output=load(context+8);
@@ -121,10 +127,35 @@ struct GuSetupContinuationChecks {
             output=load(context+8);word(output,0x50000001);word(context+8,output+4);
             regs({{2,output},{3,output+4},{4,2},{5,0xc1000000},{29,sp},{31,0x0891e8c0}});expected.set_fpr_bits(12,0xc1000000);expected.pc=0x08a0f89c;
         }
+        texture=rt.has_function(0x08a0f89c);
+        if(texture){
+            require(raster && rt.has_function(0x08a0f8f4) && rt.has_function(0x08a0f704) && rt.has_function(0x08a0f6f4) &&
+                rt.has_function(0x08a0f870) && rt.has_function(0x08a0f820) && rt.has_function(0x08a0fc8c) &&
+                rt.memory().load32(0x08ab544c)==0x41800000,"complete texture/face defaults profile and actual bias scale");
+            save(0x08a0f89c);auto output=load(context+8);
+            word(output,0xc8800002);word(context+8,output+4);
+            expected.set_fpr_bits(0,0xffffff80);expected.set_fpr_bits(1,0xc3000000);expected.set_fpr_bits(2,0x41800000);
+            regs({{2,output+4},{3,0x800000},{4,0x3fcccccd},{5,0x800002},{6,0xc8000000},{7,0x80},{8,output},{9,context},
+                {10,0xffffff80},{11,127},{12,1},{13,0xffffff80},{14,0xffffff80},{15,0x08af0000},{31,0x0891e8d0}});
+            expected.set_fpr_bits(12,0x3fcccccd);save(0x08a0f8f4);
+            output=load(context+8);word(output,0xd03fcccc);word(context+8,output+4);
+            regs({{2,output+4},{3,0x08af0000},{4,0},{5,output},{6,context},{7,0x3fcccc},{8,0xd0000000},{9,0x3fcccccd},{31,0x0891e8d8}});
+            save(0x08a0f704);word(context+0xd4,0);regs({{3,0x08af0000},{4,0},{5,context},{31,0x0891e8e0}});
+            save(0x08a0f6f4);word(context+0xd0,0);regs({{3,0x08af0000},{4,1},{5,1},{31,0x0891e8ec}});
+            save(0x08a0f870);output=load(context+8);word(output,0xc6000101);word(context+8,output+4);
+            regs({{2,output+4},{3,0xc6000101},{4,0},{6,output},{7,context},{8,0x101},{9,0x100},{10,0x08af0000},{31,0x0891e8f4}});
+            save(0x08a0f820);word(sp-16,0x0891e8f4);regs({{3,0x08af0000},{4,context},{5,0},{29,sp-16},{31,0x08a0f83c}});
+            save(0x08a0fc8c);output=load(context+8);word(output,0x9b000001);word(context+8,output+4);
+            regs({{2,output},{3,output+4},{4,5},{29,sp},{31,0x0891e8fc}});
+            enable_simple(rt,5,0x1d000000,0x08a0fad8);
+            require(load(sp)==0x0891ea5c,"original initializer saved caller return");
+            regs({{29,sp+16},{31,0x0891ea64}});expected.pc=0x08a0f3f8;
+        }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc!=0x08a0f640 && pc!=0x08a0f714 && pc!=0x08a0f7b8 && pc!=0x08a0fbe4 && pc!=0x08a0f944 && pc!=0x08a0fdbc &&
             pc!=0x08a0f980 && pc!=0x08a0f920 && pc!=0x08a0f848 && pc!=0x08a0fe3c &&
+            pc!=0x08a0f89c && pc!=0x08a0f8f4 && pc!=0x08a0f704 && pc!=0x08a0f6f4 && pc!=0x08a0f870 && pc!=0x08a0f820 && pc!=0x08a0fc8c &&
             !(pc==0x08a0f698 && cpu.gpr[4]==4) && !(pc==0x08a0f9d8 &&
             (cpu.gpr[31]==0x08a0f670 || (cpu.gpr[31]==0x08a0f6c8 && cpu.gpr[5]==4))))return;
         require(entries<boundaries.size(),"bounded setup entries");const auto &boundary=boundaries[entries++];
@@ -136,7 +167,8 @@ struct GuSetupContinuationChecks {
         apply(journal.size());require(observed_ram==ram,"complete predicted journal matches independent final RAM");
         require(entries==boundaries.size() && rt.stop_reason()==expected_stop() && ThreadServices::same_context(rt.cpu(),expected) &&
             rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete setup return CPU/RAM/VRAM");
-        std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(raster?"viewport, depth range, scissor, blend, depth compare, state1 and shade model passed; next original LOD-bias helper08A0F89C reached":(scissor?"viewport, near/far, state4 disable, scissor and state8 enable passed; next original blend helper08A0F980 reached":(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached"))))<<"; complete CPU/RAM/VRAM passed\n";
+        if(texture)std::cout<<"Original graphics defaults initializer completed through viewport/depth/scissor, blend, shade, texture bias/filter, front face and state5; "<<std::dec<<entries<<" exact native boundaries; list pointer="<<std::hex<<load(context+8)<<"; next original list-finish helper08A0F3F8 reached; complete CPU/RAM/VRAM passed\n";
+        else std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(raster?"viewport, depth range, scissor, blend, depth compare, state1 and shade model passed; next original LOD-bias helper08A0F89C reached":(scissor?"viewport, near/far, state4 disable, scissor and state8 enable passed; next original blend helper08A0F980 reached":(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached"))))<<"; complete CPU/RAM/VRAM passed\n";
     }
 };
 }

@@ -5060,3 +5060,37 @@ Full native comparisons and final reconstructed-vs-predicted RAM pass; no guest
 behavior changes. This permits longer initializer coverage with bounded RAM
 snapshot overhead. No renderer/GPU execution, HLE success substitution or CPU
 fallback. Next final texture/face/context setup and original initializer return.
+
+## 2026-11-27 — complete original defaults initializer and full final build
+
+-GuTextureDefaults complete reproducible build, all prerequisites and native
+checkpoint pass276 bodies/217 wrappers (gu-texture-defaults-full.log). Added
+seven original LOD/texture/context/front-face bodies after raster checkpoint.
+Original clamp/truncation at bias-8*16=-128, slope1.6f, contextD4/D0 stores,
+texture filterC6000101, front-face9B000001 and state5 enable1D000001 pass exact
+CPU/FPR/stack/RAM/VRAM. Full initializer0891E7E4 returns to0891EA5C and reaches
+uncompiled finish08A0F3F8/RA0891EA64. Twenty-six native boundaries checked in
+extended pipeline,49 total list words, pointer48AFE404. All GPU register/list
+records and VRAM unchanged; current worker109 at33367, Main100 ready, semaphore
+4000/loader41684 and unread input retained. No rendering, HLE substitutions,
+CPU interpreter/JIT fallback or framework changes.
+
+Fast gu-texture-first.log passed. Initial quick generated build failed from
+copied private CSV retaining old provisional shade name gu_front_face, colliding
+with newly added true front-face body. Corrected private labels, duplicate-
+checked/regenerated/recompiled (gu-texture-generated-corrected.log) and ran
+successfully. Canonical script already used corrected labels and duplicate
+checks; final fresh full corpus/build passes. No game instructions or return
+values changed to fix the compile failure.
+
+Current documentation corrects historical4C/4D screen-offset naming and labels
+shade50 versus front-face9B using primary PSPSDK references. Legacy-GuDepthRange
+still aliases screen offset; new-GuScreenOffset preferred. Older receipts retain
+historical names. Review docs/gu-defaults-completion-review.md records exact
+source/profile/evidence and limitations. README updated276-routine status.
+
+Next inspected finish wrapper08A0F3F8 size1C; body08A0ED04 mode-table08AB545C
+mode0->ED64 emitsFINISH/END then helper08A10028 size58hex. A helper mode0/context
+branch calls sceGe_userE0D68148 (list stall update); native selection and service
+semantics remain to verify. Do not fake successful stall advance/retirement.
+Tracked asset audit empty; no publishing. Preexisting external elf32.cpp left.

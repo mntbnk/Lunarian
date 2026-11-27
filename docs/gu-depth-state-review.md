@@ -26,13 +26,19 @@ substitute state implementation was introduced. Generated sources and decoded
 game data stay under ignored `local/`; the preexisting external framework patch
 is untouched.
 
-`-GuDepthRange` adds original depth-range writer08A0F7E4,60bytes. Actual caller
+`-GuScreenOffset` adds original screen-offset writer08A0F7E4,60bytes. Actual caller
 values0710/0778 yield4C007100/4D007780 and list pointer48AFE390. Full native
 entry and final CPU/RAM/VRAM comparisons pass at state-enable helper08A0F640,
 requested state2, RA0891E83C. The complete reproducible build, all prerequisite
 suites and native checkpoint pass259 bodies/217 wrappers in
 `local/reports/gu-depth-range-full.log`. The new list now contains20 words;
 its command counter is not a rendered-frame or executed-GPU-command counter.
+
+Naming correction: the preceding historical profile was called `-GuDepthRange`.
+That switch remains an alias, but4C/4D are screen offsets; actual near/far range
+is08A0F7B8/08A0FBE4. No checked instruction, command byte or memory effect changed.
+See the [completed initializer review](gu-defaults-completion-review.md) for
+primary semantic references and the later native sequence.
 
 Next original enable08A0F640 is88bytes. Its state2 table entry08AB548C contains
 08A0FA28, a different dispatcher branch from tested state6. The enable branch
@@ -50,7 +56,7 @@ profiles remain available without the new bodies.
 ```powershell
 ./scripts/Build-AvcodecLoadProbe.ps1 -GuDepthBuffer -IsoPath '<own ISO path>'
 ./scripts/Build-AvcodecLoadProbe.ps1 -GuDisableState -IsoPath '<own ISO path>'
-./scripts/Build-AvcodecLoadProbe.ps1 -GuDepthRange -IsoPath '<own ISO path>'
+./scripts/Build-AvcodecLoadProbe.ps1 -GuScreenOffset -IsoPath '<own ISO path>'
 ```
 
 Exit10 means the profile's exact diagnostic boundary passed. It does not mean
