@@ -113,3 +113,31 @@ contract before binding. Later lists will additionally require geometry,
 textures, palette loading, rasterization, actual callback delivery, transfers
 and display presentation. The VCS reuse assessment remains relevant; a complete
 renderer has not been integrated by this change.
+
+## Follow-up: completed-list synchronization contract
+
+The read-only completed_sync_result helper is now tested separately. It returns
+completion only for a retained, processed FINISH/END list. Mode zero requires
+dispatch enabled and a non-interrupt context; mode one polls without those
+waiting constraints. Unknown IDs, unsupported modes and incomplete records are
+refused without changing the result output or retained state. This follows the
+completed-list/context distinction in the pinned GPUCommon::ListSync reference
+above; it does not implement waiting on active lists or PSP error codes.
+
+Timing must explicitly select DiagnosticSynchronousNoCharge. Unknown timing
+refuses the operation, so a future caller cannot accidentally interpret absent
+timing as supported hardware behavior. This policy matches only the current
+synchronous state-list diagnostic, not measured PSP service costs. The primary
+sceGeListSync reference also has an approximate service-cycle charge; that has
+not been adopted as a hardware measurement.
+
+Tests process a real synthetic list before checking wait/poll, eight refusal
+cases, polling in a non-waitable context and complete CPU/main-RAM/VRAM/retained
+state preservation. The full state-list suite still passes. Evidence:
+local/reports/ge-completed-sync-contract.log. No new build/runtime failure.
+
+This increment does not bind the helper to game HLE, change the native corpus,
+or advance the verified native stop. Next: verify the worker's actual waiting
+context, bind the explicitly selected policy and check the original continuation
+at DrawSync. No full native rebuild was needed for this unbound helper-only
+increment; the last native receipt remains gu-state-list-retry.log.

@@ -36,6 +36,25 @@ struct GeStateListServices {
         unsigned submissions=0,refused=0;
     };
     std::shared_ptr<State> state=std::make_shared<State>();
+    enum class SyncTiming { Unknown, DiagnosticSynchronousNoCharge };
+    struct SyncContext {
+        SyncTiming timing=SyncTiming::Unknown;
+        bool dispatch_enabled=false,in_interrupt=true;
+    };
+    // Read-only completed-list contract. It is deliberately not registered as
+    // HLE until the native caller/context and timing policy are checked.
+    static bool completed_sync_result(const State &state,unsigned id,unsigned mode,
+                                      const SyncContext &context,unsigned &result,std::string &error){
+        auto refuse=[&](const char *why){error=why;return false;};
+        if(context.timing!=SyncTiming::DiagnosticSynchronousNoCharge)return refuse("GE sync timing policy unavailable");
+        if(mode>1)return refuse("GE sync mode unsupported");
+        const auto found=state.lists.find(id);
+        if(found==state.lists.end())return refuse("GE sync list ID unavailable");
+        if(mode==0 && (!context.dispatch_enabled || context.in_interrupt))return refuse("GE sync waiting context unsupported");
+        const auto &list=found->second;
+        if(!list.completed || !list.finish || list.words<2)return refuse("GE sync requires processed completed list");
+        result=0;error.clear();return true;
+    }
     static bool plain_register(unsigned command){
         return command==0x12 || (command>=0x15 && command<=0x28) ||
             (command>=0x2c && command<=0x33) || (command>=0x36 && command<=0x38) ||

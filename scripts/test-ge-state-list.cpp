@@ -51,10 +51,34 @@ int main(){try{
     Fixture sync;sync.words({0x0f000000,0x0c000000});sync.call();const auto before=sync.rt.cpu();
     sync.rt.invoke_import("sceGe_user",0x03444eb4,sync.rt.cpu());
     check(sync.rt.stopped() && sync.rt.stop_reason().starts_with("Missing HLE import sceGe_user::") && ff4::ThreadServices::same_context(sync.rt.cpu(),before) && sync.service.state->lists.size()==1,"list sync stays unbound");
+    Fixture contract;contract.words({0x42012345,0x0f000000,0x0c000000});contract.call();
+    const auto contract_cpu=contract.rt.cpu();const auto contract_ram=contract.rt.memory().bytes(),contract_vram=contract.rt.memory().vram_bytes();
+    const auto contract_registers=contract.service.state->registers;const auto contract_lists=contract.service.state->lists;
+    using Timing=Service::SyncTiming;using Context=Service::SyncContext;
+    for(const auto mode:{0u,1u}){unsigned result=0xdeadbeef;std::string error="old error";
+        check(Service::completed_sync_result(*contract.service.state,0x35000000,mode,Context{Timing::DiagnosticSynchronousNoCharge,true,false},result,error) && result==0 && error.empty(),"completed-list wait/poll contract");
+    }
+    for(unsigned test=0;test<8;++test){auto state=*contract.service.state;unsigned result=0xdeadbeef;std::string error;
+        Context context{Timing::DiagnosticSynchronousNoCharge,true,false};unsigned id=0x35000000,mode=0;
+        if(test==0)context.timing=Timing::Unknown;
+        if(test==1)mode=2;
+        if(test==2)id=0x35000001;
+        if(test==3)context.dispatch_enabled=false;
+        if(test==4)context.in_interrupt=true;
+        if(test==5)state.lists.at(id).completed=false;
+        if(test==6)state.lists.at(id).finish=false;
+        if(test==7)state.lists.at(id).words=1;
+        const auto lists=state.lists;
+        check(!Service::completed_sync_result(state,id,mode,context,result,error) && result==0xdeadbeef && !error.empty() && state.lists==lists,"sync refusal preserves output and lists");
+    }
+    unsigned poll_result=0xdeadbeef;std::string poll_error;
+    check(Service::completed_sync_result(*contract.service.state,0x35000000,1,Context{Timing::DiagnosticSynchronousNoCharge,false,true},poll_result,poll_error) && poll_result==0,"poll does not require waiting context");
+    check(ff4::ThreadServices::same_context(contract_cpu,contract.rt.cpu()) && contract.rt.memory().bytes()==contract_ram && contract.rt.memory().vram_bytes()==contract_vram && contract.service.state->registers==contract_registers && contract.service.state->lists==contract_lists && contract.service.state->submissions==1 && !contract.service.state->refused,"read-only sync contract CPU/RAM/VRAM/state");
     psprecomp::Runtime lifetime;std::shared_ptr<Service::State> retained;
     {Service service;retained=service.state;service.bind(lifetime);}
     lifetime.memory().store32(Fixture::address,0x0f000000);lifetime.memory().store32(Fixture::address+4,0x0c000000);
     lifetime.cpu().set_gpr(4,Fixture::address);lifetime.cpu().set_gpr(6,0xffffffff);lifetime.invoke_import("sceGe_user",0xab49e76a,lifetime.cpu());
     check(!lifetime.stopped() && retained->lists.size()==1,"retained frontend lifetime");
     std::cout<<"GE state lists: register/address effects, streaming matrix bits and preserved tails, FINISH/END lifecycle, empty palette/cache operations, aliases/IDs, full CPU/RAM/VRAM, atomic unsupported/range/budget refusals, lifetime and unbound sync passed\n";
+    std::cout<<"Completed-list sync contract: state-derived wait/poll, explicit timing/context, eight refusals and read-only CPU/RAM/VRAM/state passed; game HLE remains unbound\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

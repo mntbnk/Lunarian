@@ -4535,3 +4535,23 @@ measurements. CPU stays AOT with no interpreter/JIT fallback. GE words are
 interpreted hardware commands by a narrow compatibility frontend, with no
 renderer. No framework changes, tools installed, tracked game files or publish.
 Full review and sources: docs/ge-state-list-review.md.
+
+## 2026-11-27 — small completed-list synchronization contract checkpoint
+
+Added read-only completed_sync_result beside GeStateListServices. Requires an
+explicit DiagnosticSynchronousNoCharge policy and an actually retained processed
+FINISH/END list. Wait mode0 requires dispatch-enabled/non-interrupt context;
+poll mode1 does not wait. Unknown timing, mode/ID, unsafe wait context and
+incomplete records refuse atomically with result output unchanged. No active
+list waiting or PSP error-code behavior claimed. Independently checked actual
+pinned GPUCommon::ListSync mode/context branches; no source copied.
+
+Full Test-GeStateList passes, including real synthetic list processing before
+contract calls, completed wait/poll, eight refusals, non-waitable-context polling
+and exact CPU/main-RAM/VRAM/retained state preservation. Receipt:
+local/reports/ge-completed-sync-contract.log. No compile/runtime failure.
+This helper remains unbound to game HLE. Native corpus/stop and timing unchanged;
+no full native rebuild for this helper-only change. Next: check actual worker
+wait context and selected diagnostic timing policy, then bind and verify native
+continuation to DrawSync. Current last native receipt gu-state-list-retry.log.
+No publishing, framework changes, new tools, tracked game files or CPU fallback.
