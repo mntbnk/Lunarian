@@ -5190,3 +5190,16 @@ Full entry/post-import/caller predictions pass at missing display08A0F508,
 RA0891EAAC. No service registration/callback execution is faked by these pointer
 stores. Future nonempty user-handler delivery remains unsupported by existing
 bounded IRQ dispatcher. Next original display enable/framebuffer request.
+
+## 2026-11-27 — original display enable reaches framebuffer import
+
+Fast gu-display-request-first.log passes283 bodies/217 wrappers. Added original
+08A0F508112bytes. Original buffer fields select actual request04088000,stride512,
+format3 (RGBA8888),sync1 at import08A2F6B0/RA08A0F53C. Exact CPU/fullRAM/VRAM,
+original frame stores and unchanged prior display-enable flag0 pass while import
+unbound; no claimed framebuffer publication. Mode0 remains480x272, no rendering.
+Primary PPSSPP sceDisplay.cpp inspected: next-frame state is latched separately,
+SetFramebuf should not itself delay the thread. Next bounded deferred service,
+then actual guest display return/flag store and vblank request. No runtime
+checker failure. New user callbacks remain nonempty and unsupported for future
+finish delivery until their original bodies are recompiled/tested.
