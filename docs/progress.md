@@ -4977,3 +4977,26 @@ RA0891E834. Actual GPU register/list state stays stalled/unchanged; time33367,
 Main ready, sample unread and other waits retained. Compiler receipts under
 local/reports/gu-disable-state-*.log. Final full profile to follow with next
 original two-word depth-range writer. No HLE or framework change or fallback.
+
+## 2026-11-27 — original depth-range writer and final full graphics setup proof
+
+-GuDepthRange complete reproducible build, all prerequisites and native run pass
+259 AOT bodies/217 wrappers (gu-depth-range-full.log). Added original
+08A0F7E4,60bytes through its return delay slot. Actual0710/0778 inputs produce
+4C007100/4D007780 and pointer48AFE388->48AFE390. Independent complete CPU/RAM/
+VRAM at entry and caller's next state-enable08A0F640, requested state2,
+RA0891E83C pass. This full run also verifies preceding original depth and state6
+writers/dispatcher. Twenty command words emitted total; no GPU command execution
+or frame is claimed. GPU records/VRAM unchanged, Main ready/display109 running
+at33367, semaphore4000/loader41684/input buffer preserved. No compile/runtime
+checker failure in this batch. No new HLE, framework change or CPU fallback.
+
+Next original enable08A0F640 size58hex (88bytes) uses same dispatcher withstate2.
+Actual table08AB548C contains08A0FA28; unlike tested state6 this branch reads
+context coordinate/extent fields and emits multiple commands. Must model their
+actual retained values, wrapper flags/frame restoration and caller viewport
+requirement, keeping list stalled. Private inspected source receipts next-gu-
+state-enable-inspection.txt and next-gu-state-two-table-inspection.txt.
+Review docs/gu-depth-state-review.md; README current status updated. Tracked
+asset audit empty. Earlier profiles retained; nothing published and preexisting
+external framework elf32.cpp modification untouched.

@@ -56,7 +56,7 @@ inline void check_native_display_mode_return(psprecomp::Runtime &rt,ThreadServic
     }
     rt.run(before.pc,10000);
     clear_controller_config_observation();
-    check(depth_entries==unsigned(depth) && rt.stop_reason()==(disable?"No recompiled function registered at 0x08A0F7E4":(depth?"No recompiled function registered at 0x08A0F698":"No recompiled function registered at 0x08A0F5EC")) && ThreadServices::same_context(rt.cpu(),expected) &&
+    check(depth_entries==unsigned(depth) && rt.stop_reason()==(disable?disable->expected_stop():(depth?"No recompiled function registered at 0x08A0F698":"No recompiled function registered at 0x08A0F5EC")) && ThreadServices::same_context(rt.cpu(),expected) &&
         rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram && threads.virtual_us==33367 && threads.current_id()==0x109 &&
         threads.ready_queue==std::deque<std::uint32_t>{0x100} && threads.ready_id==0x100 &&
         threads.threads.at(0x106).waiting_semaphore==0x4000 && threads.threads.at(0x102).delay_until==41684,
