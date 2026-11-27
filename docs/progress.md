@@ -4688,3 +4688,18 @@ heap/object/worker/timer proofs unchanged. Prerequisites/full build pass; no new
 compile/runtime failure. Receipt gu-defaults-first.log. Next actual object
 setup body configures draw/display/depth buffers and viewport; inspect its
 real command outputs. No new hardware HLE, framework changes, assets or publish.
+
+## 2026-11-27 — native draw/display buffers reach real display-mode service
+
+-GuBuffers adds0891E7E4/124,F0F0/118,F578/74,EF4C/DC:254 AOT units/217 wrappers.
+Full entries/final CPU/main-RAM/VRAM match, including multiplyHI/LO22000, stack
+frames, three new buffer commands, five context defaults and automatic depth
+88000. Stalled buffer now15 words/60 bytes; GPU registers/queue remain unchanged,
+VRAM untouched. Missing display-mode0E20F177 PC08A2F6A0 RA08A0EFC4 SP09FABE30,
+UID109 args0/480/272. Prerequisites and earlier proofs pass; no native compile/
+runtime failure. Initial header-only checks warned about two independent
+statements' indentation; corrected before full build. Receipt gu-buffers-first.log.
+Inspected pinned sceDisplaySetMode source: success waits for vblank, so instant
+zero would be wrong. Next real mode state/timed wait, with earlier deadlines
+preserved. No HLE success, renderer, framework changes, assets or publishing.
+Review docs/gu-buffer-review.md.

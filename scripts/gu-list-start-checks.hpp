@@ -1,6 +1,7 @@
 #pragma once
 #include "ge-state-list-services.hpp"
 #include "thread-services.hpp"
+#include "gu-buffer-checks.hpp"
 #include <cstring>
 #include <iostream>
 namespace ff4 {
@@ -27,6 +28,7 @@ struct GuListStartChecks {
     std::vector<WriterBoundary> writer_boundaries;
     unsigned writers=0;
     bool defaults=false;
+    std::unique_ptr<GuBufferChecks> buffer_checks;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU list start mismatch: ")+why);}
     GuListStartChecks(psprecomp::Runtime &rt,const ThreadServices *owner,std::shared_ptr<GeStateListServices::State> state,std::shared_ptr<GeCallbackServices::State> callbacks={}):expected(rt.cpu()),ram(rt.memory().bytes()),vram(rt.memory().vram_bytes()),threads(owner),ge(std::move(state)),registers(ge->registers),lists(ge->lists){
         (void)callbacks;
@@ -114,6 +116,8 @@ struct GuListStartChecks {
 #endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(pc==0x0891e7e4 && rt.has_function(pc)){require(defaults && !buffer_checks,"one object graphics setup entry");verify(rt);buffer_checks=std::make_unique<GuBufferChecks>(rt,ge);}
+        if(buffer_checks){buffer_checks->observe(rt,cpu,pc);return;}
         if(defaults && (pc==0x08a0f334 || pc==0x08a0f360 || pc==0x08a0f388 || pc==0x08a0f3b4)){
             require(writers<writer_boundaries.size(),"bounded default writer entries");const auto &boundary=writer_boundaries[writers++];
             require(pc==boundary.pc && ThreadServices::same_context(cpu,boundary.cpu) && rt.memory().bytes()==boundary.ram && rt.memory().vram_bytes()==vram,"default writer entry complete CPU/RAM/VRAM");}
@@ -126,6 +130,7 @@ struct GuListStartChecks {
         ++entered;pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        require(!buffer_checks,"unmodeled import during buffer configuration");
         if(!pending){auto published=enqueue_cpu;published.set_gpr(2,0x35000001);
             require(accepting && enqueue_pending && ThreadServices::same_context(cpu,published) && rt.memory().bytes()==enqueue_ram && rt.memory().vram_bytes()==vram,"stalled enqueue return CPU/RAM/VRAM");
             verify_ge();++enqueue_publications;enqueue_pending=false;return;}
@@ -141,8 +146,9 @@ struct GuListStartChecks {
             stalled.stalled=GeStateListServices::StalledSubmission{0x08afe340,0,0x08ab53f0,32,0x08af66c8};
             require(ge->lists.at(0x35000001)==stalled,"actual initial stall, options and zero executed commands");}
     }
-    const char *expected_stop()const{return defaults?"No recompiled function registered at 0x0891E7E4":dither?"No recompiled function registered at 0x08A0F334":accepting?"No recompiled function registered at 0x08A0F208":"GE state list stall/callback/options unsupported";}
+    const char *expected_stop()const{return buffer_checks?buffer_checks->expected_stop():defaults?"No recompiled function registered at 0x0891E7E4":dither?"No recompiled function registered at 0x08A0F334":accepting?"No recompiled function registered at 0x08A0F208":"GE state list stall/callback/options unsupported";}
     void verify(psprecomp::Runtime &rt){
+        if(buffer_checks){buffer_checks->verify(rt);return;}
         require(entered==4 && returned==4 && !pending && threads->can_handoff(),"two balanced original interrupt pairs");
         if(!ThreadServices::same_context(rt.cpu(),expected))for(unsigned r=0;r<32;++r)if(rt.cpu().gpr[r]!=expected.gpr[r])
             std::cerr<<"GU start r"<<std::dec<<r<<" actual="<<std::hex<<rt.cpu().gpr[r]<<" expected="<<expected.gpr[r]<<'\n';
