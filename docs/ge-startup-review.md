@@ -67,9 +67,9 @@ SDK version. The binary's own branches and cleanup tails remain authoritative.
 | Requirement | Actual import/NID | Current FFIV host status |
 | --- | --- | --- |
 | EDRAM address | 08A2F698 / E47E40E4 | Tested backed address query only |
-| Event-flag creation | 08A2F7D8 / 55C20A00 | Unbound; not yet reached |
-| GE callback registration | 08A2F670 / A4FC06A4 | Unbound; not yet reached |
-| GE list enqueue | 08A2F678 / AB49E76A | Unbound; not yet reached |
+| Event-flag creation | 08A2F7D8 / 55C20A00 | Tested retained creation; see GU reset review |
+| GE callback registration | 08A2F670 / A4FC06A4 | Tested idle descriptor registry; delivery unsupported |
+| GE list enqueue | 08A2F678 / AB49E76A | Reached; unbound |
 | List synchronization | 08A2F650 / 03444EB4 | Unbound; not yet reached |
 | Draw synchronization | 08A2F680 / B287BD61 | Unbound; not yet reached |
 | Error cleanup: event flag | 08A2F790 / EF9E4C70 | Unbound; not yet reached |
@@ -77,7 +77,9 @@ SDK version. The binary's own branches and cleanup tails remain authoritative.
 
 Event flags, callback delivery, queued work and synchronization need stateful
 contracts. Returning an ID or success cannot establish that the initialization
-list was processed. The current FFIV profile leaves those services unbound.
+list was processed. The current FFIV profile binds narrow creation/registration
+services; list execution, callback delivery and synchronization remain unbound.
+See the [later callback checkpoint](ge-callback-review.md).
 
 ## Existing backend candidate, outside the reusable core
 

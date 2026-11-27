@@ -1,5 +1,8 @@
 # Native GU reset and event-flag creation — 2026-11-27
 
+The later [idle callback-registry checkpoint](ge-callback-review.md) continues
+past this review's reproducible registration boundary to list submission.
+
 ## Reproducible checkpoints
 
 Run `scripts/Build-AvcodecLoadProbe.ps1 -GuStateReset -IsoPath '<own ISO>'`.

@@ -1,6 +1,7 @@
 #pragma once
 #include "ge-edram-services.hpp"
 #include "event-flag-services.hpp"
+#include "ge-callback-services.hpp"
 #include "thread-services.hpp"
 #include <cstring>
 #include <iostream>
@@ -20,6 +21,11 @@ struct GeInitChecks {
     std::vector<std::uint8_t> flag_ram;
     bool creating=false,flag_pending=false;
     unsigned flag_requests=0,flag_publications=0;
+    GeCallbackServices callbacks;
+    psprecomp::AllegrexContext callback_cpu;
+    std::vector<std::uint8_t> callback_ram;
+    bool registering=false,callback_pending=false;
+    unsigned callback_requests=0,callback_publications=0;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GE init mismatch: ")+why);}
     GeInitChecks(psprecomp::Runtime &rt):expected(rt.cpu()),resetting(rt.has_function(0x08a0ff1c)){
         const auto bytes=rt.memory().bytes();ram.assign(bytes.begin(),bytes.end());vram=rt.memory().vram_bytes();
@@ -65,8 +71,17 @@ struct GeInitChecks {
         expected.set_gpr(17,0x08af6150);expected.set_gpr(31,0x08a0e9f4);expected.pc=0x08a2f670;
         put(frame,0x08a0fe68);put(frame+4,0x08af6150);put(frame+8,0x08a0fee8);put(frame+12,0x08af6150);put(0x08af617c,0x6000);
 #endif
+#ifdef FF4_GE_CALLBACK_PROBE
+        require(creating,"GE callback registration requires retained event flag");
+        registering=true;callback_cpu=expected;callback_ram=ram;callbacks.bind(rt);
+        expected.set_gpr(2,0);expected.set_gpr(4,0x08ab50a0);expected.set_gpr(5,0);expected.set_gpr(6,0xffffffff);expected.set_gpr(7,0);
+        expected.set_gpr(16,0);expected.set_gpr(31,0x08a0ea18);expected.pc=0x08a2f678;
+        put(0x08af61a0,0);
+#endif
     }
     void observe(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(registering && pc==0x08a2f670){++callback_requests;require(callback_requests==1 && ThreadServices::same_context(cpu,callback_cpu) &&
+            rt.memory().bytes()==callback_ram && rt.memory().vram_bytes()==vram,"GE callback entry complete CPU/RAM/VRAM");callback_pending=true;}
         if(creating && pc==0x08a2f7d8){++flag_requests;require(flag_requests==1 && ThreadServices::same_context(cpu,flag_cpu) &&
             rt.memory().bytes()==flag_ram && rt.memory().vram_bytes()==vram,"event flag entry complete CPU/RAM/VRAM");flag_pending=true;}
         if(resetting && pc==0x08a0ff1c){++resets;require(resets==1 && ThreadServices::same_context(cpu,reset_cpu) &&
@@ -76,6 +91,11 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM query entry complete CPU/RAM/VRAM");pending=true;
     }
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
+        if(callback_pending){auto published=callback_cpu;published.set_gpr(2,0);
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==callback_ram && rt.memory().vram_bytes()==vram,"GE callback return complete CPU/RAM/VRAM");
+            require(callbacks.state->slots[0]==GeCallbackServices::Descriptor{0x08a0fe68,0x08af6150,0x08a0fee8,0x08af6150},"retained original GE callback descriptor");
+            ++callback_publications;callback_pending=false;return;
+        }
         if(flag_pending){auto published=flag_cpu;published.set_gpr(2,0x6000);
             require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==flag_ram && rt.memory().vram_bytes()==vram,"event flag return complete CPU/RAM/VRAM");
             require(event_flags.state->objects.size()==1 && event_flags.state->objects.at(0x6000)==EventFlagCreationServices::Object{"SceGuSignal",0x200,1,1,0},"retained native event flag");
@@ -86,14 +106,15 @@ struct GeInitChecks {
             std::equal(query_ram.begin(),query_ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"EDRAM address publication complete CPU/RAM/VRAM");
         ++publications;pending=false;
     }
-    const char *expected_stop() const {return creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
+    const char *expected_stop() const {return registering?"Missing HLE import sceGe_user::0xAB49E76A":creating?"Missing HLE import sceGe_user::0xA4FC06A4":resetting?"Missing HLE import ThreadManForUser::sceKernelCreateEventFlag":query?"No recompiled function registered at 0x08A0FF1C":"Missing HLE import sceGe_user::sceGeEdramGetAddr";}
     void verify(psprecomp::Runtime &rt){
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
+        require(callback_requests==unsigned(registering) && callback_publications==unsigned(registering) && !callback_pending && callbacks.state->registrations==unsigned(registering) && !callbacks.state->refused,"GE callback registration counts");
         require(flag_requests==unsigned(creating) && flag_publications==unsigned(creating) && !flag_pending && event_flags.state->creates==unsigned(creating) && !event_flags.state->refused && event_flags.state->next_id==0x6000+unsigned(creating),"event flag calls and retained UID");
         require(ThreadServices::same_context(rt.cpu(),expected) && std::equal(ram.begin(),ram.end(),rt.memory().bytes().begin()) && rt.memory().vram_bytes()==vram,"GE init boundary complete CPU/RAM/VRAM");
         require(!rt.memory().load32(0x08af6180),"graphics not reported initialized");
-        std::cout<<"Original GE first-init branch reached "<<(creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; no GE completion supplied\n";
+        std::cout<<"Original GE first-init branch reached "<<(registering?"display-list submission after retained GE callback registration":creating?"GE callback registration after retained event-flag creation":resetting?"event-flag creation after original five-context reset":query?"state-reset helper after backed EDRAM query":"unbound EDRAM query")<<"; exact CPU/RAM/VRAM passed; no GE completion supplied\n";
     }
 };
 }

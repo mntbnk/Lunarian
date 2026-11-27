@@ -4449,3 +4449,40 @@ flags and GE callback registration/signaling are not implemented. Next: inspect
 signal/finish guest callback bodies and retain/test GE callback state against
 actual execution/scheduling requirements, then assess command/backend reuse.
 Full review: docs/gu-state-reset-review.md.
+
+## 2026-11-27 — idle GE callback registry and first list submission
+
+Inspected the actual signal/finish bodies at08A0FE68/80 and08A0FEE8/34.
+Signal records a token in its ring, increments counter, optionally invokes the
+user handler and calls SetEventFlag(bits1). Finish optionally invokes its user
+handler. Both still need translation and scheduled interrupt-context tests;
+no callback delivery is enabled. Inspected pinned PPSSPP sceGeSetCallback and
+local VCS callback records/dispatch plus framework provenance. No source copied.
+
+New GeCallbackServices binds only idle SetCallback: checked/aligned descriptor,
+retained four-word copy, lowest unused of16 slots. Slot0 is the first valid ID.
+Unsupported descriptor/entry/capacity stops atomically rather than inventing
+complete PSP errors. Enqueue/sync/unset/delivery remain unbound. Test-GeCallbacks
+passes snapshots after guest edits, aliases/null handlers,16 IDs, atomic refusal,
+full CPU/main-RAM/VRAM, lifetime and unbound enqueue. Evidence:
+local/reports/ge-callback-tests-first.log. Headers pass all usual warning flags
+with/without macros; no compile/runtime failure in this increment.
+
+-GuCallbacks full build/run passed with244 AOT routines/217 wrappers, same
+pinned framework and private-input hash checks. Original game stores callback
+ID0 at08AF61A0 and calls enqueue with list08AB50A0, stall0, callbackFFFFFFFF,
+options0. Exact CPU/main-RAM/VRAM and callback service entry/return match at
+unbound enqueue AB49E76A PC08A2F678 RA08A0EA18 SP09FABE40 UID109. Initialization
+flag remains0. All earlier heap/object/worker checks and prerequisite suites
+pass. Time16684/deadlines16800/17684/41684 unchanged. Evidence:
+local/reports/gu-callback-first.log. No graphics completion supplied.
+
+Static private-ELF list inspection finds212 words through END at08AB53EC,
+with FINISH08AB53E8 and many preceding state settings; data is not CPU code.
+This list uses callback ID-1, so its own processing does not request callbacks.
+Next: implement/test GE state effects, list lifecycle and synchronization for
+this initialization list while keeping unsupported commands explicit; assess
+VCS command/backend reuse. No list executed or rendered. CPU remains AOT with
+no interpreter/JIT fallback; PSP GPU/services still require compatibility work.
+No framework changes, tools installed, tracked game files or publishing.
+Review and sources: docs/ge-callback-review.md.

@@ -25,10 +25,11 @@ publishes its object. The next initializer allocates and constructs its 160-byte
 object, publishes it and enters the first GE initialization branch. A tested
 address query returns the framework's backed PSP video-memory address. Original
 code resets five GU context records, creates a retained kernel event flag through
-the host service, stores its ID and prepares a GE callback descriptor. Execution
-then reaches the unbound callback-registration service.
+the host service, stores its ID and registers a retained GE callback descriptor.
+Execution then reaches the first unbound graphics-list submission.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
 integration unverified. This is the tested neutral-input startup path. See the
+[GE callback-registration review](docs/ge-callback-review.md),
 [GU reset and event-flag review](docs/gu-state-reset-review.md),
 [GE startup/backend assessment](docs/ge-startup-review.md),
 [next-object construction review](docs/next-object-review.md),
@@ -50,7 +51,7 @@ tested separately, including [end-of-vblank timing and ordinary timer ties](docs
 isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
-declared initialization record. Next is GE callback/service integration and sustained
+declared initialization record. Next is GE list execution/synchronization and sustained
 input-source integration, with further wait cases added as needed.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
