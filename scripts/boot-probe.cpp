@@ -416,7 +416,8 @@ int main(int argc, char **argv) {
                                                 }
                                             }
 #ifdef FF4_AVCODEC_LOAD_PROBE
-                                            if(dev_resume)ff4::check_avcodec_load(runtime,threads,mutexes);
+                                            std::shared_ptr<ff4::UtilityModuleServices::State> loaded_utility_modules;
+                                            if(dev_resume)loaded_utility_modules=ff4::check_avcodec_load(runtime,threads,mutexes);
 #endif
 #ifdef FF4_STORAGE_CAPACITY_PROBE
                                             if(dev_resume)ff4::check_native_storage_capacity(runtime,threads,memory_stick);
@@ -431,7 +432,11 @@ int main(int argc, char **argv) {
                                             if(dev_resume)ff4::check_native_system_preferences(runtime,threads);
 #endif
 #ifdef FF4_CONTROLLER_READ_PROBE
-                                            if(dev_resume)ff4::check_native_startup_read(runtime,threads,&semaphore_state,&memory_stick,&interrupts);
+                                            if(dev_resume)ff4::check_native_startup_read(runtime,threads,&semaphore_state,&memory_stick,&interrupts
+#ifdef FF4_DEVMODULE_RETURN_PROBE
+                                                ,loaded_utility_modules
+#endif
+                                            );
 #endif
                                             return 10;
                                         }

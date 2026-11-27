@@ -5255,3 +5255,38 @@ delay/semaphore controller paths pass their existing regression suites. Source
 inspection of DevModule0891D848 and loop0891DA50 saved privately for next work;
 no continuation execution or further module-load success claimed. Asset audit
 empty; preexisting external src/elf32.cpp patch preserved, nothing published.
+
+## 2026-11-27 — original DevModule return, SASCORE load state and joint latch
+
+Actual0891D848 return at41684 advances original request index0->1, calls mapper
+0891D32C and requests301 at08A2F420/RA0891D848. Full CPU/helper/import/RAM/VRAM
+and saved contexts pass. Unsupported load stops without result/time mutation.
+Private discovery deliberately throws without prediction claim; checked runs
+pass. Primary PPSSPP sceUtility.cpp inspected:301 HLE load has no guest allocation,
+dependency or notification callback, retains its registry entry and delays25000us.
+Added explicit SASCORE load-state contract, no fake backend/core/audio API.
+Existing300 registry is passed explicitly between native diagnostic stages.
+
+Utility timed results now support validated last-thread idle staging. Real301
+request retains loaded{300,301}, stages loader102 until66684 at41684, preserves
+all earlier display/input work. Probe's unsupported attempt is recorded before
+retry: attempts3/loads2/unavailable1. Existing provider/duplicate/concurrent/timing
+tests plus new no-SAS-core/API and10 atomic scheduling refusal cases pass first
+run (sas-module-load-tests-first.log); fast sas-module-load-first.log also passes.
+
+New joint framebuffer operation uses existing scheduler preflight/event callback:
+latch metadata at50050 before same-time vblank waiters release. Ordinary timer
+jump first refuses at the framebuffer external limit. Native combined check
+selects display109/PC0891EAB4, makes Main100 ready, parks loader66684, and retains
+input50868. Actual buffer04088000/512/RGBA8888 current; no pixels/RAM altered and
+no host presentation. CPU/all saved contexts/GPU/semaphore/timer counters pass.
+Fixture covers real idle scheduling/priority/FIFO and8 atomic joint refusals;
+framebuffer-latch-tests-first.log and framebuffer-latch-first.log pass first run.
+No new game bodies:283/217. Latest full -FramebufferLatch profile passes all
+prerequisite suites, fresh generation/compilation and actual native exit10
+(framebuffer-latch-full.log). No new checked-run failure. Asset audit empty,
+preexisting external src/elf32.cpp unchanged, nothing published.
+
+Next inspected0891EAB4 jal0891E908 (currently missing body): graphics object VRAM
+fields/EDRAM queries/new allocation, private receipts retained. Review
+docs/devmodule-sas-latch-review.md records limits/reproduction and primary source.

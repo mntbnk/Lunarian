@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish,[switch]$NextObjectConstruct,[switch]$NextObjectConfigure,[switch]$GeInit,[switch]$GeEdramQuery,[switch]$GuStateReset,[switch]$GuEventFlagCreate,[switch]$GuCallbacks,[switch]$GuStateList,[switch]$GuListSync,[switch]$GuDrawSync,[switch]$GuListStart,[switch]$GuStalledEnqueue,[switch]$GuDither,[switch]$GuDefaults,[switch]$GuBuffers,[switch]$GuDisplayWait,[switch]$GuDisplayAudio,[switch]$GuIdleSemaphore,[switch]$GuNeutralInput,[switch]$MainSecondMetadata,[switch]$MainStorageReturn,[switch]$StorageProtection,[switch]$MainLoopWait,[switch]$MainIdleVblank,[switch]$DisplayReturn,[switch]$GuDepthBuffer,[switch]$GuDisableState,[switch]$GuDepthRange,[switch]$GuScreenOffset,[switch]$GuEnableState,[switch]$GuViewport,[switch]$GuNearFar,[switch]$GuScissor,[switch]$GuRasterDefaults,[switch]$GuTextureDefaults,[switch]$GuFinish,[switch]$GeStallUpdate,[switch]$GeFinishCallback,[switch]$GuFinishReturn,[switch]$GuCompletedSync,[switch]$GuUserCallbacks,[switch]$GuDisplayRequest,[switch]$DisplayFramebuffer,[switch]$MainAfterDisplay,[switch]$MainVblankInput)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish,[switch]$NextObjectConstruct,[switch]$NextObjectConfigure,[switch]$GeInit,[switch]$GeEdramQuery,[switch]$GuStateReset,[switch]$GuEventFlagCreate,[switch]$GuCallbacks,[switch]$GuStateList,[switch]$GuListSync,[switch]$GuDrawSync,[switch]$GuListStart,[switch]$GuStalledEnqueue,[switch]$GuDither,[switch]$GuDefaults,[switch]$GuBuffers,[switch]$GuDisplayWait,[switch]$GuDisplayAudio,[switch]$GuIdleSemaphore,[switch]$GuNeutralInput,[switch]$MainSecondMetadata,[switch]$MainStorageReturn,[switch]$StorageProtection,[switch]$MainLoopWait,[switch]$MainIdleVblank,[switch]$DisplayReturn,[switch]$GuDepthBuffer,[switch]$GuDisableState,[switch]$GuDepthRange,[switch]$GuScreenOffset,[switch]$GuEnableState,[switch]$GuViewport,[switch]$GuNearFar,[switch]$GuScissor,[switch]$GuRasterDefaults,[switch]$GuTextureDefaults,[switch]$GuFinish,[switch]$GeStallUpdate,[switch]$GeFinishCallback,[switch]$GuFinishReturn,[switch]$GuCompletedSync,[switch]$GuUserCallbacks,[switch]$GuDisplayRequest,[switch]$DisplayFramebuffer,[switch]$MainAfterDisplay,[switch]$MainVblankInput,[switch]$DevModuleReturn,[switch]$SasModuleLoad,[switch]$FramebufferLatch)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,9 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($FramebufferLatch){$SasModuleLoad=$true}
+if($SasModuleLoad){$DevModuleReturn=$true}
+if($DevModuleReturn){$MainVblankInput=$true}
 if($MainVblankInput){$MainAfterDisplay=$true}
 if($MainAfterDisplay){$DisplayFramebuffer=$true}
 if($DisplayFramebuffer){$GuDisplayRequest=$true}
@@ -159,6 +162,9 @@ if($GuDisplayRequest){$out=Join-Path $root 'local/gu-display-request-native'}
 if($DisplayFramebuffer){$out=Join-Path $root 'local/display-framebuffer-native'}
 if($MainAfterDisplay){$out=Join-Path $root 'local/main-after-display-native'}
 if($MainVblankInput){$out=Join-Path $root 'local/main-vblank-input-native'}
+if($DevModuleReturn){$out=Join-Path $root 'local/devmodule-return-native'}
+if($SasModuleLoad){$out=Join-Path $root 'local/sas-module-load-native'}
+if($FramebufferLatch){$out=Join-Path $root 'local/framebuffer-latch-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -310,6 +316,9 @@ try{
     if($DisplayFramebuffer){ & "$PSScriptRoot/Test-DisplayFramebuffer.ps1"; $extraFlags += '-DFF4_DISPLAY_FRAMEBUFFER_PROBE' }
     if($MainAfterDisplay){ $extraFlags += '-DFF4_MAIN_AFTER_DISPLAY_PROBE' }
     if($MainVblankInput){ & "$PSScriptRoot/Test-VblankInputEvent.ps1"; $extraFlags += '-DFF4_MAIN_VBLANK_INPUT_PROBE' }
+    if($DevModuleReturn){ $extraFlags += '-DFF4_DEVMODULE_RETURN_PROBE' }
+    if($SasModuleLoad){ $extraFlags += '-DFF4_SAS_MODULE_LOAD_PROBE' }
+    if($FramebufferLatch){ $extraFlags += '-DFF4_FRAMEBUFFER_LATCH_PROBE' }
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){

@@ -46,5 +46,40 @@ int main(){try{
         if(test==12)f.service.state->pending=ff4::DisplayFramebufferServices::Pending{{0x04000000,512,3},{0,480,272},33367};
         f.call(true);
     }
+    // Two real timer waiters at the framebuffer deadline, loader waiting later.
+    for(unsigned test=0;test<9;++test){Fixture f;f.call();f.threads.virtual_us=41684;
+        f.threads.allow_idle_delay=true;f.threads.allow_wait_switches=true;f.threads.allow_multiple_timers=true;
+        f.threads.has_pending_callbacks=[](auto){return false;};f.threads.timer_serial=2;
+        for(const auto uid:{0x100u,0x102u}){ff4::DormantThread t{"latch-waiter",0x08820000+(uid-0x100)*0x100,uid==0x102?0x10u:0x20u,0,0,0x09d00000+(uid-0x100)*0x1000,0x1000};
+            t.started=true;t.context.pc=t.entry;t.context.gpr[31]=t.entry+4;t.context.gpr[29]=t.stack_base+0xf00;
+            t.delay_until=50050;t.vblank_wait=true;t.timer_order=uid==0x100?1:2;f.threads.threads.emplace(uid,t);}
+        check(f.threads.request_idle_timed_result(f.rt,f.rt.cpu(),25000,0),"stage actual loader idle wait");
+        std::optional<std::uint64_t> external=50868;
+        if(test==1)external=50050;
+        if(test==2)external=50049;
+        if(test==3)f.threads.threads.at(0x100).delay_until=45000;
+        if(test==4)f.irq=false;
+        if(test==5)f.mode.state->mode=ff4::DisplayModeServices::Mode{0,480,270};
+        if(test==6)f.threads.has_pending_callbacks=[](auto){return true;};
+        if(test==7)f.threads.pending_idle_delay->order=2;
+        if(test==8)f.rt.stop("Unknown boundary");
+        const auto cpu=f.rt.cpu();const auto ram=f.rt.memory().bytes(),vram=f.rt.memory().vram_bytes();
+        const auto pending=f.service.state->pending;const auto loader=f.threads.pending_idle_delay;
+        const auto selected=f.threads.threads.at(0x102).context;
+        const auto event=f.service.resume_idle_at_latch(f.rt,f.threads,external);
+        check(f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram,"latch does not manufacture pixels or guest stores");
+        if(test==0)check(event && event->from==0x109 && event->to==0x102 && event->deadline==66684 &&
+            event->wait==ff4::ThreadServices::WaitKind::delay && f.threads.virtual_us==50050 &&
+            ff4::ThreadServices::same_context(f.rt.cpu(),selected) && f.threads.threads.at(0x109).delay_until==66684 &&
+            f.threads.ready_queue==std::deque<unsigned>{0x100} && f.threads.expired_vblank_waits==2 && f.threads.delays==1 &&
+            f.threads.timer_serial==3 && !f.service.state->pending && f.service.state->current==pending->buffer &&
+            f.service.state->latches==1 && !f.service.resume_idle_at_latch(f.rt,f.threads,external),"exact one-time latch and actual priority/FIFO timer selection");
+        else check(!event && f.threads.virtual_us==41684 && ff4::ThreadServices::same_context(f.rt.cpu(),cpu) &&
+            f.service.state->pending==pending && !f.service.state->current && !f.service.state->latches &&
+            f.threads.pending_idle_delay && f.threads.pending_idle_delay->deadline==loader->deadline &&
+            f.threads.pending_idle_delay->order==loader->order && f.threads.timer_serial==2 && !f.threads.delays &&
+            !f.threads.expired_vblank_waits && f.threads.ready_queue.empty(),"joint latch refusal leaves buffer/time/CPU/waits unpublished");
+    }
     std::cout<<"Deferred framebuffer: actual pending state, replacement/alias, no immediate visibility, exact latch, CPU/RAM/VRAM preservation and 13 atomic refusals passed\n";
+    std::cout<<"Joint vblank framebuffer latch: actual idle timer commit, priority/FIFO selection, preserved pixels and8 atomic refusal cases passed\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

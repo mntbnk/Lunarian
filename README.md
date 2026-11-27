@@ -52,6 +52,10 @@ waits for vblank and hands control to Main at33367; no buffer has latched yet.
 Main's next original loop updates its counter, checks storage and seven worker
 states, then waits for50050. An explicit neutral input event is delivered at34185
 before DevModule's41684 timer resumes its saved continuation at0891D848.
+That original code requests SASCORE301. A bounded load-state contract retains
+the module and stages its loader until66684. The pending framebuffer then
+latches at50050 before the two vblank waiters are released, selecting the
+display worker at0891EAB4. This changes display metadata; no image is presented.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -84,8 +88,8 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is DevModule's resumed code and
-arbitration of the pending framebuffer event before the next input deadline.
+scan and storage unlock complete; next is the display worker's resumed
+graphics-object initialization while preserving input50868 and loader66684.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
 [idle vblank review](docs/idle-vblank-review.md) and
@@ -103,6 +107,9 @@ request and the original worker's vblank handoff. Reproduce with
 The [Main loop and vblank input review](docs/main-vblank-input-review.md) covers
 the later continuation and ordering checks. Its latest profile is
 `scripts/Build-AvcodecLoadProbe.ps1 -MainVblankInput -IsoPath <your-ISO-path>`.
+The [DevModule, SASCORE load and framebuffer latch review](docs/devmodule-sas-latch-review.md)
+covers the latest service and event checks. Reproduce them with
+`scripts/Build-AvcodecLoadProbe.ps1 -FramebufferLatch -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

@@ -13,8 +13,15 @@
 #ifdef FF4_MAIN_AFTER_DISPLAY_PROBE
 #include "main-after-display-checks.hpp"
 #endif
+#ifdef FF4_DEVMODULE_RETURN_PROBE
+#include "devmodule-return-checks.hpp"
+#endif
 namespace ff4 {
-inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr){
+inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr
+#ifdef FF4_DEVMODULE_RETURN_PROBE
+    ,std::shared_ptr<UtilityModuleServices::State> modules={}
+#endif
+){
     (void)semaphores;
 #ifdef FF4_DISPLAY_MODE_WAIT_PROBE
     threads.allow_idle_delay=true;
@@ -303,6 +310,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_main_after_display(rt,threads,framebuffer,clock,*samples);
     check(sem.count==0 && sem.waiters==waiters && ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,
         "actual Main continuation preserves GPU state and contended SoundMain semaphore");
+#ifdef FF4_DEVMODULE_RETURN_PROBE
+    check_native_devmodule_return(rt,threads,framebuffer,modules);
+    check(sem.count==0 && sem.waiters==waiters && samples->unread()==2 && clock.next_deadline()==50868 &&
+        ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,"module continuation preserves input, semaphore and GPU state");
+#endif
 #endif
 #endif
 #endif

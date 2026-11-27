@@ -3,7 +3,7 @@
 #include "main-process-checks.hpp"
 #include <iostream>
 namespace ff4 {
-inline void check_avcodec_load(psprecomp::Runtime &rt,ThreadServices &threads,const LwMutexServices &mutexes){
+inline std::shared_ptr<UtilityModuleServices::State> check_avcodec_load(psprecomp::Runtime &rt,ThreadServices &threads,const LwMutexServices &mutexes){
     auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("AVCODEC load mismatch: ")+why+": "+rt.stop_reason());};
     check(rt.stop_reason()=="Utility module backend unavailable: 0x00000300" && threads.current_id()==0x102 &&
           threads.virtual_us==16684 && rt.cpu().pc==0x08a2f420 && rt.cpu().gpr[4]==0x300,"initial boundary");
@@ -48,5 +48,6 @@ inline void check_avcodec_load(psprecomp::Runtime &rt,ThreadServices &threads,co
           threads.threads.at(0x102).delay_until==41684 && threads.threads.at(0x106).delay_until==16800 &&
           modules.state->loads==1 && modules.state->loaded==std::set<std::uint32_t>{0x300},"preserved pending timers/module state");
     std::cout << "Actual main continuation matched predicted CPU/RAM; loader remains parked and no timer skipped\n";
+    return modules.state;
 }
 }

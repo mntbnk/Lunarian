@@ -39,5 +39,20 @@ struct DisplayFramebufferServices {
             threads.virtual_us!=state->pending->deadline)return false;
         state->current=state->pending->buffer;state->pending.reset();++state->latches;return true;
     }
+    // Joint stopped-boundary commit: scheduler preflights the complete idle
+    // park/timer selection first, then publishes the buffer at vblank entry
+    // before releasing its waiters. No guest code runs between these steps.
+    // Earlier timers or coincident external events must be handled separately.
+    std::optional<ThreadServices::Handoff> resume_idle_at_latch(psprecomp::Runtime &rt,ThreadServices &threads,
+        std::optional<std::uint64_t> other_event={}){
+        if(!state->pending || !mode || !mode->mode || mode->pending || *mode->mode!=state->pending->mode ||
+            state->pending->deadline<=threads.virtual_us ||
+            ThreadServices::next_vblank_deadline(threads.virtual_us)!=state->pending->deadline)return {};
+        const auto pending=*state->pending;
+        return threads.resume_idle_at_next_timer(rt,other_event,[&](std::uint64_t at){
+            if(at!=pending.deadline)return false;
+            state->current=pending.buffer;state->pending.reset();++state->latches;return true;
+        });
+    }
 };
 }

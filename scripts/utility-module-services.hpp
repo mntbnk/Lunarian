@@ -24,6 +24,7 @@ struct UtilityModuleServices {
         std::map<std::uint32_t,std::shared_ptr<UtilityModuleBackend>> backends;
         std::set<std::uint32_t> loaded;
         bool avcodec_load_state_enabled=false;
+        bool sascore_load_state_enabled=false;
         unsigned attempts=0,loads=0,duplicates=0,unavailable=0,failures=0;
         std::uint32_t last_module=0;
     };
@@ -36,7 +37,8 @@ public:
         std::ostringstream out;out << "0x" << std::uppercase << std::hex << std::setw(8) << std::setfill('0') << id;return out.str();
     }
     void provide(std::uint32_t id,std::shared_ptr<UtilityModuleBackend> backend){
-        if(!supported(id) || !backend || state->backends.contains(id) || (id==0x300 && state->avcodec_load_state_enabled))throw std::runtime_error("Invalid/duplicate utility backend registration");
+        if(!supported(id) || !backend || state->backends.contains(id) || (id==0x300 && state->avcodec_load_state_enabled) ||
+            (id==0x301 && state->sascore_load_state_enabled))throw std::runtime_error("Invalid/duplicate utility backend registration");
         state->backends.emplace(id,std::move(backend));
     }
     // Bounded HLE load contract for 0x300: loaded-state/dependency ownership,
@@ -46,6 +48,14 @@ public:
         if(state->avcodec_load_state_enabled || state->backends.contains(0x300))
             throw std::runtime_error("AVCODEC load-state contract already configured");
         state->avcodec_load_state_enabled=true;
+    }
+    // Reference HLE SASCORE loading has no guest allocation or load callback.
+    // Retain ownership only; this does not initialize a SAS core, bind its APIs,
+    // render audio, or supply a fabricated guest-core layout.
+    void enable_sascore_load_state(){
+        if(state->sascore_load_state_enabled || state->backends.contains(0x301))
+            throw std::runtime_error("SASCORE load-state contract already configured");
+        state->sascore_load_state_enabled=true;
     }
     void bind(psprecomp::Runtime &rt){
         bind_handler(rt,nullptr,0);
@@ -68,14 +78,14 @@ private:
             if(!supported(id)){rt.stop("Utility module ID unsupported: "+hex(id));return;}
             const auto can_complete=[&]{
                 if(threads){
-                    if(threads->can_request_timed_result(rt,cpu,duration))return true;
+                    if(threads->best_ready()?threads->can_request_timed_result(rt,cpu,duration):threads->can_request_idle_timed_result(rt,cpu,duration))return true;
                     rt.stop("Utility module timed wait unsupported: "+hex(id));return false;
                 }
                 if(mode==CompletionMode::synchronous_fixture)return true;
                 rt.stop("Utility module load timing unavailable: "+hex(id));return false;
             };
             const auto complete=[&](std::uint32_t result){
-                if(threads)return threads->request_timed_result(rt,cpu,duration,result);
+                if(threads)return threads->best_ready()?threads->request_timed_result(rt,cpu,duration,result):threads->request_idle_timed_result(rt,cpu,duration,result);
                 cpu.set_gpr(2,result);return true;
             };
             if(shared->loaded.contains(id)){
@@ -86,7 +96,7 @@ private:
                 rt.stop("Utility module dependency unavailable: "+hex(0x300));return;
             }
             const auto found=shared->backends.find(id);
-            const bool load_state_only=id==0x300 && shared->avcodec_load_state_enabled;
+            const bool load_state_only=(id==0x300 && shared->avcodec_load_state_enabled) || (id==0x301 && shared->sascore_load_state_enabled);
             if(!load_state_only && found==shared->backends.end()){
                 ++shared->unavailable;rt.stop("Utility module backend unavailable: "+hex(id));return;
             }
