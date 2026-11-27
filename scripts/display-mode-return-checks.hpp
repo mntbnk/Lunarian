@@ -1,6 +1,7 @@
 #pragma once
 #include "thread-services.hpp"
 #include "controller-config-checks.hpp"
+#include "gu-state-disable-checks.hpp"
 #include <iostream>
 namespace ff4 {
 inline void check_native_display_mode_return(psprecomp::Runtime &rt,ThreadServices &threads){
@@ -26,7 +27,8 @@ inline void check_native_display_mode_return(psprecomp::Runtime &rt,ThreadServic
     if(depth){
         const auto depth_cpu=expected;const auto depth_ram=ram;
         controller_update_observer=[&,depth_cpu,depth_ram](auto &runtime,auto &cpu,unsigned pc){
-            if(pc!=0x08a0f5ec)return;++depth_entries;
+            if(pc!=0x08a0f5ec)return;
+            ++depth_entries;
             check(ThreadServices::same_context(cpu,depth_cpu) && runtime.memory().bytes()==depth_ram &&
                 runtime.memory().vram_bytes()==vram,"actual original depth-buffer entry CPU/RAM/VRAM");
         };
@@ -44,13 +46,22 @@ inline void check_native_display_mode_return(psprecomp::Runtime &rt,ThreadServic
             {15u,0u},{24u,0x9f000000u},{25u,0u},{31u,0x0891e828u}})expected.set_gpr(reg,value);
         expected.pc=0x08a0f698;
     }
+    std::unique_ptr<GuStateDisableChecks> disable;
+    if(rt.has_function(0x08a0f698)){
+        check(depth && rt.has_function(0x08a0f9d8),"state-disable profile contains original depth and dispatcher");
+        disable=std::make_unique<GuStateDisableChecks>(rt,expected,ram);
+        auto depth_observer=controller_update_observer;
+        controller_update_observer=[&,depth_observer](auto &runtime,auto &cpu,unsigned pc){depth_observer(runtime,cpu,pc);disable->observe(runtime,cpu,pc);};
+        expected=disable->expected;ram=disable->ram;
+    }
     rt.run(before.pc,10000);
     clear_controller_config_observation();
-    check(depth_entries==unsigned(depth) && rt.stop_reason()==(depth?"No recompiled function registered at 0x08A0F698":"No recompiled function registered at 0x08A0F5EC") && ThreadServices::same_context(rt.cpu(),expected) &&
+    check(depth_entries==unsigned(depth) && rt.stop_reason()==(disable?"No recompiled function registered at 0x08A0F7E4":(depth?"No recompiled function registered at 0x08A0F698":"No recompiled function registered at 0x08A0F5EC")) && ThreadServices::same_context(rt.cpu(),expected) &&
         rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram && threads.virtual_us==33367 && threads.current_id()==0x109 &&
         threads.ready_queue==std::deque<std::uint32_t>{0x100} && threads.ready_id==0x100 &&
         threads.threads.at(0x106).waiting_semaphore==0x4000 && threads.threads.at(0x102).delay_until==41684,
         "complete original mode/display-buffer return to depth-buffer helper CPU/RAM/VRAM");
+    if(disable){disable->verify(rt);return;}
     std::cout<<(depth?"Original depth-buffer helper emitted two words, advanced list to48AFE384 and replaced automatic depth base with110000/stride512; next original state-disable helper08A0F698 reached; exact CPU/RAM/VRAM passed\n":
         "Original display-mode and display-buffer returns passed; five context updates preserved values; next native depth-buffer helper08A0F5EC reached with base110000 stride512; exact CPU/RAM/VRAM passed\n");
 }

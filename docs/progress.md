@@ -4963,3 +4963,17 @@ renderer or CPU interpreter/JIT. Earlier -DisplayReturn corpus remains available
 Next inspected original gu_disable08A0F698 and table dispatcher08A0F9D8.
 Actual state6 table entry08AB549C contains08A0FAE4. No framework change required;
 all instructions in supplied bodies are registered as native resumable entries.
+
+## 2026-11-27 — original state6 disable and table dispatcher
+
+Fast native checkpoint gu-disable-state-first.log passes258 bodies/217 wrappers.
+Added original gu_disable08A0F698 (92bytes) and original command dispatcher
+08A0F9D8 (524bytes), through their return delay slots. Verified actual state6
+table08AB549C->08A0FAE4 and original native dispatcher entry, full predicted
+stack/CPU/RAM/VRAM. It emits20000000 at48AFE384, advances pointer48AFE388,
+and clears bit40 of actual GU flags. No other state indices are claimed tested.
+Original caller reaches next missing depth-range08A0F7E4 with0710/0778 and
+RA0891E834. Actual GPU register/list state stays stalled/unchanged; time33367,
+Main ready, sample unread and other waits retained. Compiler receipts under
+local/reports/gu-disable-state-*.log. Final full profile to follow with next
+original two-word depth-range writer. No HLE or framework change or fallback.
