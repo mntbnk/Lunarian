@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear)
+param([Parameter(Mandatory)][string]$IsoPath,[switch]$MainProcess,[switch]$MainTail,[switch]$MainReady,[switch]$MemstickProcess,[switch]$MemstickRequest,[switch]$StorageCapacity,[switch]$StorageScan,[switch]$StorageMetadata,[switch]$WorkerInit,[switch]$WorkerConstruct,[switch]$ControllerConfig,[switch]$ControllerUpdate,[switch]$SystemPreferences,[switch]$ControllerInput,[switch]$ControllerRead,[switch]$ControllerOptional,[switch]$ControllerRoute,[switch]$ControllerManager,[switch]$ControllerManagerUpdate,[switch]$SoundStateUpdate,[switch]$SoundSelection,[switch]$SoundReconcile,[switch]$SoundTemporaryList,[switch]$SoundContainer,[switch]$SoundContainerLinks,[switch]$SoundListCleanup,[switch]$SoundRecordIteration,[switch]$SoundCollectionRoute,[switch]$SoundCollectionUpdate,[switch]$SoundCollectionClear,[switch]$SoundCollectionPrune,[switch]$SoundCollectionSweep,[switch]$SoundCollectionFinish)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $elf=Join-Path $root 'local/decrypted/main.elf'
@@ -6,6 +6,9 @@ if((Get-FileHash -LiteralPath $elf).Hash -ne '005D936C35EB2390E4F18C0870252CBD70
 if((Get-FileHash -LiteralPath $IsoPath).Hash -ne '87280DDA6EA5901BABC6025D208254117D03D4F69F1CCFD847531F1FDE8F0E3F'){throw 'Unexpected disc image'}
 $out=Join-Path $root 'local/avcodec-load-probe'
 if($MainProcess){$out=Join-Path $root 'local/main-process-probe'}
+if($SoundCollectionFinish){$SoundCollectionSweep=$true}
+if($SoundCollectionSweep){$SoundCollectionPrune=$true}
+if($SoundCollectionPrune){$SoundCollectionClear=$true}
 if($SoundCollectionClear){$SoundCollectionUpdate=$true}
 if($SoundCollectionUpdate){$SoundCollectionRoute=$true}
 if($SoundCollectionRoute){$SoundRecordIteration=$true}
@@ -63,6 +66,9 @@ if($SoundRecordIteration){$out=Join-Path $root 'local/sound-record-iteration-nat
 if($SoundCollectionRoute){$out=Join-Path $root 'local/sound-collection-route-native'}
 if($SoundCollectionUpdate){$out=Join-Path $root 'local/sound-collection-update-native'}
 if($SoundCollectionClear){$out=Join-Path $root 'local/sound-collection-clear-native'}
+if($SoundCollectionPrune){$out=Join-Path $root 'local/sound-collection-prune-native'}
+if($SoundCollectionSweep){$out=Join-Path $root 'local/sound-collection-sweep-native'}
+if($SoundCollectionFinish){$out=Join-Path $root 'local/sound-collection-finish-native'}
 $bin=Join-Path $root 'tools/w64devkit/bin'
 $previousPath=$env:PATH;$previousIso=$env:FF4_ISO_PATH
 $previousStorage=$env:FF4_MEMSTICK_ROOT
@@ -160,6 +166,13 @@ try{
     }
     if($SoundCollectionUpdate){'sound_collection_update,0x08927E20,0x2F4' | Add-Content -LiteralPath "$out/functions.csv"}
     if($SoundCollectionClear){'sound_collection_container_clear,0x08A2BED0,0xA0' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($SoundCollectionPrune){'sound_collection_first_prune,0x08A2C230,0xC8' | Add-Content -LiteralPath "$out/functions.csv"}
+    if($SoundCollectionSweep){
+        'sound_collection_first_record_get,0x08A2BEA0,0x18' | Add-Content -LiteralPath "$out/functions.csv"
+        'sound_collection_third_prune,0x08A2C5B0,0xC8' | Add-Content -LiteralPath "$out/functions.csv"
+        'sound_collection_second_prune,0x08A2C680,0xC8' | Add-Content -LiteralPath "$out/functions.csv"
+    }
+    if($SoundCollectionFinish){'sound_collection_second_record_get,0x08A2BEB8,0x18' | Add-Content -LiteralPath "$out/functions.csv"}
     $selected=Import-Csv -LiteralPath "$out/functions.csv"
     if(@($selected | Group-Object name | Where-Object Count -gt 1).Count -or
        @($selected | Group-Object { [Convert]::ToUInt32($_.address.Substring(2),16) } | Where-Object Count -gt 1).Count){

@@ -143,7 +143,7 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
         check(ThreadServices::same_context(rt.cpu(),final_cpu),"original input update CPU");
         check(std::equal(completed_ram.begin(),completed_ram.end(),rt.memory().bytes().begin()),"original input update RAM");
     }
-    check(rt.memory().load32(0x08ac9cd8)==0 && threads.current_id()==0x109 && threads.virtual_us==16684 &&
+    check(rt.memory().load32(0x08ac9cd8)==(rt.has_function(0x08a2beb8)?object:0u) && threads.current_id()==0x109 && threads.virtual_us==16684 &&
           threads.threads.at(0x106).delay_until==16800 && threads.threads.at(0x100).delay_until==17684 && threads.threads.at(0x102).delay_until==41684 &&
           clock.next_deadline()==17502,"retained object publication and all deadlines");
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");

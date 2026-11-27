@@ -4274,3 +4274,47 @@ loop08A2C2F8, then follow remaining collection work and verify lock release.
 Nonempty removals, contention and playback remain unverified. No interpreter/
 JIT, live keyboard binding, tracked game files or publication. Review:
 docs/sound-collection-update-review.md.
+
+### Empty collection pruning, unlock and controller publication — 2026-11-27
+
+Added SoundCollectionPrune235 with complete08A2C230/C8. Actual first container
+has a sentinel with zero record link/count. Original empty prune returns
+without a free. Exact retained entry and final whole CPU/RAM cover its four
+stack saves, restored registers and next getter argument. Passed at08A2BEA0
+RA08927E64 SP09FABDE0 UID109; log sound-collection-prune-first.log under
+local/reports/.
+
+Added SoundCollectionSweep238 with complete first getter08A2BEA0/18, third
+prune08A2C5B0/C8 and second prune08A2C680/C8. Confirmed delay slots and excluded
+adjacent loops. Actual remaining pairs08B18270/08B182C0 and08B17FE0/08B18030
+are sentinel-only with zero counts. Original getter returns0 and caller takes
+its empty branches in the observed order. Exact getter entry and final CPU/RAM
+passed at08A2BEB8 RA08927F78 SP09FABDE0 UID109. No active record was freed.
+Trace local/reports/sound-collection-sweep-first.log.
+
+Added SoundCollectionFinish239 with complete second getter08A2BEB8/18. It
+returns the actual zero link, allowing the original collection update to call
+its existing unlock wrapper/method and Kernel_Library service. Independent
+complete CPU/RAM checks cover unlock entry/publication, lock-stack effects,
+object nesting decrement and the inspected collection/sound-state/controller
+epilogues. Expected register restoration reads the predicted stack image, not
+an observed final result. Guarded actual neutral input selects the original
+controller tail; no shortcut, return or global write is performed by the host.
+
+The collection workarea count/owner and object nesting return to0. Native
+controller initialization completes and original store0891E678 publishes
+08B83B70 to08AC9CD8. Worker reaches0891EAD0 RA089329B0 SP09FABEA0 UID109.
+Complete final CPU/RAM, balanced collection lock/unlock, prior real temporary
+free, exact heap headers, old payloads, all saved contexts and time16684/
+deadlines16800/17684/41684 passed. Trace:
+local/reports/sound-collection-finish-first.log. Earlier held-lock profiles
+retain their zero-global expectations; only Finish expects publication.
+
+All three full builds passed utility/storage/configuration/preferences, all
+seven controller suites and keyboard-state prerequisites. Standalone headers
+pass all usual warnings. No new native compile/runtime failure occurred;
+shared services/scheduler/framework unchanged. Nonempty deletion, contention,
+repeated gameplay and live-input behavior remain unverified. No interpreter/
+JIT, live keyboard binding, tracked game files or publication. Next: inspect
+complete0891EAD0 and its own lifetime/allocation contracts; only its opening
+instructions were read here. Review: docs/sound-collection-prune-review.md.
