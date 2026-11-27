@@ -5018,3 +5018,16 @@ current CSV/debug/checker labels; keep old -GuDepthRange switch as compatible
 alias, add -GuScreenOffset. The older checked bytes/effects stay unchanged;
 historical receipts retain old labels. Next: original near/far wrapper/helper
 and following state4 disable. Full final-profile build follows this extension.
+
+## 2026-11-27 — actual near/far depth range and state4 disable
+
+Fast gu-near-far-first.log passes263 bodies/217 wrappers. Added original
+near/far wrapper08A0F7B8 (44bytes) and helper08A0FBE4 (168bytes). Actual near65535/
+far0, retained depth-offset integer and binary's float0.5 constant determine
+scale/center and min/max stores. Complete FPR/CPU/stack/RAM/VRAM pass at wrapper,
+helper, following original state4 disable/dispatcher and next scissor08A0F944.
+This binary uses floating half65535 (32767.5), so current PSPSDK integer-half
+source is semantic context only, not a substitute implementation. Actualstate4
+table08AB5494->08A0FACC emits21000000 and clears flag10hex without disturbing
+others. No HLE, callback, GPU execution or scheduler changes. Next scissor plus
+following original state8 enable. Final full reproducible profile follows batch.

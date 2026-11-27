@@ -9,7 +9,7 @@ struct GuSetupContinuationChecks {
     psprecomp::AllegrexContext expected;
     std::vector<std::uint8_t> ram,vram;
     std::vector<Boundary> boundaries;unsigned entries=0;
-    bool viewport=false;
+    bool viewport=false,near_far=false;
     static constexpr unsigned global=0x08af6180,context=global+0x4c;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native GU setup continuation mismatch: ")+why);}
     unsigned load(unsigned address)const{const auto offset=psprecomp::GuestMemory::canonical(address)-psprecomp::GuestMemory::kPhysicalBase;
@@ -18,7 +18,7 @@ struct GuSetupContinuationChecks {
         require(offset<=ram.size()-4,"predicted write range");std::memcpy(ram.data()+offset,&value,4);}
     void regs(std::initializer_list<std::pair<unsigned,unsigned>> values){for(auto [reg,value]:values)expected.set_gpr(reg,value);}
     void save(unsigned pc){expected.pc=pc;boundaries.push_back({pc,expected,ram});}
-    const char *expected_stop()const{return viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714";}
+    const char *expected_stop()const{return near_far?"No recompiled function registered at 0x08A0F944":(viewport?"No recompiled function registered at 0x08A0F7B8":"No recompiled function registered at 0x08A0F714");}
     GuSetupContinuationChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):
         expected(cpu),ram(before),vram(rt.memory().vram_bytes()){
         require(cpu.pc==0x08a0f640 && cpu.gpr[4]==2 && cpu.gpr[31]==0x0891e83c && load(context+8)==0x48afe390 &&
@@ -47,9 +47,38 @@ struct GuSetupContinuationChecks {
                 {10,0x46450000},{11,0x45450000},{12,0x43c30800},{13,context},{14,0xc30800},{15,output},{24,0xc3080000},
                 {25,0x42437000},{31,0x0891e85c}});expected.pc=0x08a0f7b8;
         }
+        near_far=rt.has_function(0x08a0f7b8);
+        if(near_far){
+            require(viewport && rt.has_function(0x08a0fbe4) && rt.memory().load32(0x08ab5454)==0x3f000000 &&
+                rt.memory().load32(0x08ab5494)==0x08a0facc,"actual near/far prerequisites, half constant and state4 target");
+            save(0x08a0f7b8);const auto depth_entry=expected;
+            word(sp-16,0x0891e85c);regs({{2,0x08af0000},{4,context},{5,65535},{6,0},{7,65535},{29,sp-16},{31,0x08a0f7d8}});
+            save(0x08a0fbe4);
+            const auto output=load(context+8),offset=load(context+0xe0);
+            const float midpoint=65535.0f*0.5f,scale=midpoint-65535.0f,center=midpoint+static_cast<float>(std::bit_cast<std::int32_t>(offset));
+            const auto scale_bits=std::bit_cast<unsigned>(scale),center_bits=std::bit_cast<unsigned>(center);
+            word(context+0xd8,65535);word(context+0xdc,0);
+            word(output,0x44000000|(scale_bits>>8));word(output+4,0x47000000|(center_bits>>8));word(output+8,0xd6000000);word(output+12,0xd700ffff);
+            word(context+8,output+16);expected=depth_entry;
+            for(auto [fpr,value]:{std::pair{0u,scale_bits},{1u,offset},{2u,0x3f000000u},{3u,std::bit_cast<unsigned>(midpoint)},
+                {4u,std::bit_cast<unsigned>(65535.0f)},{5u,std::bit_cast<unsigned>(65535.0f)},{6u,center_bits},
+                {7u,std::bit_cast<unsigned>(static_cast<float>(std::bit_cast<std::int32_t>(offset)))}})expected.set_fpr_bits(fpr,value);
+            regs({{2,output+16},{3,0x44000000},{4,4},{5,0x44000000|(scale_bits>>8)},{6,0xd6000000},{7,scale_bits},{8,context},
+                {9,output+4},{10,0xd700ffff},{11,0xd6000000},{12,0x47000000|(center_bits>>8)},{13,center_bits>>8},
+                {14,center_bits},{15,output},{24,0xd7000000},{25,scale_bits>>8},{31,0x0891e864}});
+            save(0x08a0f698);const auto disable_entry=expected;const auto actual_flags=load(global+0x44);
+            word(sp-16,expected.gpr[16]);word(sp-12,expected.gpr[17]);word(sp-8,expected.gpr[31]);
+            regs({{2,0x08af0000},{4,context},{5,4},{6,0},{7,context},{16,global},{17,4},{29,sp-16},{31,0x08a0f6c8}});
+            save(0x08a0f9d8);const auto disable_output=load(context+8);
+            word(disable_output,0x21000000);word(context+8,disable_output+4);word(global+0x44,actual_flags&~16u);
+            expected=disable_entry;regs({{2,0x21000000},{3,0xffffffef},{4,0},{5,0},{6,480},{7,272},{8,context},{9,0x21000000},{31,0x0891e878}});
+            expected.pc=0x08a0f944;
+        }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
-        if(pc!=0x08a0f640 && pc!=0x08a0f714 && !(pc==0x08a0f9d8 && cpu.gpr[31]==0x08a0f670))return;
+        if(pc!=0x08a0f640 && pc!=0x08a0f714 && pc!=0x08a0f7b8 && pc!=0x08a0fbe4 &&
+            !(pc==0x08a0f698 && cpu.gpr[4]==4) && !(pc==0x08a0f9d8 &&
+            (cpu.gpr[31]==0x08a0f670 || (cpu.gpr[31]==0x08a0f6c8 && cpu.gpr[5]==4))))return;
         require(entries<boundaries.size(),"bounded setup entries");const auto &boundary=boundaries[entries++];
         require(pc==boundary.pc && ThreadServices::same_context(cpu,boundary.cpu) && rt.memory().bytes()==boundary.ram &&
             rt.memory().vram_bytes()==vram,"original setup entry CPU/RAM/VRAM");
@@ -57,7 +86,7 @@ struct GuSetupContinuationChecks {
     void verify(psprecomp::Runtime &rt){
         require(entries==boundaries.size() && rt.stop_reason()==expected_stop() && ThreadServices::same_context(rt.cpu(),expected) &&
             rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete setup return CPU/RAM/VRAM");
-        std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached")<<"; complete CPU/RAM/VRAM passed\n";
+        std::cout<<"Original state2 enable emitted actual context clipping words and set its GU flag; "<<(near_far?"viewport and near/far depth-range writers plus state4 disable passed; next original scissor helper08A0F944 reached":(viewport?"viewport emitted four checked float24 words; next original near/far depth-range helper08A0F7B8 reached":"next original viewport helper08A0F714 reached"))<<"; complete CPU/RAM/VRAM passed\n";
     }
 };
 }
