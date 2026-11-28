@@ -176,8 +176,15 @@ stores, with nine matrix/cursor cases. Its profile is
 `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsOrthographic -IsoPath <your-ISO-path>`.
 The [buffer resume and ready-peer display review](docs/graphics-buffer-resume-review.md)
 covers original cursor/draw/display calls and the stateful display wait while
-Main is ready. The latest profile is
+Main is ready. Its profile is
 `scripts/Build-AvcodecLoadProbe.ps1 -DisplayModePeerWait -IsoPath <your-ISO-path>`.
+The [Main handoff and SASCORE return review](docs/main-mode-sas-return-review.md)
+covers Main's third original loop, the next explicit neutral sample and the
+actual loader return at66684. The loader's original index2 request stops at the
+missing ATRAC3PLUS302 load-time contract, while Main/display remain parked66734.
+The latest profile is
+`scripts/Build-AvcodecLoadProbe.ps1 -SascoreReturn -IsoPath <your-ISO-path>`;
+`-MainAfterModeWait` retains the earlier Main-vblank checkpoint.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

@@ -5694,3 +5694,41 @@ suite/18 refusals, fresh321-body/217-wrapper generation/compilation and actual
 native staged-wait diagnostic exit10 (display-mode-peer-full.log). No later
 native failure. Asset audit empty, private receipts/generated code ignored,
 reviewed framework patch unchanged and nothing published.
+
+## 2026-11-28 — actual Main handoff, third loop and SASCORE return
+
+New -MainAfterModeWait commits the real staged display109->Main100 handoff at
+50050, parks109 until66734 and restores Main088F0EE0. Exact full CPU/RAM/VRAM,
+all saved contexts and scheduler counters checked. Original Main third loop
+advances counter2->3, completes four manager lock/unlock pairs and seven actual
+live-worker queries, and stages vblank66734. Only net RAM change is the counter;
+earlier loader66684/input50868 retained. First native run passes in
+main-after-mode-wait-first.log. No game corpus or service implementation change.
+
+New latest -SascoreReturn declares the third neutral diagnostic sample at50868,
+checks all three retained records and next input67552, then asks the existing
+idle scheduler to arbitrate. Main's actual vblank commits, DevModule102 resumes
+at66684 before Main/display66734. Original loader success branch advances
+index1->2 and original mapper requests302 at utility stub08A2F420/RA0891D848.
+Full mapper/import CPU predictions and complete RAM/VRAM match. Stops honestly
+at Utility module backend unavailable: 0x00000302; loaded remains{300,301},
+loads2/attempts4/unavailable2. No ATRAC load or result is invented. All saved
+contexts and exact scheduler accounting checked. First run passes native
+exit10 in sascore-return-first.log with no compiler/native assertion failure.
+
+Display mode wait66734 stays pending, framebuffer04088000/512/RGBA8888 stays
+latched once, Main vblank66734 and SoundMain semaphore contention retained.
+Complete GE register/list state unchanged; no new rendering or presentation.
+CPU remains selected native AOT with fixed VFPU helpers; existing PSP memory,
+service, interrupt, timing and GE models remain. No interpreter/JIT or guest
+patch. See docs/main-mode-sas-return-review.md. Next302 contract needs separate
+allocation/version/load-state implementation, as earlier module review records;
+isolated PCM decoding is not proof of that contract. Framework patch unchanged.
+
+Full -SascoreReturn reproduction passes all prerequisite suites,24 angle cases,
+18 tangent inputs/AOT butterfly fixture, nine matrix/cursor cases, ready-peer
+display tests/18 refusals, fresh321-body/217-wrapper generation/compilation and
+actual native diagnostic exit10 (sascore-return-full.log). No failure in this
+batch. Reviewed external framework diff matches patches/framework-fixes.patch;
+tracked-asset audit empty, private receipts/generated code ignored. Nothing
+published. Current exact boundary is302 at66684, before Main/display66734.
