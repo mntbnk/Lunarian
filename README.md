@@ -182,9 +182,16 @@ The [Main handoff and SASCORE return review](docs/main-mode-sas-return-review.md
 covers Main's third original loop, the next explicit neutral sample and the
 actual loader return at66684. The loader's original index2 request stops at the
 missing ATRAC3PLUS302 load-time contract, while Main/display remain parked66734.
-The latest profile is
+Its profile is
 `scripts/Build-AvcodecLoadProbe.ps1 -SascoreReturn -IsoPath <your-ISO-path>`;
 `-MainAfterModeWait` retains the earlier Main-vblank checkpoint.
+The [ATRAC module load review](docs/atrac-module-load-review.md) covers the
+32KiB shared reservation, version/context initialization and delayed loader
+result. Earlier display/Main timers release at66734, and the actual display
+owner completes its pending mode request while Main remains ready.
+The latest profile is
+`scripts/Build-AvcodecLoadProbe.ps1 -AtracModuleLoad -IsoPath <your-ISO-path>`.
+This contract enables no decoder API or audio playback.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

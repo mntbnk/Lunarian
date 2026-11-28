@@ -20,11 +20,20 @@ struct UtilityModuleServices {
     enum class CompletionMode { unavailable,synchronous_fixture };
     explicit UtilityModuleServices(CompletionMode mode=CompletionMode::unavailable):completion_mode(mode){}
     static constexpr std::uint32_t already_loaded=0x80111102;
+    // Pinned reference-policy load metadata, not a firmware binary or decoder.
+    struct AtracLoadRecord {
+        std::uint32_t address;
+        std::uint32_t size=0x8000,version=0x105,crc=0,bss_size=0x67c,max_contexts=6,context_size=256;
+        bool operator==(const AtracLoadRecord &)const=default;
+    };
+    static constexpr const char *atrac_owner="UtilityModule/302_av_atrac3plus";
     struct State {
         std::map<std::uint32_t,std::shared_ptr<UtilityModuleBackend>> backends;
         std::set<std::uint32_t> loaded;
         bool avcodec_load_state_enabled=false;
         bool sascore_load_state_enabled=false;
+        bool atrac_load_state_enabled=false;
+        std::optional<AtracLoadRecord> atrac;
         unsigned attempts=0,loads=0,duplicates=0,unavailable=0,failures=0;
         std::uint32_t last_module=0;
     };
@@ -38,7 +47,7 @@ public:
     }
     void provide(std::uint32_t id,std::shared_ptr<UtilityModuleBackend> backend){
         if(!supported(id) || !backend || state->backends.contains(id) || (id==0x300 && state->avcodec_load_state_enabled) ||
-            (id==0x301 && state->sascore_load_state_enabled))throw std::runtime_error("Invalid/duplicate utility backend registration");
+            (id==0x301 && state->sascore_load_state_enabled) || (id==0x302 && state->atrac_load_state_enabled))throw std::runtime_error("Invalid/duplicate utility backend registration");
         state->backends.emplace(id,std::move(backend));
     }
     // Bounded HLE load contract for 0x300: loaded-state/dependency ownership,
@@ -56,6 +65,13 @@ public:
         if(state->sascore_load_state_enabled || state->backends.contains(0x301))
             throw std::runtime_error("SASCORE load-state contract already configured");
         state->sascore_load_state_enabled=true;
+    }
+    // Only bind_timed supplies the shared user-memory allocator needed here.
+    // No ATRAC API, codec ID, decoder job or playback is enabled by this contract.
+    void enable_atrac_load_state(){
+        if(state->atrac_load_state_enabled || state->backends.contains(0x302) || state->loaded.contains(0x302) || state->atrac)
+            throw std::runtime_error("ATRAC load-state contract already configured");
+        state->atrac_load_state_enabled=true;
     }
     void bind(psprecomp::Runtime &rt){
         bind_handler(rt,nullptr,0);
@@ -88,12 +104,50 @@ private:
                 if(threads)return threads->best_ready()?threads->request_timed_result(rt,cpu,duration,result):threads->request_idle_timed_result(rt,cpu,duration,result);
                 cpu.set_gpr(2,result);return true;
             };
+            const auto main_ram=[&](std::uint32_t address,std::uint32_t size){
+                return address>=psprecomp::GuestMemory::kPhysicalBase &&
+                    std::uint64_t(address)+size<=std::uint64_t(psprecomp::GuestMemory::kPhysicalBase)+rt.memory().bytes().size() &&
+                    rt.memory().contains(address,size);
+            };
+            if(id==0x302 && shared->atrac_load_state_enabled){
+                const auto valid_record=[&]{
+                    if(!threads || !shared->atrac)return false;
+                    const auto &record=*shared->atrac;
+                    const auto block=threads->memory.blocks.find(record.address);
+                    return record==AtracLoadRecord{record.address} && record.address && !(record.address&255) &&
+                        record.address>=threads->memory.begin && std::uint64_t(record.address)+record.size<=threads->memory.end &&
+                        block!=threads->memory.blocks.end() && block->second.size==record.size && block->second.owner==atrac_owner &&
+                        main_ram(record.address,record.size);
+                };
+                if(shared->loaded.contains(id)!=shared->atrac.has_value() || (shared->atrac && !valid_record())){
+                    rt.stop("ATRAC module load state inconsistent");return;
+                }
+            }
             if(shared->loaded.contains(id)){
                 if(!can_complete() || !complete(already_loaded))return;
                 ++shared->duplicates;return;
             }
             if(id==0x302 && !shared->loaded.contains(0x300)){
                 rt.stop("Utility module dependency unavailable: "+hex(0x300));return;
+            }
+            if(id==0x302 && shared->atrac_load_state_enabled){
+                if(!threads){rt.stop("ATRAC module shared allocator unavailable");return;}
+                if(!can_complete())return;
+                // Plan on a copy: exhaustion, bad backing and unsafe scheduling
+                // cannot consume guest memory, clear RAM or publish load state.
+                auto planned=threads->memory;
+                const auto address=planned.allocate(0x8000,256,false,atrac_owner);
+                if(!address || !main_ram(*address,0x8000)){
+                    rt.stop("ATRAC module allocation unavailable");return;
+                }
+                auto loaded=shared->loaded;loaded.insert(id);
+                if(!complete(0))return;
+                threads->memory=std::move(planned);
+                shared->atrac=AtracLoadRecord{*address};
+                // The reference notification clears six 256-byte contexts,
+                // not the entire module reservation or its declared BSS span.
+                rt.memory().zero(*address,6*256);
+                shared->loaded=std::move(loaded);++shared->loads;return;
             }
             const auto found=shared->backends.find(id);
             const bool load_state_only=(id==0x300 && shared->avcodec_load_state_enabled) || (id==0x301 && shared->sascore_load_state_enabled);

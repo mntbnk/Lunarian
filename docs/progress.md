@@ -5732,3 +5732,51 @@ actual native diagnostic exit10 (sascore-return-full.log). No failure in this
 batch. Reviewed external framework diff matches patches/framework-fixes.patch;
 tracked-asset audit empty, private receipts/generated code ignored. Nothing
 published. Current exact boundary is302 at66684, before Main/display66734.
+
+## 2026-11-28 — ATRAC302 resources and actual display-mode completion
+
+Inspected pinned PPSSPP8a78c7b actual utility and ATRAC notification source;
+private source copies/hashes recorded in docs/atrac-module-load-review.md.
+Web fetch failed; permitted public-source download succeeded. New opt-in302
+load-state contract reserves0x8000 through the shared thread/partition UserMemory
+allocator, records version105/CRC0/BSS67C/six256-byte contexts, clears precisely
+1536 bytes and requests the existing25000us timed result. No codec/API/voice
+initialized. Invalid scheduling/dependency/allocation/backing refuse before
+resource/RAM publication; duplicate checks real ownership and preserves bytes.
+Conflicting provider/contract registration refuses. No-memory fallback and
+unload are not implemented; unsupported paths stop explicitly.
+
+Test-UtilityModules now includes dirty-sentinel ATRAC load tests: real lowest
+gap/shared ownership, metadata/exact clear, idle and peer waits, earlier display
+timers and duplicate preservation. Ten actual FFIV ATRAC NIDs remain unbound,
+unload remains unavailable. First21-refusal suite passed in
+atrac-module-load-first.log. Review added unsafe duplicate timing and changed
+arena-bound cases (23 refusals total), and strengthened duplicate range checks.
+Initial full reproduction passed atrac-module-load-full.log. Further review
+caught generic backing accepting VRAM/cached RAM aliases. Explicit physical
+main-RAM range checks and two refusals added;25-refusal suite passes in
+atrac-module-load-range-review.log. No compiler/native assertion failure.
+
+Latest -AtracModuleLoad reuses321 AOT bodies/217 wrappers. At actual302 import
+66684 it enables/retries the justified contract with no guest patch, checks
+allocation09F0A000..09F12000 and all previous reservations, complete CPU/RAM/VRAM
+and loaded{300,301,302}/loads3/attempts5/unavailable2. Loader stages91684. Actual
+idle arbitration releases display/Main66734 first; timer order selects109,
+Main100 ready. Existing mode completion guard completes once at exact owner
+PC08A0EFC4, no native epilogue executed yet. Every saved context and scheduler
+counter retained/checked. First native run passed exit10 in
+atrac-module-load-native-first.log, without compiler/assertion failure.
+
+Input67552/three unread neutral records, contended SoundMain4000 and single
+latched04088000 framebuffer retained. GE registers/lists unchanged. No pixels,
+decode/playback or CPU interpreter/JIT; existing PSP host models retained.
+Next actual display continuation needs enabled-buffer branch and context4 GU
+predictions, preserving ready Main/input67552/loader91684. Framework unchanged.
+
+Final full reproduction passes25 ATRAC refusal cases, all prerequisite suites,
+24 angle cases,18 tangent inputs/AOT butterfly fixture, nine matrix/cursor cases
+and ready-peer display suite/18 refusals, then fresh321-body/217-wrapper
+generation/compilation and actual native diagnostic exit10. Receipt:
+atrac-module-load-reviewed-full.log. No compiler/native assertion failures.
+Framework diff matches reviewed patch, tracked-asset audit empty and private
+game/source/generated/receipt files ignored. Nothing published.
