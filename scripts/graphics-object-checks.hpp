@@ -2,6 +2,7 @@
 #include "controller-config-checks.hpp"
 #include "manager-checks.hpp"
 #include "graphics-vector-checks.hpp"
+#include "graphics-angle-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsObjectChecks {
@@ -9,6 +10,7 @@ struct GraphicsObjectChecks {
     std::vector<std::uint8_t> entry_ram,ram,lock_ram,locked_ram,unlock_ram,released_ram,constructor_ram,defaults_ram,vector_ram,angle_ram,vram;
     bool active=false,construct=false,defaults=false,vectors=false,angle=false;unsigned entries=0,allocations=0,locks=0,unlocks=0,lock_results=0,unlock_results=0,constructors=0,default_entries=0,vector_entries=0,angle_entries=0;
     unsigned manager=0,size=0,object=0,flags=0,old_used=0,old_free=0,old_blocks=0;
+    std::unique_ptr<GraphicsAngleChecks> angle_library;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics object mismatch: ")+why);}
     GraphicsObjectChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):entry(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()){
         auto load=[&](unsigned address){unsigned value=0;const auto at=address-psprecomp::GuestMemory::kPhysicalBase;require(at<=ram.size()-4,"prediction read range");std::memcpy(&value,ram.data()+at,4);return value;};
@@ -61,10 +63,12 @@ struct GraphicsObjectChecks {
         if(vectors){vector_cpu=expected;vector_ram=ram;predict_graphics_vectors(expected,ram,object);}
         angle=rt.has_function(0x0891b654);require(!angle || vectors,"complete view-angle profile");
         if(angle){angle_cpu=expected;angle_ram=ram;predict_graphics_view_angle(expected,ram,object);}
+        if(rt.has_function(0x08a08bbc)){require(angle,"complete angle-library profile");angle_library=std::make_unique<GraphicsAngleChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x0891c270){active=true;++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original initializer entry full CPU/RAM");inspect_manager(rt,manager,size);}
         if(!active)return;
+        if(angle_library)angle_library->observe(rt,cpu,pc);
         if(pc==0x089312ec){++allocations;require(ThreadServices::same_context(cpu,allocate_cpu),"original640-byte allocator call full CPU");}
         if(pc==0x08a2f908){++locks;require(ThreadServices::same_context(cpu,lock_cpu) && rt.memory().bytes()==lock_ram,"actual manager lock entry full CPU/RAM");}
         if(pc==0x08a2f900){++unlocks;require(ThreadServices::same_context(cpu,unlock_cpu) && rt.memory().bytes()==unlock_ram,"actual manager unlock entry full CPU/RAM");}
@@ -83,11 +87,12 @@ struct GraphicsObjectChecks {
     void verify(psprecomp::Runtime &rt){
         require(entries==1 && allocations==1 && locks==1 && unlocks==1 && lock_results==1 && unlock_results==1 && constructors==unsigned(construct) &&
             default_entries==unsigned(defaults) && vector_entries==unsigned(vectors) && angle_entries==unsigned(angle) &&
-            rt.stop_reason()==(angle?"No recompiled function registered at 0x08A08BBC":(vectors?"No recompiled function registered at 0x0891B654":(defaults?"No recompiled function registered at 0x0891B744":(construct?"No recompiled function registered at 0x0891BC40":"No recompiled function registered at 0x0891BD5C")))) &&
-            ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"complete original object phase CPU/RAM/VRAM");
+            (angle_library || (rt.stop_reason()==(angle?"No recompiled function registered at 0x08A08BBC":(vectors?"No recompiled function registered at 0x0891B654":(defaults?"No recompiled function registered at 0x0891B744":(construct?"No recompiled function registered at 0x0891BC40":"No recompiled function registered at 0x0891BD5C")))) &&
+            ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram)),"complete original object phase CPU/RAM/VRAM");
         const auto heap=inspect_manager(rt,manager,size);
         require(heap.used==old_used+640 && heap.free+656==old_free && heap.blocks.size()==old_blocks+1 &&
             rt.memory().load32(manager+20)==flags && !rt.memory().load32(0x08ac9cb4),"complete heap accounting and object not prematurely published");
+        if(angle_library){angle_library->verify(rt);return;}
         std::cout<<"Original graphics initializer allocated640 bytes with a real manager lock pair; ";
         if(construct)std::cout<<"original constructor/common base and unique object ID initialized; ";
         if(defaults)std::cout<<"original scalar defaults and two VFPU identity matrices verified; ";

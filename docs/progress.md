@@ -5459,3 +5459,46 @@ Full latest profile passes all prerequisite suites, fresh311-body/217-wrapper
 generation/compilation and actual native diagnostic exit10
 (graphics-vector-setup-full.log). No further failure. Asset audit empty;
 preexisting external elf32.cpp change preserved and nothing published.
+
+## 2026-11-28 — original angle-library return and transformed matrix
+
+Added08A08BBC164hex,08A0966C394hex and08A0C32020hex:314 AOT bodies/217 wrappers.
+Original core takes actual Y10/X+0, returns3FC90FDB; wrapper retains library
+mode1, calls the actual classifier for0 then10 and returns after both produce0.
+Original view-angle helper stores -pi/2 BFC90FDB at object+150 and returns.
+Caller initializes its static scale/transform, re-orthogonalizes the existing
+view, stores the transformed matrix at+1B0 and copies scale at+1E0. The original
+40-degree FOV computation reaches tangent08A08B28 with FPR12 bits3EB2B8C3 and
+RA0891BACC. No tangent result, later projection or constructor completion invented.
+
+New composed checks predict wrapper/core frames, both classifier entry contexts
+and final complete CPU/FPU/VFPU/control/RAM/VRAM. Earlier heap/mutex/context,
+time50050, ready Main100, input50868, loader66684, framebuffer and GPU assertions
+remain. Object still unpublished at08AC9CB4. No service/renderer/pixel writes,
+interpreter/JIT fallback or host atan2/classifier substitution added.
+
+Separate Test-AngleLibrary.ps1 generates three actual original bodies and runs
+14 signed-axis/zero/infinity-quadrant cases plus10 NaN-classifier bit patterns.
+All24 pass exact result/frame/preservation checks; original pi-high40490FDA is
+retained. Test-only host return sentinel replaces no library/game function.
+General finite atan helpers and wrapper error paths are not established by
+these cases. Existing host PSP state and floating-point limits remain.
+
+313-body graphics-angle-core-first.log passed first. First314-body
+ graphics-angle-return-first.log failed final-state prediction. Diagnostic
+ graphics-angle-return-diagnostic.log identified model mistakes in float decoding
+(42200000=40), reused A2 scale pointer, constant store/MTC1 ordering and transposed
+VMMUL source selection. Inspected original instructions/generated register views
+and corrected only independent expectations; no guest patch or weaker assertion.
+Corrected graphics-angle-return-corrected.log passes exact native state/exit10;
+angle-library-tests-first.log passes24 cases. Failing receipts retained privately.
+See docs/graphics-angle-review.md for scope and reproduction.
+
+Canonical -GraphicsAngleLibrary runs all prerequisites, new library cases and
+fresh generation/compilation. Source-only next tangent wrapper08A08B28 size94hex
+would take direct08A0BA24 with A0=1/FPR13=0 for the observed argument below pi/4;
+neither tangent body is selected/executed. No compiler failure in this batch.
+Full latest profile passes all prerequisite suites,24 library cases, fresh314-body/
+217-wrapper generation/compilation and actual native diagnostic exit10
+(graphics-angle-library-full.log). Asset audit empty; ignored private receipts
+retained, preexisting external elf32.cpp patch preserved and nothing published.

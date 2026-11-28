@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
-Status, 2026-11-27: **boot investigation; no runnable game port or title screen**.
-The 311-routine main-continuation probe executes startup, memory management,
+Status, 2026-11-28: **boot investigation; no runnable game port or title screen**.
+The 314-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -75,7 +75,9 @@ graphics initializer0891C270.
 That original initializer now allocates640 bytes with a real manager lock pair.
 Its constructor executes the shared base/ID initialization, scalar defaults and
 two VFPU identity matrices. Original0891B744 now normalizes its direction and
-stores viewing matrices; its angle helper reaches08A08BBC with inputs10/0.
+stores viewing matrices; its original angle library and helper now return,
+store -pi/2 and build a further transformed matrix. Projection setup reaches
+the original tangent dependency08A08B28.
 The object remains unpublished while this constructor is incomplete.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
@@ -109,7 +111,7 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is the angle-library dependency08A08BBC
+scan and storage unlock complete; next is the tangent dependency08A08B28
 while preserving input50868 and loader66684.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
@@ -148,8 +150,11 @@ The [graphics object and defaults review](docs/graphics-object-review.md) covers
 the640-byte allocation, real mutex checks, common base and matrix stores. Its
 profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsObjectDefaults -IsoPath <your-ISO-path>`.
 The [graphics vectors review](docs/graphics-vector-review.md) covers native
-normalization, viewing matrices and the next angle-library dependency. The latest
+normalization, viewing matrices and the angle-helper inputs. Its
 profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsVectorSetup -IsoPath <your-ISO-path>`.
+The [angle-library and projection-input review](docs/graphics-angle-review.md)
+covers the original angle return, transformed matrix and24 separate library checks.
+The latest profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsAngleLibrary -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
