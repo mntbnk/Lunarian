@@ -52,7 +52,10 @@ struct GraphicsGlobalChecks {
         }
         if(rt.has_function(0x0890ea74)){require(resource,"complete pool profile");pool=std::make_unique<GraphicsPoolChecks>(rt,expected,ram);}
         if(pool && pool->allocator && pool->allocator->object){
-            if(auto *phase=pool->allocator->object->command_phase())phase->interrupts_enabled=[this]{return threads.can_handoff && threads.can_handoff();};
+            if(auto *phase=pool->allocator->object->command_phase()){
+                phase->interrupts_enabled=[this]{return threads.can_handoff && threads.can_handoff();};
+                if(phase->buffers){phase->buffers->owner=&threads;phase->buffers->display=framebuffer.mode;phase->buffers->interrupts_enabled=phase->interrupts_enabled;}
+            }
         }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){

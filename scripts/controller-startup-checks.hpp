@@ -28,7 +28,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     (void)semaphores;
 #ifdef FF4_DISPLAY_MODE_WAIT_PROBE
     threads.allow_idle_delay=true;
-    DisplayModeServices display_mode;display_mode.bind(rt,threads);
+    DisplayModeServices display_mode;
+#ifdef FF4_DISPLAY_MODE_PEER_PROBE
+    display_mode.allow_ready_peer=true;
+#endif
+    display_mode.bind(rt,threads);
     const auto display_timer_serial=threads.timer_serial;
 #endif
     auto check=[&](bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native startup read mismatch: ")+why+": "+rt.stop_reason());};

@@ -140,15 +140,18 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
     const bool extra_object=globals.pool && globals.pool->allocator && globals.pool->allocator->object;
     const bool extra_commands=extra_object && globals.pool->allocator->object->command_phase();
     const unsigned command_bytes=extra_commands?GraphicsOrthographicChecks::kBytes:0,command_consumed=extra_commands?GraphicsOrthographicChecks::kConsumed:0;
+    const auto *buffer_phase=extra_commands?globals.pool->allocator->object->command_phase()->buffers.get():nullptr;
+    const bool peer_wait=buffer_phase && buffer_phase->peer_wait;
     const auto global_heap=inspect_manager(rt,manager,size);
     check(global_heap.blocks.size()==heap.blocks.size()+3+unsigned(extra_object)+unsigned(extra_commands) && global_heap.used==heap.used+32+64+0x10000+(extra_object?640:0)+command_bytes &&
         global_heap.free+32+64+0x10000+48+(extra_object?656:0)+command_consumed==heap.free && rt.memory().load32(manager+20)==flags && rt.memory().load32(object+0x48)==arena,
         "complete arena heap and publication preserved by globals continuation");
-    check(threads.timer_serial==serial && threads.delays==delays && threads.expired_delays==expired && threads.vblank_waits==waits &&
+    check(threads.timer_serial==serial && threads.delays==delays+unsigned(peer_wait) && threads.expired_delays==expired && threads.vblank_waits==waits &&
         threads.expired_vblank_waits==expired_waits && threads.completed_handoffs==handoffs && threads.completed_wait_switches==switches &&
-        threads.idle_resumes==idle && !threads.pending_handoff && !threads.pending_idle_delay && threads.ready_id==0x100,
+        threads.idle_resumes==idle && bool(threads.pending_handoff)==peer_wait && !threads.pending_idle_delay && threads.ready_id==0x100,
         "globals continuation preserves all timer accounting and scheduling");
-    for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"all saved contexts after globals continuation");
+    for(const auto &[id,t]:threads.threads){const auto &wanted=peer_wait && id==0x109?buffer_phase->expected:contexts.at(id);
+        check(ThreadServices::same_context(t.context,wanted),"all saved contexts after globals continuation and exact staged display owner");}
     return;
 #endif
     const auto after=inspect_manager(rt,manager,size);const unsigned count=construct?3:1,bytes=construct?32+64+0x10000:32;

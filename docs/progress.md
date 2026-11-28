@@ -5637,3 +5637,60 @@ cases,18 tangent inputs/AOT butterfly fixture, nine matrix/cursor cases, fresh
 (graphics-orthographic-full.log). Asset audit empty; private receipts/generated
 code ignored. Next cursor setter08A0F450 privately inspected0x10 bytes; later
 original buffer configuration needs its next native model. Nothing published.
+
+## 2026-11-28 — cursor resume and repeated display request with ready Main
+
+Added original08A0F45010hex:321 AOT bodies/217 wrappers. Setter commits context4
+cursor to aligned+12. Existing original configuration/draw/display bodies run:
+three more D2000003/9D000200/9C000000 words appended (six total), cursor+24,
+five context format/dimension fields retained, depth110000/stride512 unchanged.
+No automatic depth MULT/HI/LO path. Actual LCD-mode stub gets0/480/272 at50050
+with RA08A0EFC4 and Main100 ready. Old idle-only service atomically refuses;
+-GraphicsBufferResume preserves this diagnostic checkpoint, not fake success.
+
+First graphics-buffer-resume-first.log and diagnostic log failed my expected
+V0 at draw return: original08A0F134 LUI leaves9D000000. Corrected only prediction.
+Then graphics-buffer-resume-corrected.log failed the result-notification count:
+Runtime intentionally skips post-import hook for stopping HLE. Inspector now
+checks actual final HLE state after unwind, with full CPU/RAM/state assertions.
+Corrected graphics-buffer-refusal-verified.log passes the real service gap.
+Failure receipts retained privately; no guest patch forced agreement.
+
+DisplayModeServices.allow_ready_peer is explicit/default false. New latest
+-DisplayModePeerWait enables it before binding. Ready path reuses existing
+strict can_request_timed_result/request_timed_result; idle path retained.
+Actual repeated request now stages Wait{109,08A0EFC4,66734} plus delayed handoff
+109->100. Saves full owner context/result/continuation, retains LCD metadata,
+time50050 and input50868/loader66684 ahead of66734. No early handoff commit,
+timer creation, mode completion, epilogue or following native configuration.
+Native diagnostic ends at real Thread wait switch pending, expected exit10.
+
+Composed buffer checks predict six complete entry CPU/RAM images and final
+stopped result, exact display request/pending/counter state. Outer guards permit
+precisely delays+1, pending handoff and new exact saved109 context; all other
+contexts, serial, expired waits, completed switches/handoffs/idle resumes stay
+unchanged. Existing heap/ownership, publication, framebuffer, input/semaphore
+and full GE state remain checked. No GE submit/pixels/new renderer or CPU
+interpreter/JIT. Existing PSP timing/interrupt/memory/service models retained;
+deadline policy remains diagnostic, not hardware timing certification.
+
+New Test-DisplayModePeer.ps1 tests real handoff/Main selection, earlier external
+horizon refusal, loader66684 before display66734, owner wake, single completion
+and18 atomic malformed/disabled refusals. Full CPU/RAM/VRAM/saved-context/state
+checks pass. Initial test source indentation warnings cleaned; clean suite pass
+in display-mode-peer-clean.log. Old suite passes display-mode-idle-regression.log.
+First new native staged-wait run passes display-mode-peer-native-first.log.
+See docs/graphics-buffer-resume-review.md. Framework patch unchanged.
+
+Latest full reproduction: Build-AvcodecLoadProbe.ps1 -DisplayModePeerWait.
+Includes earlier suites,24 angle cases,18 tangent inputs/AOT fragment, nine
+matrix/cursor cases and new display-peer suite, then fresh321-body generation/
+compilation/native run. Next must commit actual pending Main handoff after
+native unwind and check Main's original continuation. No completed display
+wait or executed Main continuation claimed at this checkpoint.
+Full latest -DisplayModePeerWait profile passes all prerequisite suites,24 angle
+cases,18 tangent inputs/AOT fragment, nine matrix/cursor cases, new ready-peer
+suite/18 refusals, fresh321-body/217-wrapper generation/compilation and actual
+native staged-wait diagnostic exit10 (display-mode-peer-full.log). No later
+native failure. Asset audit empty, private receipts/generated code ignored,
+reviewed framework patch unchanged and nothing published.

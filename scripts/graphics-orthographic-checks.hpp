@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-config-checks.hpp"
 #include "manager-checks.hpp"
+#include "graphics-buffer-resume-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsOrthographicChecks {
@@ -9,6 +10,7 @@ struct GraphicsOrthographicChecks {
     psprecomp::AllegrexContext entry,expected,allocate_cpu,gu_cpu,cursor_cpu;
     std::vector<std::uint8_t> entry_ram,ram,allocate_ram,gu_ram,cursor_ram,vram;
     std::vector<Import> imports;
+    std::unique_ptr<GraphicsBufferResumeChecks> buffers;
     std::function<bool()> interrupts_enabled;
     bool active=false,pending=false,cursor=false;unsigned entries=0,allocations=0,gu_entries=0,entered=0,returned=0,cursor_entries=0;
     unsigned manager=0,size=0,buffer=0,aligned=0,old_used=0,old_free=0,old_blocks=0;
@@ -71,10 +73,12 @@ struct GraphicsOrthographicChecks {
             expected.set_gpr(7,0x08af0000);expected.set_gpr(10,global);expected.set_gpr(31,0x08907e48);expected.pc=0x08a0f450;
             word(aligned,0xd2000003);word(aligned+4,0x9d000200);word(aligned+8,0x9c000000);word(0x08ac97ec,aligned+12);
         }
+        if(rt.has_function(0x08a0f450)){require(cursor,"complete buffer-resume profile");buffers=std::make_unique<GraphicsBufferResumeChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pc==0x0891c08c){active=true;++entries;require(interrupts_enabled && interrupts_enabled() && ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original orthographic entry full CPU/RAM and enabled worker");}
         if(!active)return;
+        if(buffers){buffers->observe(rt,cpu,pc);if(buffers->active)return;}
         if(pc==0x089312ec){++allocations;require(ThreadServices::same_context(cpu,allocate_cpu) && rt.memory().bytes()==allocate_ram,"original393280-byte allocator entry full CPU/RAM");}
         if(pc==0x08a0ea9c){++gu_entries;require(ThreadServices::same_context(cpu,gu_cpu) && rt.memory().bytes()==gu_ram,"original context4 list-start entry full CPU/RAM");}
         if(cursor && pc==0x08a0f414){++cursor_entries;require(ThreadServices::same_context(cpu,cursor_cpu) && rt.memory().bytes()==cursor_ram,"original null-output cursor query entry full CPU/RAM");}
@@ -83,10 +87,16 @@ struct GraphicsOrthographicChecks {
         require(pc==b.before.pc && ThreadServices::same_context(cpu,b.before) && rt.memory().bytes()==b.pre_ram && interrupts_enabled()==b.enabled_before,"real mutex/interrupt entry CPU/RAM/enabled");pending=true;++entered;
     }
     void post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){
+        if(buffers && buffers->active){buffers->post_import(rt,cpu);return;}
         require(active && pending && returned<imports.size(),"no unowned or fabricated import result");const auto &b=imports[returned];
         require(ThreadServices::same_context(cpu,b.after) && rt.memory().bytes()==b.post_ram && rt.memory().vram_bytes()==vram && interrupts_enabled()==b.enabled_after,"real mutex/interrupt result full CPU/RAM/VRAM/enabled");pending=false;++returned;
     }
     void verify(psprecomp::Runtime &rt){
+        if(buffers){
+            require(entries==1 && allocations==1 && gu_entries==1 && cursor_entries==1 && entered==4 && returned==4 && !pending && interrupts_enabled(),"complete prior orthographic/allocation/context sequence");
+            const auto heap=inspect_manager(rt,manager,size);require(heap.used==old_used+kBytes && heap.free+kConsumed==old_free && heap.blocks.size()==old_blocks+1 && !rt.memory().load32(0x08aca1e0),"command allocation retained through buffer resume");
+            buffers->verify(rt);return;
+        }
         if(!ThreadServices::same_context(rt.cpu(),expected)){
             const auto &got=rt.cpu();std::cerr<<"Orthographic stop="<<rt.stop_reason()<<" pc="<<std::hex<<got.pc<<" expected="<<expected.pc<<"\n";
             for(unsigned r=0;r<32;++r){if(got.gpr[r]!=expected.gpr[r])std::cerr<<"gpr"<<std::dec<<r<<std::hex<<" got="<<got.gpr[r]<<" expected="<<expected.gpr[r]<<"\n";if(got.fpr_bits(r)!=expected.fpr_bits(r))std::cerr<<"fpr"<<std::dec<<r<<std::hex<<" got="<<got.fpr_bits(r)<<" expected="<<expected.fpr_bits(r)<<"\n";}
