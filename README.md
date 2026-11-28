@@ -1,7 +1,7 @@
 # FFIV PSP native Windows recompilation investigation
 
 Status, 2026-11-28: **boot investigation; no runnable game port or title screen**.
-The 318-routine main-continuation probe executes startup, memory management,
+The 320-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the
 memory-stick device request. After reading real local-volume capacity it builds
@@ -80,8 +80,10 @@ store -pi/2 and build a further transformed matrix. Original tangent and both
 butterfly vector operations now build the perspective matrix and combined view,
 using the reviewed pair/quad VBFY1 framework fix. Original matrix/parameter
 storage and its pointer setter now return, completing the concrete constructor.
-The parent publishes the object, resets its view and reaches0891C08C; its own
-remaining configuration is still pending.
+The parent publishes the object, resets its view and completes orthographic
+setup. Its caller allocates and aligns393280 bytes under the original manager
+lock, starts context4 under one interrupt pair and writes three original buffer
+words. The next cursor setter08A0F450 remains pending.
 Drawing,
 framebuffer presentation and hardware GPU timing remain absent.
 The bundled VCS GE/DX12/software renderer is a reuse candidate, with FFIV
@@ -114,7 +116,7 @@ isolated tests, as do [last-thread reads](docs/controller-idle-read-review.md).
 A real Windows keyboard diagnostic is now tested separately. Live key sampling
 is not yet attached to the game's event loop; the native probe uses only its
 declared initialization record and a declared neutral test sample. The native
-scan and storage unlock complete; next is original orthographic setup0891C08C
+scan and storage unlock complete; next is original command-cursor setter08A0F450
 while preserving input50868 and loader66684.
 Nonempty user callback delivery and rendering remain dependencies. See the
 [storage protection review](docs/storage-protection-review.md),
@@ -164,7 +166,11 @@ Its profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsTangent -IsoPath <yo
 The [matrix storage and constructor-return review](docs/graphics-matrix-storage-review.md)
 covers actual matrix/parameter stores, the uninvoked future handler, concrete
 constructor return and original object publication, plus five isolated cases.
-The latest profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsMatrixStore -IsoPath <your-ISO-path>`.
+Its profile is `scripts/Build-AvcodecLoadProbe.ps1 -GraphicsMatrixStore -IsoPath <your-ISO-path>`.
+The [orthographic and command-buffer review](docs/graphics-orthographic-review.md)
+covers the native initializer return, allocation/ownership, context4 and header
+stores, with nine matrix/cursor cases. The latest profile is
+`scripts/Build-AvcodecLoadProbe.ps1 -GraphicsOrthographic -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

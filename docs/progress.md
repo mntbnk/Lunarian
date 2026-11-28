@@ -5594,3 +5594,46 @@ inputs/AOT butterfly fragment, five matrix cases, fresh318-body/217-wrapper
 generation/compilation and actual native diagnostic exit10
 (graphics-matrix-store-full.log). Asset audit empty; private/generated files
 ignored, framework patch unchanged and nothing published.
+
+## 2026-11-28 — native orthographic return and new command context
+
+Added original0891C08C6Chex and08A0F4143Chex:320 AOT bodies/217 wrappers.
+Orthographic480x272/-65535/+65535 matrix now runs in actual startup with exact
+scratch/matrix/control/negative-zero predictions, and original object initializer
+returns to08907D80. Global initializer allocates393280 bytes through original
+allocator under one real manager lock pair. Front-split header/link model and
+complete heap partition require used+393280/free-393296/block+1. Actual held
+count1/owner109, released count0/owner0 and restored flags/depth verified.
+Original64-byte alignment retains enough allocation for both196608-byte capacities.
+
+Original GU context4 start selects its existing free record under one real
+suspend/resume pair; exact entry/result CPU/RAM and modeled enable state checked.
+Stateful PSP service handlers remain unchanged, no fake import result. Context4
+returns without GE enqueue/default work. Original null-output cursor query returns
+current aligned pointer; caller writes D2000003/9D000200/9C000000 and advances
+its global cursor by12. Next08A0F450 cursor setter remains uncompiled; context
+record cursor still at buffer start. No new GE submission/pixel writes/presentation.
+
+New composed command-phase observer owns only its actual phase and strictly
+checks four import entry/result pairs, allocator/GU/query entries and final
+complete CPU/FPU/VFPU/control/RAM/VRAM. Earlier phase counts retained. Object/arena
+heap assertions extended by exact payload/header/block totals. Read-only interrupt
+state query uses existing ThreadServices capability; no service rebound.
+Original object/arena/callback state, saved contexts, time50050, ready Main100,
+input50868, loader66684, framebuffer and GE state remain checked. Existing PSP
+memory/service/interrupt/hardware/timing models remain; CPU all selected AOT,
+no interpreter/JIT or guest-state shortcut added. Framework patch unchanged.
+
+First319 graphics-orthographic-first.log passes to08A0F414. First320
+graphics-command-header-first.log passes to08A0F450. Added four isolated cursor
+query cases (null/distinct output and cursor/base-field aliases), preserving
+original write-before-reload behavior. All nine matrix/orthographic/cursor cases
+pass full CPU/RAM/VRAM/natural returns in matrix-storage-cursor-tests-first.log.
+No compiler/state-test failure. See docs/graphics-orthographic-review.md.
+
+Full latest -GraphicsOrthographic profile passes all prerequisite suites,24 angle
+cases,18 tangent inputs/AOT butterfly fixture, nine matrix/cursor cases, fresh
+320-body/217-wrapper generation/compilation and actual native diagnostic exit10
+(graphics-orthographic-full.log). Asset audit empty; private receipts/generated
+code ignored. Next cursor setter08A0F450 privately inspected0x10 bytes; later
+original buffer configuration needs its next native model. Nothing published.

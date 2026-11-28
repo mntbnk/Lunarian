@@ -1,5 +1,6 @@
 #pragma once
 #include "controller-config-checks.hpp"
+#include "graphics-orthographic-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsMatrixStoreChecks {
@@ -7,6 +8,7 @@ struct GraphicsMatrixStoreChecks {
     std::vector<std::uint8_t> entry_ram,setter_ram,ram,vram;
     bool registered=false;unsigned entries=0,setters=0;
     unsigned object=0;
+    std::unique_ptr<GraphicsOrthographicChecks> commands;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics matrix storage mismatch: ")+why);}
     GraphicsMatrixStoreChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &before,const std::vector<std::uint8_t> &image):
         entry(before),expected(before),entry_ram(image),ram(image),vram(rt.memory().vram_bytes()){
@@ -37,12 +39,15 @@ struct GraphicsMatrixStoreChecks {
             word(object+0xc0,0xbca3d70a);word(object+0xc4,0xbca3d70a);expected.set_fpr_bits(12,0xbca3d70a);
             expected.set_gpr(4,0x08a6eb00);expected.set_gpr(31,0x0891c350);expected.pc=0x0891c08c;
         }
+        if(rt.has_function(0x0891c08c)){require(registered,"complete orthographic continuation profile");commands=std::make_unique<GraphicsOrthographicChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(commands)commands->observe(rt,cpu,pc);
         if(pc==0x08a17ff8){++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original matrix helper entry full CPU/RAM");}
         if(registered && pc==0x08918938){++setters;require(ThreadServices::same_context(cpu,setter_cpu) && rt.memory().bytes()==setter_ram,"real matrix/parameter stores before setter full CPU/RAM");}
     }
     void verify(psprecomp::Runtime &rt){
+        if(commands){require(entries==1 && setters==1,"complete preceding matrix store/registration sequence");commands->verify(rt);return;}
         require(entries==1 && setters==unsigned(registered) && rt.stop_reason()==(registered?"No recompiled function registered at 0x0891C08C":"No recompiled function registered at 0x08918938") &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,"matrix storage/registration and constructor return full CPU/RAM/VRAM");
         std::cout<<"Original matrix/parameter storage completed; ";

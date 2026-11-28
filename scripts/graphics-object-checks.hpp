@@ -11,6 +11,7 @@ struct GraphicsObjectChecks {
     bool active=false,construct=false,defaults=false,vectors=false,angle=false;unsigned entries=0,allocations=0,locks=0,unlocks=0,lock_results=0,unlock_results=0,constructors=0,default_entries=0,vector_entries=0,angle_entries=0;
     unsigned manager=0,size=0,object=0,flags=0,old_used=0,old_free=0,old_blocks=0;
     std::unique_ptr<GraphicsAngleChecks> angle_library;
+    GraphicsOrthographicChecks *command_phase() const {return angle_library && angle_library->tangent && angle_library->tangent->storage?angle_library->tangent->storage->commands.get():nullptr;}
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics object mismatch: ")+why);}
     GraphicsObjectChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before):entry(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()){
         auto load=[&](unsigned address){unsigned value=0;const auto at=address-psprecomp::GuestMemory::kPhysicalBase;require(at<=ram.size()-4,"prediction read range");std::memcpy(&value,ram.data()+at,4);return value;};
@@ -69,6 +70,7 @@ struct GraphicsObjectChecks {
         if(pc==0x0891c270){active=true;++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original initializer entry full CPU/RAM");inspect_manager(rt,manager,size);}
         if(!active)return;
         if(angle_library)angle_library->observe(rt,cpu,pc);
+        if(command_phase() && command_phase()->active)return;
         if(pc==0x089312ec){++allocations;require(ThreadServices::same_context(cpu,allocate_cpu),"original640-byte allocator call full CPU");}
         if(pc==0x08a2f908){++locks;require(ThreadServices::same_context(cpu,lock_cpu) && rt.memory().bytes()==lock_ram,"actual manager lock entry full CPU/RAM");}
         if(pc==0x08a2f900){++unlocks;require(ThreadServices::same_context(cpu,unlock_cpu) && rt.memory().bytes()==unlock_ram,"actual manager unlock entry full CPU/RAM");}
@@ -79,6 +81,7 @@ struct GraphicsObjectChecks {
         require(rt.memory().vram_bytes()==vram,"no graphics-object pixel writes");
     }
     void post_import(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu){
+        if(command_phase() && command_phase()->active){command_phase()->post_import(rt,cpu);return;}
         require(active && (cpu.pc==0x08a2f908 || cpu.pc==0x08a2f900),"only owned manager imports accepted");
         const bool lock=cpu.pc==0x08a2f908;auto prediction=lock?lock_cpu:unlock_cpu;prediction.set_gpr(2,0);
         require(ThreadServices::same_context(cpu,prediction) && rt.memory().bytes()==(lock?locked_ram:released_ram) && rt.memory().vram_bytes()==vram,"real mutex result and ownership publication full CPU/RAM/VRAM");
@@ -91,7 +94,8 @@ struct GraphicsObjectChecks {
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram)),"complete original object phase CPU/RAM/VRAM");
         const auto heap=inspect_manager(rt,manager,size);
         const bool published=angle_library && angle_library->tangent && angle_library->tangent->storage && angle_library->tangent->storage->registered;
-        require(heap.used==old_used+640 && heap.free+656==old_free && heap.blocks.size()==old_blocks+1 &&
+        const unsigned extra=command_phase()?GraphicsOrthographicChecks::kBytes:0,consumed=command_phase()?GraphicsOrthographicChecks::kConsumed:0;
+        require(heap.used==old_used+640+extra && heap.free+656+consumed==old_free && heap.blocks.size()==old_blocks+1+unsigned(command_phase()!=nullptr) &&
             rt.memory().load32(manager+20)==flags && rt.memory().load32(0x08ac9cb4)==(published?object:0u),"complete heap accounting and exact constructor/publication phase");
         if(angle_library){angle_library->verify(rt);return;}
         std::cout<<"Original graphics initializer allocated640 bytes with a real manager lock pair; ";

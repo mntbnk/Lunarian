@@ -138,9 +138,11 @@ inline void check_native_graphics_arena(psprecomp::Runtime &rt,ThreadServices &t
         lock_results==3 && unlock_results==3 && range_entries==1 && head_initializers==3 && record_finders==1 && clears==1 && returns==1,"prior arena sequence complete");
     globals.verify(rt);
     const bool extra_object=globals.pool && globals.pool->allocator && globals.pool->allocator->object;
+    const bool extra_commands=extra_object && globals.pool->allocator->object->command_phase();
+    const unsigned command_bytes=extra_commands?GraphicsOrthographicChecks::kBytes:0,command_consumed=extra_commands?GraphicsOrthographicChecks::kConsumed:0;
     const auto global_heap=inspect_manager(rt,manager,size);
-    check(global_heap.blocks.size()==heap.blocks.size()+3+unsigned(extra_object) && global_heap.used==heap.used+32+64+0x10000+(extra_object?640:0) &&
-        global_heap.free+32+64+0x10000+48+(extra_object?656:0)==heap.free && rt.memory().load32(manager+20)==flags && rt.memory().load32(object+0x48)==arena,
+    check(global_heap.blocks.size()==heap.blocks.size()+3+unsigned(extra_object)+unsigned(extra_commands) && global_heap.used==heap.used+32+64+0x10000+(extra_object?640:0)+command_bytes &&
+        global_heap.free+32+64+0x10000+48+(extra_object?656:0)+command_consumed==heap.free && rt.memory().load32(manager+20)==flags && rt.memory().load32(object+0x48)==arena,
         "complete arena heap and publication preserved by globals continuation");
     check(threads.timer_serial==serial && threads.delays==delays && threads.expired_delays==expired && threads.vblank_waits==waits &&
         threads.expired_vblank_waits==expired_waits && threads.completed_handoffs==handoffs && threads.completed_wait_switches==switches &&

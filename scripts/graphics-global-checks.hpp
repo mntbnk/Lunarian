@@ -51,6 +51,9 @@ struct GraphicsGlobalChecks {
             expected.set_gpr(29,frame);expected.set_gpr(31,0x0890ef44);expected.pc=0x0890ea74;
         }
         if(rt.has_function(0x0890ea74)){require(resource,"complete pool profile");pool=std::make_unique<GraphicsPoolChecks>(rt,expected,ram);}
+        if(pool && pool->allocator && pool->allocator->object){
+            if(auto *phase=pool->allocator->object->command_phase())phase->interrupts_enabled=[this]{return threads.can_handoff && threads.can_handoff();};
+        }
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
         if(pool)pool->observe(rt,cpu,pc);

@@ -44,6 +44,18 @@ int main(int argc,char **argv){try{
         expected.set_gpr(5,Fixture::object+0xd0);expected.pc=Fixture::sentinel;f.run(0x0891c08c);
         check(ff4::ThreadServices::same_context(cpu,expected) && f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram,"isolated original orthographic projection exact CPU/RAM/VRAM including signed depth zero");
     }
-    std::cout<<"Original matrix storage:four supplied/default paths, retained uninvoked callback and isolated480x272 orthographic projection passed exact CPU/RAM/VRAM and natural-return checks\n";
+    for(unsigned output_case=0;output_case<4;++output_case){
+        Fixture f(argv[1]);auto &cpu=f.rt.cpu();constexpr unsigned global=0x08af6180,record=0x09d20000,base=0x09d30000,current=base+16,capacity=0x30000;
+        f.rt.memory().store32(global+0x48,record);f.rt.memory().store32(record+4,base);f.rt.memory().store32(record+8,current);f.rt.memory().store32(record+12,capacity);
+        const unsigned output=output_case==0?0:(output_case==1?0x09d40000:(output_case==2?record+8:record+4));cpu.set_gpr(4,output);
+        auto expected=cpu;auto ram=f.rt.memory().bytes();const auto vram=f.rt.memory().vram_bytes();
+        if(output){
+            const unsigned remaining=capacity-16;std::memcpy(ram.data()+output-psprecomp::GuestMemory::kPhysicalBase,&remaining,4);
+            expected.set_gpr(3,base);expected.set_gpr(4,16);expected.set_gpr(5,record);expected.set_gpr(8,capacity);expected.set_gpr(9,current);
+        }
+        expected.set_gpr(2,output==record+8?capacity-16:current);expected.set_gpr(6,record);expected.set_gpr(7,0x08af0000);expected.set_gpr(10,global);expected.pc=Fixture::sentinel;
+        f.run(0x08a0f414);check(ff4::ThreadServices::same_context(cpu,expected) && f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram,"original cursor query null/distinct/aliased output full CPU/RAM/VRAM");
+    }
+    std::cout<<"Original matrix/cursor tests:nine supplied/default matrix, orthographic and null/distinct/aliased cursor-output cases passed exact CPU/RAM/VRAM and natural returns; future callback uninvoked\n";
     return 0;
 }catch(const std::exception &error){std::cerr<<error.what()<<"\n";return 1;}}
