@@ -5780,3 +5780,36 @@ generation/compilation and actual native diagnostic exit10. Receipt:
 atrac-module-load-reviewed-full.log. No compiler/native assertion failures.
 Framework diff matches reviewed patch, tracked-asset audit empty and private
 game/source/generated/receipt files ignored. Nothing published.
+
+## 2026-11-28 — bounded resumed-display framebuffer checkpoint
+
+User requested a smaller batch with14 percent usage remaining. New latest
+-DisplayModeBufferRequest reuses321 bodies/217 wrappers, actual display109
+continuation08A0EFC4 at66734. Original enabled branch reads real globals and
+calls08A2F6B0/RA08A0F010 with04088000/512/format3/deferred1. Full original entry
+and actual result CPU/FPU/VFPU/control predictions pass, complete RAM/VRAM
+unchanged. Real existing service queues framebuffer83417, requests1->2; current
+buffer and single earlier latch retained. No new service implementation.
+
+Explicit post-import diagnostic observer stops after the successful API effect:
+Display framebuffer request checkpoint. This is deliberately not a natural
+missing-service stop, wait, completed native epilogue or new frame. Generated
+wrapper only writes PC=RA when not stopped, so final PC remains import08A2F6B0
+with result0 and original RA. Future longer profile must replay from08A0EFC4
+with pause disabled, not reissue the import or patch PC. Source wrapper guard
+inspected. See docs/display-mode-buffer-request-review.md.
+
+Ready Main100, input67552/three unread records, loader91684, pending buffer83417,
+all saved contexts, allocations, scheduling counters and contended SoundMain
+4000 retained/checked. Complete GE state unchanged. First fresh host/native
+run passes exit10 in display-mode-buffer-request-first.log, no compiler/native
+assertion failure. No guest/service shortcut or CPU interpreter/JIT added.
+Next native epilogue and GU context4 writes remain to predict. Framework unchanged.
+
+Full -DisplayModeBufferRequest reproduction passes all prerequisite suites,
+25 ATRAC refusals,24 angle cases,18 tangent inputs/AOT butterfly fixture, nine
+matrix/cursor cases and18 display-peer refusals, fresh321-body/217-wrapper
+generation/compilation and actual native diagnostic exit10. Receipt:
+display-mode-buffer-request-full.log. No compiler/native assertion failure.
+Framework patch unchanged, tracked-asset audit empty, private files ignored.
+Nothing published; bounded batch ends at the documented post-import pause.

@@ -28,6 +28,9 @@
 #ifdef FF4_ATRAC_MODULE_LOAD_PROBE
 #include "atrac-module-load-checks.hpp"
 #endif
+#ifdef FF4_DISPLAY_MODE_BUFFER_REQUEST_PROBE
+#include "display-mode-buffer-request-checks.hpp"
+#endif
 namespace ff4 {
 inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &threads,SemaphoreServices *semaphores=nullptr,MemoryStickServices *storage=nullptr,InterruptServices *interrupts=nullptr
 #ifdef FF4_DEVMODULE_RETURN_PROBE
@@ -346,6 +349,11 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check_native_atrac_module_load(rt,threads,framebuffer,clock,*samples,modules);
     check(sem.count==0 && sem.waiters==waiters && samples->unread()==3 && clock.next_deadline()==67552 &&
         ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,"ATRAC module load preserves input, SoundMain contention and GPU state");
+#ifdef FF4_DISPLAY_MODE_BUFFER_REQUEST_PROBE
+    check_native_display_mode_buffer_request(rt,threads,framebuffer,clock,*samples);
+    check(sem.count==0 && sem.waiters==waiters && ge->registers==main_gpu_registers && ge->lists==main_gpu_lists,
+        "display framebuffer request preserves SoundMain contention and GPU state");
+#endif
 #endif
 #endif
 #endif

@@ -189,9 +189,14 @@ The [ATRAC module load review](docs/atrac-module-load-review.md) covers the
 32KiB shared reservation, version/context initialization and delayed loader
 result. Earlier display/Main timers release at66734, and the actual display
 owner completes its pending mode request while Main remains ready.
-The latest profile is
+Its profile is
 `scripts/Build-AvcodecLoadProbe.ps1 -AtracModuleLoad -IsoPath <your-ISO-path>`.
 This contract enables no decoder API or audio playback.
+The [resumed framebuffer request review](docs/display-mode-buffer-request-review.md)
+covers the original enabled-display branch and real deferred framebuffer call
+at66734, queued for83417. The latest profile deliberately pauses after that API
+effect, before the native graphics epilogue:
+`scripts/Build-AvcodecLoadProbe.ps1 -DisplayModeBufferRequest -IsoPath <your-ISO-path>`.
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,
