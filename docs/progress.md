@@ -5551,3 +5551,46 @@ cases,18 tangent inputs, actual AOT butterfly fragment, fresh316-body/217-wrappe
 generation/compilation and actual native diagnostic exit10
 (graphics-tangent-full.log). Asset audit empty; all game/generated/inspection
 files remain ignored. Framework patch reviewed/reproducible, nothing published.
+
+## 2026-11-28 — matrix storage and original concrete constructor return
+
+Added08A17FF8104hex and08918938Chex:318 AOT bodies/217 wrappers. Original helper
+copies actual64-byte combined matrix to08AF6B80 and four object+1F0 parameters
+to08AF6B70. Original tail setter stores future handler08A180FC at08AC9C78 and
+returns; that handler remains uncompiled and is not invoked or synthesized.
+Original vector/defaults/concrete constructor return chain now executes, with
+saved FPU/GPR frames restored. Parent publishes original640-byte object at
+08AC9CB4, resets its view matrix and writes BCA3D70A at+C0/+C4, then reaches
+0891C08C with A0=08A6EB00/RA0891C350 and its32-byte frame still active. Concrete
+constructor complete; parent initializer still pending its orthographic step.
+
+New composed storage checks predict entry/setter full CPU/RAM, complete frame
+unwind, publication, matrix/scalar stores and exact final CPU/FPU/VFPU/control/
+RAM/VRAM. Outer heap guard now checks exact profile-dependent pointer state,
+not a blanket null: null before constructor return, actual object after it.
+Full child RAM equality remains required. Heap used+640/free-656/block+1,
+mutex/flags, saved contexts, time50050, ready Main100, input50868, loader66684,
+framebuffer and GPU checks remain. No additional allocation, service, pixel
+writes, host presentation, interpreter/JIT or fabricated callback added.
+
+First318-body graphics-matrix-store-first.log passes full native state/exit10.
+Test-MatrixStorage.ps1 passes all four supplied/null matrix/parameter combinations
+with exact CPU/RAM/VRAM and natural returns. A fifth isolated case executes
+original0891C08C6Chex against its actual480x272/-65535/+65535 constants, checking
+orthographic matrix, all scratch lanes, negative depth zero and full CPU/RAM/VRAM.
+This uses a separate fixture object pointer; it does not advance/patch native
+startup. C08C is still unselected and unexecuted in the full318-body corpus.
+Receipt matrix-storage-tests-first.log passes first; no compiler/state failure.
+See docs/graphics-matrix-storage-review.md for scope and reproduction.
+
+Canonical -GraphicsMatrixStore includes earlier suites,24 angle cases,18 tangent
+inputs/AOT butterfly fragment and five matrix cases before fresh generation/
+compilation/native run. Source-only next global continuation08907D80 would lock
+the manager and request393280 bytes after C08C returns. Additional allocation/
+ownership/accounting and globals require a new model; not executed in current
+checkpoint. Reviewed framework patch unchanged; no future handler execution claimed.
+Full latest profile passes all prerequisite suites,24 angle cases,18 tangent
+inputs/AOT butterfly fragment, five matrix cases, fresh318-body/217-wrapper
+generation/compilation and actual native diagnostic exit10
+(graphics-matrix-store-full.log). Asset audit empty; private/generated files
+ignored, framework patch unchanged and nothing published.

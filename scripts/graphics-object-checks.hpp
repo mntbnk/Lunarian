@@ -90,8 +90,9 @@ struct GraphicsObjectChecks {
             (angle_library || (rt.stop_reason()==(angle?"No recompiled function registered at 0x08A08BBC":(vectors?"No recompiled function registered at 0x0891B654":(defaults?"No recompiled function registered at 0x0891B744":(construct?"No recompiled function registered at 0x0891BC40":"No recompiled function registered at 0x0891BD5C")))) &&
             ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram)),"complete original object phase CPU/RAM/VRAM");
         const auto heap=inspect_manager(rt,manager,size);
+        const bool published=angle_library && angle_library->tangent && angle_library->tangent->storage && angle_library->tangent->storage->registered;
         require(heap.used==old_used+640 && heap.free+656==old_free && heap.blocks.size()==old_blocks+1 &&
-            rt.memory().load32(manager+20)==flags && !rt.memory().load32(0x08ac9cb4),"complete heap accounting and object not prematurely published");
+            rt.memory().load32(manager+20)==flags && rt.memory().load32(0x08ac9cb4)==(published?object:0u),"complete heap accounting and exact constructor/publication phase");
         if(angle_library){angle_library->verify(rt);return;}
         std::cout<<"Original graphics initializer allocated640 bytes with a real manager lock pair; ";
         if(construct)std::cout<<"original constructor/common base and unique object ID initialized; ";

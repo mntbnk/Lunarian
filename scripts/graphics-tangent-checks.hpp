@@ -1,11 +1,13 @@
 #pragma once
 #include "controller-config-checks.hpp"
+#include "graphics-matrix-store-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsTangentChecks {
     psprecomp::AllegrexContext entry,core_entry,expected;
     std::vector<std::uint8_t> entry_ram,core_ram,ram,vram;
     unsigned entries=0,cores=0;
+    std::unique_ptr<GraphicsMatrixStoreChecks> storage;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics tangent mismatch: ")+why);}
     GraphicsTangentChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &before,const std::vector<std::uint8_t> &image):
         entry(before),expected(before),entry_ram(image),ram(image),vram(rt.memory().vram_bytes()){
@@ -61,12 +63,15 @@ struct GraphicsTangentChecks {
             expected.vfpu[4*column+row]=dot;word(sp+32+16*column+4*row,bits(dot));
         }
         expected.set_gpr(4,sp+32);expected.set_gpr(5,object+0x1f0);expected.set_gpr(31,0x0891bc24);expected.pc=0x08a17ff8;
+        if(rt.has_function(0x08a17ff8))storage=std::make_unique<GraphicsMatrixStoreChecks>(rt,expected,ram);
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(storage)storage->observe(rt,cpu,pc);
         if(pc==0x08a08b28){++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original tangent wrapper entry full CPU/RAM");}
         if(pc==0x08a0ba24){++cores;require(ThreadServices::same_context(cpu,core_entry) && rt.memory().bytes()==core_ram,"original tangent core entry full CPU/RAM");}
     }
     void verify(psprecomp::Runtime &rt){
+        if(storage){require(entries==1 && cores==1,"complete prior tangent sequence");storage->verify(rt);return;}
         if(!ThreadServices::same_context(rt.cpu(),expected)){
             const auto &got=rt.cpu();std::cerr<<"Tangent stop="<<rt.stop_reason()<<" pc="<<std::hex<<got.pc<<" expected="<<expected.pc<<"\n";
             for(unsigned r=0;r<32;++r){if(got.gpr[r]!=expected.gpr[r])std::cerr<<"gpr"<<std::dec<<r<<std::hex<<" got="<<got.gpr[r]<<" expected="<<expected.gpr[r]<<"\n";
