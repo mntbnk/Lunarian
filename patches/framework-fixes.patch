@@ -1,3 +1,60 @@
+diff --git a/include/psprecomp/allegrex_context.hpp b/include/psprecomp/allegrex_context.hpp
+index ea481f2..2f2bd0d 100644
+--- a/include/psprecomp/allegrex_context.hpp
++++ b/include/psprecomp/allegrex_context.hpp
+@@ -1176,6 +1176,24 @@ struct alignas(16) AllegrexContext {
+         write_vfpu_vector_with_destination_prefix(value, destination_register, length);
+     }
+ 
++    void execute_vfpu_vbfy1(std::uint32_t destination_register,
++                           std::uint32_t source_register,
++                           std::uint32_t length) noexcept {
++        if (length != 2u && length != 4u) return;
++        // Snapshot before writes because physical register views can overlap.
++        // S forces odd-lane negation; T forces yxwz, preserving other controls.
++        float source[4]{}, target[4]{}, result[4]{};
++        read_vfpu_vector(source, source_register, length);
++        read_vfpu_vector(target, source_register, length);
++        vfpu_ctrl[0] |= 0x000A0000u;
++        vfpu_ctrl[1] = (vfpu_ctrl[1] & ~0xFFu) | 0xB1u;
++        apply_vfpu_source_prefix(source, length, 0u);
++        apply_vfpu_source_prefix(target, length, 1u);
++        for (std::uint32_t lane = 0u; lane < length; ++lane)
++            result[lane] = source[lane] + target[lane];
++        write_vfpu_vector_with_destination_prefix(result, destination_register, length);
++    }
++
+     void execute_vfpu_vocp(std::uint32_t destination_register, std::uint32_t source_register,
+                            std::uint32_t length) noexcept {
+         if (length == 0u || length > 4u) return;
+diff --git a/include/psprecomp/decoder.hpp b/include/psprecomp/decoder.hpp
+index 2a896d0..7f39e6f 100644
+--- a/include/psprecomp/decoder.hpp
++++ b/include/psprecomp/decoder.hpp
+@@ -18,7 +18,7 @@ enum class OpcodeKind {
+     AddS, SubS, MulS, DivS, SqrtS, AbsS, MovS, NegS,
+     RoundWS, TruncWS, CeilWS, FloorWS, CvtWS, CvtSW, FpuCompare,
+     Bc1f, Bc1t, Bc1fl, Bc1tl, Bvf, Bvt, Bvfl, Bvtl,
+-    Mfv, Mtv, Vpfx, Viim, Vfim, Vh2f, Vf2h, Vf2i, Vi2f, Vx2i, VmidT, Vmmov, VfpuMatrixInit, Vidt, Vcst, Vocp, VfpuHorizontal, Vrot, Vtfm, VfpuVectorInit, VfpuVec3, Vscl, Vdot, Vhdp, Vcmp, Vminmax, VfpuCompare3, Vcmov, VfpuUnary, Vmmul, Vmscl, VcrossQuat, Lvs, Svs, Lvq, Svq,
++    Mfv, Mtv, Vpfx, Viim, Vfim, Vh2f, Vf2h, Vf2i, Vi2f, Vx2i, VmidT, Vmmov, VfpuMatrixInit, Vidt, Vcst, Vocp, Vbfy1, VfpuHorizontal, Vrot, Vtfm, VfpuVectorInit, VfpuVec3, Vscl, Vdot, Vhdp, Vcmp, Vminmax, VfpuCompare3, Vcmov, VfpuUnary, Vmmul, Vmscl, VcrossQuat, Lvs, Svs, Lvq, Svq,
+     Syscall,
+     Vflush,
+     Vfpu,
+diff --git a/src/decoder.cpp b/src/decoder.cpp
+index 8a11aff..bab5f51 100644
+--- a/src/decoder.cpp
++++ b/src/decoder.cpp
+@@ -319,6 +319,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+         } else if (group == 21u) {
+             d.kind = OpcodeKind::Vcmov;
+             d.mnemonic = ((word >> 19u) & 1u) == 0u ? "vcmovt" : "vcmovf";
++        } else if (group == 2u && operation == 2u && (word & 0x80u) != 0u) {
++            // VBFY1 pair/quad only; scalar/triple and VBFY2 stay unsupported.
++            d.kind = OpcodeKind::Vbfy1;
++            d.mnemonic = "vbfy1";
+         } else if (group == 2u && operation == 4u) {
+             d.kind = OpcodeKind::Vocp;
+             d.mnemonic = "vocp";
 diff --git a/src/elf32.cpp b/src/elf32.cpp
 index 92585ef..d86fc10 100644
 --- a/src/elf32.cpp
@@ -49,3 +106,56 @@ index 92585ef..d86fc10 100644
      if (!memory.contains(addr, sizeof(ModuleInfo32))) return std::nullopt;
  
      char name[28]{};
+diff --git a/tests/test_main.cpp b/tests/test_main.cpp
+index 79d190a..7c1f7d7 100644
+--- a/tests/test_main.cpp
++++ b/tests/test_main.cpp
+@@ -963,6 +963,31 @@ int main() {
+                 "VONE.Q classification failed");
+         const auto vcst = psprecomp::decode_allegrex(0xD0650020u);
+         require(vcst.kind == psprecomp::OpcodeKind::Vcst && vcst.mnemonic == "vcst", "VCST classification failed");
++        require(psprecomp::decode_allegrex(0xD0428080u).kind == psprecomp::OpcodeKind::Vbfy1 &&
++                psprecomp::decode_allegrex(0xD0420181u).mnemonic == "vbfy1", "VBFY1 quad/pair decode failed");
++        require(psprecomp::decode_allegrex(0xD0420000u).kind == psprecomp::OpcodeKind::Vfpu &&
++                psprecomp::decode_allegrex(0xD0428000u).kind == psprecomp::OpcodeKind::Vfpu &&
++                psprecomp::decode_allegrex(0xD0438080u).kind == psprecomp::OpcodeKind::Vfpu, "Unsupported butterfly forms accepted");
++        {
++            psprecomp::AllegrexContext butterfly{};
++            const float input[4]{1,2,4,8};
++            auto reset = [&] { butterfly = {}; butterfly.eat_vfpu_prefixes(); butterfly.vfpu_ctrl[3]=0x2a; butterfly.write_vfpu_vector(input,0,4); };
++            auto lanes = [&](std::initializer_list<float> expected, std::uint32_t reg, std::uint32_t size) {
++                float actual[4]{};butterfly.read_vfpu_vector(actual,reg,size);
++                unsigned i=0;for(float value:expected)require(std::bit_cast<std::uint32_t>(actual[i++])==std::bit_cast<std::uint32_t>(value),"VBFY1 lane result failed");
++                require(butterfly.vfpu_ctrl[0]==0xe4 && butterfly.vfpu_ctrl[1]==0xe4 && butterfly.vfpu_ctrl[2]==0 && butterfly.vfpu_ctrl[3]==0x2a,"VBFY1 prefix/CC failed");
++            };
++            reset();butterfly.execute_vfpu_vbfy1(0,0,4);lanes({3,-1,12,-4},0,4);
++            reset();butterfly.execute_vfpu_vbfy1(0,0,2);lanes({3,-1,4,8},0,4);
++            reset();butterfly.vfpu_ctrl[0]=0x1b;butterfly.execute_vfpu_vbfy1(0,0,4);lanes({10,-3,10,3},0,4);
++            reset();butterfly.vfpu_ctrl[0]|=0x20000;butterfly.execute_vfpu_vbfy1(0,0,4);lanes({3,-1,12,-4},0,4);
++            reset();butterfly.vfpu_ctrl[1]|=0x10000;butterfly.execute_vfpu_vbfy1(0,0,4);lanes({-1,-1,12,-4},0,4);
++            reset();butterfly.vfpu_ctrl[1]|=0x2000;butterfly.execute_vfpu_vbfy1(0,0,4);lanes({3,-2,12,-4},0,4);
++            reset();const float destination[4]{99,99,99,99};butterfly.write_vfpu_vector(destination,4,4);
++            butterfly.vfpu_ctrl[2]=1u|(3u<<4u)|(1u<<9u);butterfly.execute_vfpu_vbfy1(4,0,4);lanes({1,99,1,-4},4,4);
++            reset();butterfly.vfpu[1]=5;butterfly.vfpu[5]=2;butterfly.execute_vfpu_vbfy1(33,33,2);lanes({7,3},33,2);
++            reset();const float zeros[2]{-0.0f,0.0f};butterfly.write_vfpu_vector(zeros,0,2);butterfly.execute_vfpu_vbfy1(0,0,2);lanes({0.0f,-0.0f},0,2);
++        }
+         const auto vocp = psprecomp::decode_allegrex(0xD0440020u);
+         require(vocp.kind == psprecomp::OpcodeKind::Vocp && vocp.mnemonic == "vocp",
+                 "VOCP.S classification failed");
+diff --git a/tools/codegen_main.cpp b/tools/codegen_main.cpp
+index ed94229..7afa051 100644
+--- a/tools/codegen_main.cpp
++++ b/tools/codegen_main.cpp
+@@ -555,6 +555,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+             << length << "u, " << immediate << "u);\n";
+         break;
+     }
++    case psprecomp::OpcodeKind::Vbfy1: {
++        const std::uint32_t length = 1u + ((d.word >> 7u) & 1u) + (((d.word >> 15u) & 1u) << 1u);
++        out << "    ctx.execute_vfpu_vbfy1(" << (d.word & 0x7Fu) << "u, "
++            << ((d.word >> 8u) & 0x7Fu) << "u, " << length << "u);\n";
++        break;
++    }
+     case psprecomp::OpcodeKind::Vocp: {
+         const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
+         const std::uint32_t length = size_code + 1u;

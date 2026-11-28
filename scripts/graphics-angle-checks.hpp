@@ -1,6 +1,7 @@
 #pragma once
 #include "controller-config-checks.hpp"
 #include "graphics-projection-input-checks.hpp"
+#include "graphics-tangent-checks.hpp"
 #include <cstring>
 namespace ff4 {
 struct GraphicsAngleChecks {
@@ -10,6 +11,7 @@ struct GraphicsAngleChecks {
     bool classified=false;unsigned classifications=0;
     std::vector<psprecomp::AllegrexContext> classifier_cpus;
     std::vector<std::uint8_t> classifier_ram;
+    std::unique_ptr<GraphicsTangentChecks> tangent;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Graphics angle mismatch: ")+why);}
     GraphicsAngleChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &before,const std::vector<std::uint8_t> &image):
         entry(before),expected(before),entry_ram(image),ram(image),vram(rt.memory().vram_bytes()){
@@ -40,14 +42,17 @@ struct GraphicsAngleChecks {
             expected.fcr31&=~(1u<<23);expected.pc=0x0891b8dc;word(entry.gpr[16]+0x150,0xbfc90fdb);
             predict_graphics_projection_input(expected,ram,entry.gpr[16]);
         }
+        if(rt.has_function(0x08a08b28)){require(classified,"complete tangent profile");tangent=std::make_unique<GraphicsTangentChecks>(rt,expected,ram);}
     }
     void observe(psprecomp::Runtime &rt,psprecomp::AllegrexContext &cpu,unsigned pc){
+        if(tangent)tangent->observe(rt,cpu,pc);
         if(pc==0x08a08bbc){++entries;require(ThreadServices::same_context(cpu,entry) && rt.memory().bytes()==entry_ram,"original wrapper entry full CPU/RAM");}
         if(pc==0x08a0966c){++cores;require(ThreadServices::same_context(cpu,core_entry) && rt.memory().bytes()==core_ram,"original core entry full CPU/RAM");}
         if(classified && pc==0x08a0c320){require(classifications<classifier_cpus.size() && ThreadServices::same_context(cpu,classifier_cpus[classifications]) &&
             rt.memory().bytes()==classifier_ram,"two actual classifier entries in original argument order full CPU/RAM");++classifications;}
     }
     void verify(psprecomp::Runtime &rt){
+        if(tangent){require(entries==1 && cores==1 && classifications==2,"complete preceding angle sequence");tangent->verify(rt);return;}
         if(!ThreadServices::same_context(rt.cpu(),expected) || rt.memory().bytes()!=ram){
             const auto &got=rt.cpu();std::cerr<<"Angle diagnostic stop="<<rt.stop_reason()<<" pc="<<std::hex<<got.pc<<" expected="<<expected.pc<<" counts="<<entries<<"/"<<cores<<"/"<<classifications<<"\n";
             for(unsigned r=0;r<32;++r){if(got.gpr[r]!=expected.gpr[r])std::cerr<<"gpr"<<std::dec<<r<<std::hex<<" got="<<got.gpr[r]<<" expected="<<expected.gpr[r]<<"\n";

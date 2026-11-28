@@ -5502,3 +5502,52 @@ Full latest profile passes all prerequisite suites,24 library cases, fresh314-bo
 217-wrapper generation/compilation and actual native diagnostic exit10
 (graphics-angle-library-full.log). Asset audit empty; ignored private receipts
 retained, preexisting external elf32.cpp patch preserved and nothing published.
+
+## 2026-11-28 — tangent polynomial, VBFY1 fix and perspective matrix
+
+Added original08A08B2894hex and08A0BA24260hex:316 AOT bodies/217 wrappers. Actual
+20-degree half-FOV input3EB2B8C3 takes direct A0=1/FPR13=0 path. Original tangent
+polynomial uses13 real coefficients at08AB4EB4 and returns naturally; caller
+computes symmetric frustum bounds with near6.5/far4000/aspect480/272/scale1.
+Independent full CPU/RAM/VRAM prediction first passed at the actual unsupported
+D0428080/0891BB88 instruction boundary (graphics-tangent-first.log), exit10.
+This exposed a real missing VBFY1 quad/pair lowering, not a missing service.
+
+Implemented pair/quad VBFY1 decode, fixed-argument native emission and prefix-aware
+semantic helper in the pinned framework. Snapshots preserve overlap, S odd-lane
+negation and T neighboring swizzle preserve other controls, D mask/saturation
+apply and prefixes are consumed. Scalar/triple VBFY1 and VBFY2 stay unsupported.
+Primary PPSSPP Int_Vbfy inspected; no interpreter integrated. New framework tests
+cover decode/refusal forms, in-place/transpose overlap, pair tails, prefix cases,
+D masks/saturation, CC/prefix state and signed zero. Build-Framework full build,
+all framework tests and stripped-PRX regression pass (framework-butterfly-build.log).
+Durable patches/framework-fixes.patch includes this change; preexisting elf32.cpp
+patch verified byte-identical to previous committed patch and reverse-check passes.
+
+Original two butterfly instructions now build perspective matrix at object+D0
+and combined projection/view in caller stack+32. First post-fix native316-body
+run passes full CPU/FPU/VFPU/control/RAM/VRAM (graphics-butterfly-first.log), exit10,
+before next08A17FF8 with A0=stack+32/A1=object+1F0/RA0891BC24. Earlier heap/mutex,
+saved-context/time50050/ready Main100/input50868/loader66684/framebuffer/GPU checks
+remain. Constructor incomplete; object unpublished at08AC9CB4. No pixels/new
+services/host tangent substitution/CPU interpreter/JIT fallback added.
+
+Test-TangentProjection.ps1 independently generates actual tangent bodies and
+the original two-instruction butterfly fragment.18 signed small-range inputs,
+including +/-zero and game input, are within2 float ULP of a double host oracle;
+exact frames, natural returns and preservation pass. Host oracle is test-only.
+Actual quad/pair AOT fragment passes full CPU/RAM/VRAM. Existing24 angle cases
+remain prerequisites. Native model uses independently evaluated original
+polynomial groups, frustum formulas and matrix multiplication, not host tan or
+generated instruction helpers. Evidence does not certify arbitrary NaNs,
+subnormals, all prefixes, large-angle reduction or hardware-bit-exact float math.
+See docs/graphics-tangent-review.md. No compiler/state-test failure this batch.
+
+Reproduce Build-Framework.ps1 then Build-AvcodecLoadProbe.ps1 -GraphicsTangent.
+Next08A17FF8 privately inspected: non-null64-byte matrix copy into static state,
+then original helper path; not executed or selected. No publication invented.
+Full latest -GraphicsTangent profile passes all prerequisite suites,24 angle
+cases,18 tangent inputs, actual AOT butterfly fragment, fresh316-body/217-wrapper
+generation/compilation and actual native diagnostic exit10
+(graphics-tangent-full.log). Asset audit empty; all game/generated/inspection
+files remain ignored. Framework patch reviewed/reproducible, nothing published.
