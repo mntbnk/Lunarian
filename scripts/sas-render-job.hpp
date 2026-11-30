@@ -48,7 +48,9 @@ public:
         auto next=std::make_unique<Job>(Job{&rt,shared,caller,deadline,shared->render_serial+1,found->first,output.address,
             rt.cpu(),rt.memory().bytes(),shared->cores,before,{}});
         psprecomp::GuestMemory scratch(rt.memory().size());scratch.copy_in(psprecomp::GuestMemory::kPhysicalBase,next->ram);
-        next->after.mixer.render_enveloped(scratch,output);
+        auto render_output=output;
+        if(layout==SasPcmMixer::Layout::stereo_dry && !before.effects.wet)render_output.ignore_wet_sends=true;
+        next->after.mixer.render_enveloped(scratch,render_output);
         next->output.resize(static_cast<std::size_t>(bytes));scratch.copy_out(output.address,next->output);
         shared->render_serial=next->serial;shared->render_pending=true;job_=std::move(next);
     }

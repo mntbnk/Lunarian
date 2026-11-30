@@ -108,8 +108,25 @@ struct ThreadServices {
         }
         return result;
     }
+    bool has_pending_transition() const {
+        return pending_handoff.has_value() || pending_idle_sleep.has_value() ||
+               pending_idle_delay.has_value() || pending_idle_controller.has_value() ||
+               pending_idle_semaphore.has_value();
+    }
+    static bool same_thread(const DormantThread &a,const DormantThread &b) {
+        return a.name==b.name && a.entry==b.entry && a.priority==b.priority &&
+               a.attributes==b.attributes && a.gp==b.gp &&
+               a.stack_base==b.stack_base && a.stack_size==b.stack_size &&
+               a.ready==b.ready && a.running==b.running &&
+               same_context(a.context,b.context) &&
+               a.waiting_semaphore==b.waiting_semaphore && a.sleeping==b.sleeping &&
+               a.wakeup_count==b.wakeup_count && a.delay_until==b.delay_until &&
+               a.vblank_wait==b.vblank_wait && a.timer_order==b.timer_order &&
+               a.started==b.started && a.waiting_umd==b.waiting_umd &&
+               a.waiting_controller==b.waiting_controller;
+    }
     bool valid_switch_call(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx) const {
-        return !pending_handoff && !pending_idle_sleep && !pending_idle_delay && !pending_idle_controller && !pending_idle_semaphore && can_handoff && can_handoff() && ctx.gpr[31] &&
+        return !has_pending_transition() && can_handoff && can_handoff() && ctx.gpr[31] &&
             !(ctx.gpr[31]&3) && rt.memory().contains(ctx.gpr[31],4);
     }
     bool request_wait(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,WaitKind kind,std::uint32_t resource=0) {
@@ -140,7 +157,7 @@ struct ThreadServices {
     bool wake_semaphore_waiter(psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx,
                                std::uint32_t id,std::uint32_t semaphore) {
         const auto from=current_id(); const auto found=threads.find(id);
-        if (!allow_wait_switches || !from || pending_handoff || pending_idle_controller || pending_idle_semaphore || found==threads.end() ||
+        if (!allow_wait_switches || !from || has_pending_transition() || found==threads.end() ||
             found->second.running || found->second.ready || found->second.sleeping || found->second.delay_until || found->second.waiting_umd || found->second.waiting_controller ||
             found->second.waiting_semaphore!=semaphore ||
             std::find(ready_queue.begin(),ready_queue.end(),id)!=ready_queue.end()) {
@@ -186,7 +203,7 @@ struct ThreadServices {
         runtime.register_hle("ThreadManForUser",0xd59ead2f,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {
                 const auto from=current_id(); const auto id=ctx.gpr[4];
-                if (!from || pending_handoff || pending_idle_controller || pending_idle_semaphore) { rt.stop("WakeupThread requires known scheduling state"); return; }
+                if (!from || has_pending_transition()) { rt.stop("WakeupThread requires known scheduling state"); return; }
                 if (id==*from) { ctx.set_gpr(2,0x80020197); return; }
                 const auto found=threads.find(id);
                 if (found==threads.end()) { ctx.set_gpr(2,0x80020198); return; }
@@ -255,11 +272,27 @@ struct ThreadServices {
         }
         return true;
     }
-    // A ready-peer wait reuses the stricter timed-result preflight. The opt-in
-    // idle-reader path creates no timer and validates its own idle state.
+    // Ready-peer and idle-reader controller waits consume no timer or timer_serial.
     bool can_request_controller_wait(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &ctx) const {
-        if(best_ready())return can_request_timed_result(rt,ctx,1);
-        const auto from=current_id();
+        const auto from=current_id(),to=best_ready();
+        if(to){
+            if (!allow_wait_switches || !from || *from==*to ||
+                !valid_switch_call(rt,ctx) || !has_pending_callbacks || has_pending_callbacks(*from) ||
+                !threads.at(*from).started || !threads.at(*to).started ||
+                ready_queue.empty() || ready_id!=ready_queue.front()) return false;
+            std::set<std::uint32_t> queued;
+            for (const auto id:ready_queue) if (!queued.insert(id).second) return false;
+            unsigned timers=0; std::set<std::uint64_t> orders;
+            for (const auto &[id,t]:threads) {
+                const unsigned active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
+                    unsigned(t.waiting_semaphore.has_value())+unsigned(t.delay_until.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller);
+                if (active>1 || (active && !t.started) || (t.vblank_wait && !t.delay_until) ||
+                    t.ready!=queued.contains(id)) return false;
+                if (t.delay_until && (*t.delay_until<=virtual_us || !t.timer_order || t.timer_order>timer_serial ||
+                    !orders.insert(t.timer_order).second || (++timers>1 && !allow_multiple_timers))) return false;
+            }
+            return true;
+        }
         if(!allow_idle_controller || !allow_wait_switches || !from || !ready_queue.empty() || ready_id ||
            !valid_switch_call(rt,ctx) || !threads.at(*from).started || !has_pending_callbacks)return false;
         unsigned timers=0;std::set<std::uint64_t> orders;
@@ -683,6 +716,7 @@ struct ThreadServices {
             [this](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
                 if(pending_idle_controller){rt.stop("Unconsumed controller idle wait");return;}
                 if(pending_idle_semaphore){rt.stop("Unconsumed semaphore idle wait");return;}
+                if (pending_idle_sleep || pending_idle_delay) { rt.stop("Unconsumed idle wait"); return; }
                 if (pending_handoff) { rt.stop("Unconsumed priority handoff"); return; }
                 const auto id=ctx.gpr[4];
                 auto found=threads.find(id);

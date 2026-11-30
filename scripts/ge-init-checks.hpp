@@ -108,35 +108,21 @@ struct GeInitChecks {
 #ifdef FF4_GE_LIST_SYNC_PROBE
         require(executing && threads,"ListSync requires processed list and actual thread state");
         syncing=true;sync_cpu=expected;sync_ram=ram;
-        rt.register_hle("sceGe_user",0x03444eb4,[owned=state_lists.state,calls=sync_calls,threads](auto &runtime,auto &cpu){
-            // This profile has no dispatch-suspension handler or interrupt
-            // delivery. Admit only its verified ordinary worker call site.
-            if(threads->current_id()!=0x109 || !threads->threads.at(0x109).started ||
-               !threads->valid_switch_call(runtime,cpu) || threads->pending_handoff ||
-               threads->pending_idle_sleep || threads->pending_idle_delay || threads->pending_idle_controller ||
-               cpu.pc!=0x08a2f650 || cpu.gpr[31]!=0x08a0ea30 || cpu.gpr[29]!=0x09fabe40){
-                runtime.stop("Unsupported native GE ListSync worker context");return;
-            }
-            unsigned result=0xffffffff;std::string error;
-            if(!GeStateListServices::completed_sync_result(*owned,cpu.gpr[4],cpu.gpr[5],
-                {GeStateListServices::SyncTiming::DiagnosticSynchronousNoCharge,true,false},result,error)){
-                runtime.stop(error);return;
-            }
-            runtime.memory().memory_barrier();++*calls;cpu.set_gpr(2,result);
-        });
+        auto sync_context=[threads](psprecomp::Runtime &runtime,const psprecomp::AllegrexContext &cpu){
+            const auto owner=threads?threads->current_id():std::optional<std::uint32_t>{};
+            if(!owner || !threads->threads.at(*owner).started || threads->has_pending_transition())
+                return GeStateListServices::SyncContext{GeStateListServices::SyncTiming::Unknown,false,true};
+            const bool can_wait=threads->valid_switch_call(runtime,cpu);
+            return GeStateListServices::SyncContext{
+                GeStateListServices::SyncTiming::DiagnosticSynchronousNoCharge,can_wait,!can_wait};
+        };
+        GeStateListServices::bind_list_sync(rt,state_lists.state,sync_context);
         expected.set_gpr(2,0);expected.set_gpr(4,0);expected.set_gpr(31,0x08a0ea38);expected.pc=0x08a2f680;
 #endif
 #ifdef FF4_GE_DRAW_SYNC_PROBE
         require(syncing && threads,"DrawSync requires native ListSync and thread state");
         drawing=true;draw_cpu=expected;draw_ram=ram;
-        rt.register_hle("sceGe_user",0xb287bd61,[owned=state_lists.state,calls=draw_calls,threads](auto &runtime,auto &cpu){
-            if(threads->current_id()!=0x109 || !threads->threads.at(0x109).started || !threads->valid_switch_call(runtime,cpu) ||
-               cpu.pc!=0x08a2f680 || cpu.gpr[31]!=0x08a0ea38 || cpu.gpr[29]!=0x09fabe40){runtime.stop("Unsupported native GE DrawSync worker context");return;}
-            unsigned result=0xffffffff;std::string error;
-            if(!GeStateListServices::completed_draw_sync(*owned,cpu.gpr[4],
-                {GeStateListServices::SyncTiming::DiagnosticSynchronousNoCharge,true,false},result,error)){runtime.stop(error);return;}
-            runtime.memory().memory_barrier();++*calls;cpu.set_gpr(2,result);
-        });
+        GeStateListServices::bind_draw_sync(rt,state_lists.state,sync_context);
         put(0x08af6180,1);expected.set_gpr(2,0);expected.set_gpr(3,0);expected.set_gpr(4,0);expected.set_gpr(5,0x08afe340);
         expected.set_gpr(6,rt.memory().load32(0x08ac9ce0));
         for(unsigned r=16;r<=19;++r)expected.set_gpr(r,original.gpr[r]);
@@ -166,11 +152,11 @@ struct GeInitChecks {
     void observe_import(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu){
         if(start_checks){start_checks->observe_import(rt,cpu);return;}
         if(draw_pending){auto published=draw_cpu;published.set_gpr(2,0);
-            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==draw_ram && rt.memory().vram_bytes()==vram && *draw_calls==1,"DrawSync return complete CPU/RAM/VRAM");
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==draw_ram && rt.memory().vram_bytes()==vram && state_lists.state->draw_syncs==1,"DrawSync return complete CPU/RAM/VRAM");
             verify_state_list();++draw_publications;draw_pending=false;return;
         }
         if(sync_pending){auto published=sync_cpu;published.set_gpr(2,0);
-            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==sync_ram && rt.memory().vram_bytes()==vram && *sync_calls==1,"ListSync return complete CPU/RAM/VRAM");
+            require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==sync_ram && rt.memory().vram_bytes()==vram && state_lists.state->list_syncs==1,"ListSync return complete CPU/RAM/VRAM");
             verify_state_list();++sync_publications;sync_pending=false;return;
         }
         if(list_pending){auto published=list_cpu;published.set_gpr(2,0x35000000);
@@ -179,7 +165,7 @@ struct GeInitChecks {
         }
         if(callback_pending){auto published=callback_cpu;published.set_gpr(2,0);
             require(ThreadServices::same_context(cpu,published) && rt.memory().bytes()==callback_ram && rt.memory().vram_bytes()==vram,"GE callback return complete CPU/RAM/VRAM");
-            require(callbacks.state->slots[0]==GeCallbackServices::Descriptor{0x08a0fe68,0x08af6150,0x08a0fee8,0x08af6150},"retained original GE callback descriptor");
+            require(callbacks.state->slots[0]==GeCallbackServices::Descriptor{0x08a0fe68,0x08af6150,0x08a0fee8,0x08af6150,callback_cpu.gpr[28]},"retained original GE callback descriptor");
             ++callback_publications;callback_pending=false;return;
         }
         if(flag_pending){auto published=flag_cpu;published.set_gpr(2,0x6000);
@@ -194,7 +180,7 @@ struct GeInitChecks {
     }
     void verify_state_list(){
         const auto &state=*state_lists.state;const auto &registers=state.registers;
-        require(state.lists.size()==1 && state.lists.at(0x35000000)==GeStateListServices::List{0x08ab50a0,0x08ab53f0,212,true,true,drawing && *draw_calls==1},"actual FINISH END list record and retirement");
+        require(state.lists.size()==1 && state.lists.at(0x35000000)==GeStateListServices::List{0x08ab50a0,0x08ab53f0,212,true,true,drawing && state.draw_syncs==1},"actual FINISH END list record and retirement");
         unsigned defined=0;
         for(unsigned command=0;command<256;++command)if(registers.commands[command]){
             ++defined;const bool cursor=command==0x2a || command==0x3a || command==0x3c || command==0x3e || command==0x40;
@@ -210,8 +196,8 @@ struct GeInitChecks {
         if(start_checks){start_checks->verify(rt);return;}
         require(requests==unsigned(query) && publications==unsigned(query) && service.state->queries==unsigned(query) && !service.state->refused && !pending,"query binding and call counts");
         require(resets==unsigned(resetting),"one original GU reset");
-        require(draw_requests==unsigned(drawing) && draw_publications==unsigned(drawing) && *draw_calls==unsigned(drawing) && !draw_pending,"DrawSync call counts");
-        require(sync_requests==unsigned(syncing) && sync_publications==unsigned(syncing) && *sync_calls==unsigned(syncing) && !sync_pending,"ListSync call counts");
+        require(draw_requests==unsigned(drawing) && draw_publications==unsigned(drawing) && state_lists.state->draw_syncs==unsigned(drawing) && !draw_pending,"DrawSync call counts");
+        require(sync_requests==unsigned(syncing) && sync_publications==unsigned(syncing) && state_lists.state->list_syncs==unsigned(syncing) && !sync_pending,"ListSync call counts");
         require(list_requests==unsigned(executing) && list_publications==unsigned(executing) && !list_pending && state_lists.state->submissions==unsigned(executing) && !state_lists.state->refused && state_lists.state->next_id==0x35000000+unsigned(executing),"GE state-list execution counts");
         if(executing)verify_state_list();
         require(callback_requests==unsigned(registering) && callback_publications==unsigned(registering) && !callback_pending && callbacks.state->registrations==unsigned(registering) && !callbacks.state->refused,"GE callback registration counts");

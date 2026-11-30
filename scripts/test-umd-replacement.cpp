@@ -19,5 +19,11 @@ int main() {
         check(rt.stop_reason()=="UMD replacement policy trace capacity exhausted" && policy.calls==4096 &&
               ff4::ThreadServices::same_context(rt.cpu(),before));
     }
+    {
+        psprecomp::Runtime rt; std::shared_ptr<ff4::UmdReplacementServices::State> retained;
+        { ff4::UmdReplacementServices temporary; temporary.permitted=true; retained=temporary.state; temporary.bind(rt); }
+        rt.cpu().gpr[2]=0xfeed; rt.invoke_import("sceUmdUser",0x87533940,rt.cpu());
+        check(!rt.stopped() && rt.cpu().gpr[2]==0 && !retained->permitted && retained->calls==1 && retained->transitions==1);
+    }
     std::cout << "UMD prohibit real policy transition, idempotence, full CPU/NaN and memory preservation, capacity refusal tests passed\n";
 }

@@ -63,8 +63,20 @@ int main() {
               "pending notification/time/context/failure/interrupt/identity refusal must be read-only");
     }
     {
-        Fixture f; check(!f.continuation.arm(f.rt,f.threads,f.callbacks,0x08820004) &&
-                         !f.continuation.saved && f.callbacks.pending_for(0x100),"incorrect import boundary refused");
+        Fixture f; const auto before_reason=f.rt.stop_reason();
+        check(!f.continuation.arm(f.rt,f.threads,f.callbacks,0x08820004) &&
+              !f.continuation.saved && f.callbacks.pending_for(0x100) &&
+              f.rt.stop_reason()==before_reason,"incorrect import boundary refused without clobbering stop reason");
+    }
+    for (unsigned fault=0;fault<5;++fault) {
+        Fixture f; const auto before_reason=f.rt.stop_reason();
+        if (fault==0) f.threads.pending_idle_sleep=0x100;
+        if (fault==1) f.threads.pending_idle_delay=ff4::ThreadServices::IdleDelay{0x100,1000,1};
+        if (fault==2) f.threads.pending_idle_controller=0x100;
+        if (fault==3) f.threads.pending_idle_semaphore=ff4::ThreadServices::IdleSemaphore{0x100,0x4000};
+        if (fault==4) f.threads.threads.at(0x100).waiting_controller=true;
+        check(!f.arm() && !f.continuation.saved && f.rt.stop_reason()==before_reason,
+              "pending idle transition or waiting_controller refused cleanly");
     }
     std::cout << "Callback vblank continuation, preserved deadline, blocked owner, one-shot scheduling and refusal tests passed\n";
 }

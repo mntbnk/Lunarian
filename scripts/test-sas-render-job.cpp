@@ -84,6 +84,27 @@ int main(){try{
     check(ram()==before_mix && states==completed,"input-mix preparation must not overwrite existing samples");
     job.complete(caller,900);
     check(mem.load16(out)==16884 && mem.load16(out+2)==16884,"completion must mix existing input samples at requested gains");
+    {
+        // Default voice volumes (including nonzero wet sends) must render cleanly
+        // in stereo-dry mode when effects.wet is false, and re-setting the same
+        // VAG (source, bytes, loop) must reset decoder cursor instead of no-oping.
+        psprecomp::Runtime dry_rt;ff4::SasCoreServices dry_svc;dry_svc.enable_guarded_probe_core();dry_svc.bind(dry_rt);
+        auto &dm=dry_rt.memory();dm.store8(source,0);dm.store8(source+1,3);for(unsigned i=2;i<16;++i)dm.store8(source+i,0x44);
+        auto invoke=[&](unsigned nid,std::array<unsigned,5> args){
+            for(unsigned i=0;i<5;++i)dry_rt.cpu().set_gpr(4+i,args[i]);
+            dry_rt.invoke_import("sceSasCore",nid,dry_rt.cpu());
+            check(!dry_rt.stopped() && dry_rt.cpu().gpr[2]==0,"M5 dry SAS call");
+        };
+        invoke(0x42778a9f,{core,64,32,0,44100});
+        invoke(0x99944089,{core,0,source,16,1}); // default volumes {0x1000,0x1000,0x1000,0x1000}
+        invoke(0x019b25eb,{core,0,15,E::maximum,0});
+        invoke(0x5f9529f6,{core,0,E::maximum,0,0});
+        invoke(0x76f01aca,{core,0,0,0,0});
+        J dry_job;dry_job.prepare(dry_rt,dry_svc,core,caller,{out,64},0,400);dry_job.complete(caller,400);
+        check(dry_svc.state->cores.at(core).mixer.status(0).cursor==31,"default voice volumes render in stereo-dry when wet is disabled");
+        invoke(0x99944089,{core,0,source,16,1});
+        check(dry_svc.state->cores.at(core).mixer.status(0).cursor==0,"sceSasSetVoice with same (source,bytes,loop) resets voice decoder");
+    }
     std::cout<<"Exclusive SAS render-job tests passed: real staged VAG PCM, deadline/owner/context guards, pending service refusals, exact output/voice/CPU commit, rollback/cancel\n";
     std::cout<<"Caller, held-lock bytes and deadline are explicit fixtures. No PSP scheduler/render import, automatic resume, Windows audio or normal-boot advance\n";
 }catch(const std::exception &e){std::cerr<<"SAS RENDER JOB FAILURE: "<<e.what()<<'\n';return 1;}}

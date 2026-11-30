@@ -32,8 +32,14 @@ public:
         if(staged.position_==28)staged.load_block(memory);
         if(staged.ended_){*this=staged;return std::nullopt;}
         const auto value=staged.buffer_[staged.position_++];
-        if(staged.position_==28 && staged.offset_==staged.bytes_ && !staged.pending_loop_)
-            staged.ended_=true;
+        if(staged.position_==28) {
+            if(staged.end_after_block_ || (staged.offset_==staged.bytes_ && !staged.pending_loop_))
+                staged.ended_=true;
+            else if(!staged.pending_loop_ && staged.offset_+16<=staged.bytes_ &&
+                    memory.contains(staged.address_,staged.bytes_) &&
+                    memory.load8(staged.address_+staged.offset_+1)==7)
+                staged.ended_=true;
+        }
         *this=staged;return value;
     }
     bool ended()const{return ended_;}
@@ -43,7 +49,7 @@ private:
     std::array<std::int16_t,28> buffer_{};
     std::uint32_t position_=28;
     std::int32_t previous_=0,older_=0;
-    bool loop_=false,pending_loop_=false,ended_=false;
+    bool loop_=false,pending_loop_=false,end_after_block_=false,ended_=false;
     void load_block(const psprecomp::GuestMemory &memory) {
         if(pending_loop_){offset_=loop_offset_;pending_loop_=false;}
         if(offset_==bytes_){ended_=true;return;}
@@ -59,6 +65,7 @@ private:
         if(predictor>=5)throw std::runtime_error("VAG predictor unsupported");
         if(flags==6)loop_offset_=offset_;
         pending_loop_=flags==3 && loop_;
+        end_after_block_=flags==3 && !loop_;
         constexpr std::array<std::array<int,2>,5> weights{{{0,0},{60,0},{115,-52},{98,-55},{122,-60}}};
         for(unsigned sample=0;sample<28;++sample) {
             const auto packed=memory.load8(block+2+sample/2);

@@ -97,6 +97,10 @@ int main(){try{
         }
         f.unchanged_wake_refusal();
     }
+    {Fixture f;f.service.state->can_read=[t=f.threads](std::uint32_t reader){return reader==0x100 && t->can_handoff && t->can_handoff();};
+     f.idle();f.deliver();
+     check(f.threads->current_id()==0x101 && f.service.complete_idle_wait(f.rt) && f.threads->current_id()==0x100 &&
+           f.service.state->wakes==1,"reader-scoped can_read wakes parked reader while peer is current_id");}
     {Fixture f;f.park();f.rt.cpu().gpr[4]=0x100;const auto before=f.rt.cpu();
      f.rt.invoke_import("ThreadManForUser",0xd59ead2f,f.rt.cpu());
      check(f.rt.stop_reason()=="Unsupported wake credit target state" && ff4::ThreadServices::same_context(before,f.rt.cpu()) &&

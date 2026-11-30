@@ -20,7 +20,11 @@ public:
     ~WindowsKeyboardInput(){if(hwnd_)DestroyWindow(hwnd_);}
     WindowsKeyboardInput(const WindowsKeyboardInput &)=delete;
     WindowsKeyboardInput &operator=(const WindowsKeyboardInput &)=delete;
-    void pump(){MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}}
+    void pump(){
+        if(!hwnd_)return;
+        MSG message{};
+        while(hwnd_ && PeekMessageW(&message,hwnd_,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    }
     std::optional<ControllerSamples::Input> snapshot(){
         pump();auto result=state_.snapshot(hwnd_ && GetForegroundWindow()==hwnd_ && GetFocus()==hwnd_);
         const bool changed=bool(last_)!=bool(result) || (last_ && result &&
@@ -40,12 +44,27 @@ private:
         switch(message){
             case WM_SETFOCUS:self->state_.focus(true);return 0;
             case WM_KILLFOCUS:self->state_.focus(false);self->last_.reset();InvalidateRect(window,nullptr,TRUE);return 0;
-            case WM_KEYDOWN:
-                if(self->state_.key(static_cast<unsigned>(w),true)){++self->downs_;
-                    self->last_down_=self->state_.snapshot(GetForegroundWindow()==window && GetFocus()==window);InvalidateRect(window,nullptr,TRUE);}
-                return 0;
+            case WM_KEYDOWN:case WM_SYSKEYDOWN:{
+                const bool repeat=(l&(1LL<<30))!=0;
+                if(self->state_.key(static_cast<unsigned>(w),true)){
+                    if(!repeat){
+                        ++self->downs_;
+                        self->last_=self->state_.snapshot(GetForegroundWindow()==window && GetFocus()==window);
+                        self->last_down_=self->last_;
+                        InvalidateRect(window,nullptr,TRUE);
+                    }
+                    return 0;
+                }
+                return DefWindowProcW(window,message,w,l);
+            }
             case WM_KEYUP:case WM_SYSKEYUP:
-                if(self->state_.key(static_cast<unsigned>(w),false)){++self->ups_;InvalidateRect(window,nullptr,TRUE);}return 0;
+                if(self->state_.key(static_cast<unsigned>(w),false)){
+                    ++self->ups_;
+                    self->last_=self->state_.snapshot(GetForegroundWindow()==window && GetFocus()==window);
+                    InvalidateRect(window,nullptr,TRUE);
+                    return 0;
+                }
+                return DefWindowProcW(window,message,w,l);
             case WM_CLOSE:DestroyWindow(window);return 0;
             case WM_NCDESTROY:self->state_.close();self->hwnd_=nullptr;SetWindowLongPtrW(window,GWLP_USERDATA,0);return DefWindowProcW(window,message,w,l);
             case WM_PAINT:{PAINTSTRUCT paint{};const auto dc=BeginPaint(window,&paint);RECT rect{};GetClientRect(window,&rect);InflateRect(&rect,-18,-14);

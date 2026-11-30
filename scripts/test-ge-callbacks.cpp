@@ -27,9 +27,9 @@ struct Fixture {
 };
 int main(){try{
     Fixture f;f.call(Fixture::address,0);
-    check(f.service.state->slots[0]==ff4::GeCallbackServices::Descriptor{0x08802000,0xdeadbeef,0x08803000,0xffffffff},"four retained descriptor words");
+    check(f.service.state->slots[0]==ff4::GeCallbackServices::Descriptor{0x08802000,0xdeadbeef,0x08803000,0xffffffff,f.rt.cpu().gpr[28]},"four retained descriptor words and $gp");
     f.descriptor({0,0,0,0});f.call(Fixture::address|0x40000000,1);
-    check(f.service.state->slots[0]->signal_argument==0xdeadbeef && f.service.state->slots[1]==ff4::GeCallbackServices::Descriptor{},"snapshot independent of guest edits and null handlers");
+    check(f.service.state->slots[0]->signal_argument==0xdeadbeef && f.service.state->slots[1]==ff4::GeCallbackServices::Descriptor{0,0,0,0,f.rt.cpu().gpr[28]},"snapshot independent of guest edits and null handlers");
     for(unsigned i=2;i<16;++i)f.call(Fixture::address,i);
     f.call(Fixture::address,0,true);check(f.service.state->refused==1,"capacity refused");
     for(const auto pointer:{0u,0xffffffffu,Fixture::address+1,0x09fffffcu}){Fixture invalid;invalid.call(pointer,0,true);}

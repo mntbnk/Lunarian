@@ -31,6 +31,7 @@ public:
         Layout layout=Layout::stereo_dry;
         bool include_input=false;
         std::uint32_t input_left=0x1000,input_right=0x1000;
+        bool ignore_wet_sends=false;
     };
     void configure(const psprecomp::GuestMemory &memory,std::size_t index,std::uint32_t address,
                    std::uint32_t samples,std::int32_t loop_start=-1) {
@@ -62,7 +63,6 @@ public:
         valid_index(index);auto voice=voices_[index];
         if(!voice.is_vag || !voice.status.configured || !voice.status.playing || voice.start_delay || !voice.envelope.status().configured)
             throw std::runtime_error("SAS active VAG replacement state unsupported");
-        if(matches_vag_source(index,address,bytes,loop))return;
         VagDecoder decoder;decoder.configure(memory,address,bytes,loop);
         voice.vag=decoder;voice.address=address;voice.encoded_bytes=bytes;voice.vag_loop=loop;voice.status.cursor=0;
         voices_[index]=voice;
@@ -154,7 +154,7 @@ private:
             if(!memory.contains(voice.address,source_bytes) ||
                overlaps(voice.address,source_bytes,output.address,output_bytes))
                 throw std::runtime_error("SAS PCM active source/output range unsupported");
-            if(output.layout==Layout::stereo_dry && (voice.volumes.send_left || voice.volumes.send_right))
+            if(output.layout==Layout::stereo_dry && !output.ignore_wet_sends && (voice.volumes.send_left || voice.volumes.send_right))
                 throw std::runtime_error("SAS PCM wet effect processing unavailable");
         }
         // Allocate and validate before mutation. Render from staged voice state

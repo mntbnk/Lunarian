@@ -14,7 +14,8 @@ struct DisplayFramebufferServices {
         rt.register_hle("sceDisplay",0x289d82fe,[owned=state,lcd=mode,scheduler=&threads](auto &runtime,auto &cpu){
             auto refuse=[&](const char *why){++owned->refused;runtime.stop(why);};
             const auto owner=scheduler->current_id();
-            if(!owner || !scheduler->threads.at(*owner).started || !scheduler->valid_switch_call(runtime,cpu) ||
+            if(!owner || !scheduler->threads.at(*owner).started || scheduler->has_pending_transition() ||
+                !cpu.gpr[31] || (cpu.gpr[31]&3) || !runtime.memory().contains(cpu.gpr[31],4) ||
                 !lcd || !lcd->mode || lcd->pending || *lcd->mode!=DisplayModeServices::Mode{0,480,272}){
                 refuse("Framebuffer mode/caller unavailable");return;
             }
@@ -26,7 +27,13 @@ struct DisplayFramebufferServices {
                     std::uint64_t(psprecomp::GuestMemory::kVramPhysicalBase)+psprecomp::GuestMemory::kVramSize ||
                 !runtime.memory().contains(address,static_cast<std::size_t>(bytes))){refuse("Framebuffer deferred VRAM/format/stride path unsupported");return;}
             const auto deadline=ThreadServices::next_vblank_deadline(scheduler->virtual_us);
-            if(!deadline || owned->requests>=8192 || (owned->pending && (owned->pending->deadline<=scheduler->virtual_us || owned->pending->deadline!=*deadline))){
+            if(!deadline){
+                refuse("Framebuffer pending latch/deadline unsupported");return;
+            }
+            if(owned->pending && owned->pending->deadline<=scheduler->virtual_us){
+                if(owned->pending->mode!=*lcd->mode){refuse("Framebuffer pending latch/deadline unsupported");return;}
+                owned->current=owned->pending->buffer;owned->pending.reset();++owned->latches;
+            }else if(owned->pending && owned->pending->deadline!=*deadline){
                 refuse("Framebuffer pending latch/deadline unsupported");return;
             }
             // Repeated requests before the same vblank replace the pending

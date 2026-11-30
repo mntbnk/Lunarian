@@ -41,7 +41,7 @@ struct SystemCallbackServices {
                     if (slot==power_slots.size()) { ctx.set_gpr(2,0x80000022); return; }
                 } else if (power_slots[slot]) { ctx.set_gpr(2,0x80000020); return; }
                 if (battery_percent>100) { rt.stop("Unsupported virtual battery percentage"); return; }
-                const auto status=(ac_power?0x1000u:0u)|(battery_exists?0x80u:0u)|battery_percent;
+                const auto status=(ac_power?0x1000u:0u)|(battery_exists?(0x80u|battery_percent):0u);
                 if (!callbacks.queue_notification(rt,id,status)) return;
                 power_slots[slot]=id; ++power_registrations;
                 ctx.set_gpr(2,automatic?slot:0);

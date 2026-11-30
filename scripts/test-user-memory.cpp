@@ -37,5 +37,20 @@ int main() {
     cpu.gpr[4]=0xdeadbeef;
     rt.invoke_import("SysMemUserForUser",0x9d9a5ba1,cpu);
     check(rt.stopped());
+    {
+        ff4::UserMemory g{0x08820000,0x08830000};
+        ff4::PartitionServices s{g}; psprecomp::Runtime r; s.bind(r);
+        psprecomp::AllegrexContext c{}; c.gpr[4]=2; c.gpr[5]=0; c.gpr[6]=3; c.gpr[7]=0x100; c.gpr[8]=0x100;
+        r.invoke_import("SysMemUserForUser",0x237dbd4f,c);
+        check(r.stopped() && r.stop_reason()=="Unsupported partition name pointer" && s.handles.empty());
+    }
+    {
+        ff4::UserMemory g{0x08820000,0x08830000};
+        ff4::PartitionServices s{g}; s.next_id=0x2000; psprecomp::Runtime r; s.bind(r);
+        r.memory().store32(0x08810000,0x00747374);
+        psprecomp::AllegrexContext c{}; c.gpr[4]=2; c.gpr[5]=0x08810000; c.gpr[6]=3; c.gpr[7]=0x100; c.gpr[8]=0x100;
+        r.invoke_import("SysMemUserForUser",0x237dbd4f,c);
+        check(r.stopped() && r.stop_reason()=="Diagnostic partition ID capacity exhausted" && s.handles.empty() && g.blocks.empty());
+    }
     std::cout << "Shared allocator: collision, overflow, alignment, exhaustion, reuse and handle tests passed\n";
 }

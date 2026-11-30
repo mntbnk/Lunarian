@@ -24,7 +24,7 @@ struct CallbackDispatch {
                std::uint32_t id,const std::string &boundary) {
         const auto found=callbacks.objects.find(id); const auto owner=threads.current_id();
         if (active || !rt.stopped() || rt.stop_reason()!=boundary || !owner ||
-            threads.pending_handoff || !threads.can_handoff || !threads.can_handoff() ||
+            threads.has_pending_transition() || !threads.can_handoff || !threads.can_handoff() ||
             found==callbacks.objects.end() || found->second.owner!=*owner ||
             !callbacks.owned.contains(*owner) ||
             std::find(callbacks.owned.at(*owner).begin(),callbacks.owned.at(*owner).end(),id)==callbacks.owned.at(*owner).end() ||
@@ -55,7 +55,7 @@ struct CallbackDispatch {
         if (rt.stopped() && rt.stop_reason()!="Callback probe body returned") return false;
         if (!active || !rt.stopped() ||
             rt.cpu().pc!=return_pc || rt.cpu().gpr[29]!=active->sp ||
-            threads.current_id()!=active->owner || threads.pending_handoff ||
+            threads.current_id()!=active->owner || threads.has_pending_transition() ||
             !psprecomp::runtime_execution_context_matches(active->identity)) {
             rt.stop("Unsupported callback probe return/context state"); return false;
         }

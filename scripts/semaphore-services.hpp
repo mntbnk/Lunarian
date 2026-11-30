@@ -33,6 +33,16 @@ struct SemaphoreServices {
         if (!threads.request_wait(rt,ctx,ThreadServices::WaitKind::semaphore,found->first)) return;
         semaphore.waiters.push_back(*id); ++blocks;
     }
+    bool cancel_pending_wait(std::uint32_t semaphore_id,std::uint32_t waiter_id) {
+        const auto found=objects.find(semaphore_id);
+        if (found==objects.end()) return false;
+        auto &waiters=found->second.waiters;
+        const auto it=std::find(waiters.begin(),waiters.end(),waiter_id);
+        if (it==waiters.end()) return false;
+        waiters.erase(it);
+        if (blocks) --blocks;
+        return true;
+    }
     void bind(psprecomp::Runtime &rt) {
         rt.register_hle("ThreadManForUser",0xd6da4ba1,
             [this](psprecomp::Runtime &rt,psprecomp::AllegrexContext &ctx) {

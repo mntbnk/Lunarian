@@ -73,7 +73,7 @@ public:
         for(const auto &[id,t]:threads.threads){
             const auto active=unsigned(t.running)+unsigned(t.ready)+unsigned(t.sleeping)+
                 unsigned(t.waiting_semaphore.has_value())+unsigned(t.waiting_umd.has_value())+unsigned(t.waiting_controller)+unsigned(t.delay_until.has_value());
-            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) || (semaphore && t.waiting_controller) ||
+            if(active>1 || (active && !t.started) || t.ready || (t.running && id!=*owner) || ((semaphore || vblank) && t.waiting_controller) ||
                (t.vblank_wait && !t.delay_until) || threads.has_pending_callbacks(id))return false;
             if(t.delay_until && ((*t.delay_until<=*next_) || !t.timer_order || t.timer_order>threads.timer_serial ||
                !orders.insert(t.timer_order).second || (++timers>1 && !threads.allow_multiple_timers)))return false;

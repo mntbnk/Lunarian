@@ -33,7 +33,9 @@ inline std::vector<SasObjectReference> sas_object_references(
             if(!low_site)throw std::runtime_error("Unpaired HI16 relocation in object audit");
             paired_lows.insert(low_site->patch_address);
             const auto low=psprecomp::decode_allegrex(memory.load32(low_site->patch_address));
-            const auto value=((word&0xffffu)<<16)+static_cast<std::uint32_t>(static_cast<std::int32_t>(low.immediate));
+            const auto value=(low.kind==psprecomp::OpcodeKind::Ori)
+                ?(((word&0xffffu)<<16)|static_cast<std::uint16_t>(low.immediate))
+                :(((word&0xffffu)<<16)+static_cast<std::uint32_t>(static_cast<std::int32_t>(low.immediate)));
             if(const auto offset=sas_object_offset(value))result.push_back({site.patch_address,low_site->patch_address,value,*offset,false,
                 high.kind==psprecomp::OpcodeKind::Lui && high.rt==low.rs,false,low.mnemonic});
         }
@@ -43,7 +45,9 @@ inline std::vector<SasObjectReference> sas_object_references(
     // since their actual reaching high register value is not established.
     for(const auto &site:sites)if(site.type==6 && !paired_lows.contains(site.patch_address)){
         const auto low=psprecomp::decode_allegrex(memory.load32(site.patch_address));
-        const auto possible=0x08b10000u+static_cast<std::uint32_t>(static_cast<std::int32_t>(low.immediate));
+        const auto possible=(low.kind==psprecomp::OpcodeKind::Ori)
+            ?(0x08b00000u|static_cast<std::uint16_t>(low.immediate))
+            :(0x08b10000u+static_cast<std::uint32_t>(static_cast<std::int32_t>(low.immediate)));
         if(const auto offset=sas_object_offset(possible))result.push_back({0,site.patch_address,possible,*offset,false,false,true,low.mnemonic});
     }
     return result;

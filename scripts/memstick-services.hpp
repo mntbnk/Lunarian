@@ -50,7 +50,8 @@ struct MemoryStickServices {
         const auto output=rt.memory().load32(input);
         if((output&3) || !main_range(rt,output,20)) {rt.stop("Storage capacity output range unsupported");return;}
         const auto a=psprecomp::GuestMemory::canonical(input),b=psprecomp::GuestMemory::canonical(output),name=psprecomp::GuestMemory::canonical(ctx.gpr[4]);
-        if((b<a+4 && a<b+20) || (b<name+5 && name<b+20)) {rt.stop("Storage capacity buffer alias unsupported");return;}
+        const auto name_size=name_is(rt,ctx.gpr[4],"ms0:")?5u:8u;
+        if((b<a+4 && a<b+20) || (b<name+name_size && name<b+20)) {rt.stop("Storage capacity buffer alias unsupported");return;}
         StorageCapacity::Sample value{};
         try{value=capacity->sample();}
         catch(const std::exception &){rt.stop("Host storage capacity query failed");return;}
@@ -65,10 +66,7 @@ struct MemoryStickServices {
                 if(write_protected.has_value() && command==0x02425824 && (name_is(rt,name,"ms0:") || name_is(rt,name,"fatms0:"))){
                     protection_call(rt,ctx);return;
                 }
-                bool capacity_name=main_range(rt,name,5);
-                constexpr char ms[]="ms0:";
-                if(capacity_name)for(unsigned i=0;i<sizeof(ms);++i)capacity_name &= rt.memory().load8(name+i)==static_cast<std::uint8_t>(ms[i]);
-                if(capacity && command==0x02425818 && capacity_name){
+                if(capacity && command==0x02425818 && (name_is(rt,name,"ms0:") || name_is(rt,name,"fatms0:"))){
                     capacity_call(rt,ctx);return;
                 }
                 if (!rt.memory().contains(name,sizeof(device))) {
@@ -82,7 +80,7 @@ struct MemoryStickServices {
                 if (command!=0x02415821 || ctx.gpr[8] || ctx.gpr[9]) {
                     rt.stop("Unsupported Memory Stick devctl command/output"); return;
                 }
-                if (length<4 || !rt.memory().contains(input,length)) {
+                if (length<4 || (input&3) || !main_range(rt,input,length)) {
                     ctx.set_gpr(2,0x80010016); return;
                 }
                 const auto id=rt.memory().load32(input);

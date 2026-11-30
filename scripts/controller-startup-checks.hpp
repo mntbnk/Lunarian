@@ -36,6 +36,7 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
 #ifdef FF4_DEVMODULE_RETURN_PROBE
     ,std::shared_ptr<UtilityModuleServices::State> modules={}
 #endif
+    ,std::shared_ptr<ControllerConfigServices::State> shared_config={}
 ){
     (void)semaphores;
 #ifdef FF4_DISPLAY_MODE_WAIT_PROBE
@@ -54,10 +55,16 @@ inline void check_native_startup_read(psprecomp::Runtime &rt,ThreadServices &thr
     check(before.gpr[4]==sp && before.gpr[5]==8 && before.gpr[31]==0x0891de10,"actual read request");
     // Reference-style virtual-console initialization, not fixture keystrokes.
     // No modeled sampling event has happened yet; the first is at17502.
-    auto config=std::make_shared<ControllerConfigServices::State>();
+    auto config=shared_config?std::move(shared_config):std::make_shared<ControllerConfigServices::State>();
+#ifdef FF4_CONTROLLER_CONFIG_PROBE
+    check(config->mode==1 && config->cycle==0 && config->modes==1,"shared analog controller configuration from native setup");
+#endif
     auto samples=std::make_shared<ControllerSamples>(config,ControllerSamples::Input{0,128,128},0);
     ControllerSamplingClock clock(*samples,0);check(clock.next_deadline()>threads.virtual_us,"no missed sampling event");
-    ControllerReadServices reads(samples,[&threads]{return threads.current_id()==0x109 && threads.can_handoff && threads.can_handoff();});
+    ControllerReadServices reads(samples,[&threads](std::uint32_t reader){
+        const auto id=reader?std::optional<std::uint32_t>{reader}:threads.current_id();
+        return id==0x109 && threads.can_handoff && threads.can_handoff();
+    });
     reads.bind(rt);
     const auto bytes=rt.memory().bytes();std::vector<std::uint8_t> expected_ram(bytes.begin(),bytes.end());
     const auto base=psprecomp::GuestMemory::kPhysicalBase;

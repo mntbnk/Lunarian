@@ -98,6 +98,27 @@ int main(){try{
             "identity failures must preserve pending caller/core/RAM/clock");
         identity=17;f.render.latency_identity=[&]{return identity;};check(f.render.resume(),"restored diagnostic identity must permit completion");
     }
+    {
+        F f;f.policy();check(f.request(),"duplicate-request fixture");
+        check(!f.request() && f.rt.stop_reason()=="SAS exclusive idle render pending" && f.render.pending(),"duplicate request on same stopped runtime must not clobber stop reason");
+        f.threads.pending_idle_controller=id;check(!f.render.resume(),"pending_idle_controller must refuse resume");f.threads.pending_idle_controller.reset();
+        f.threads.pending_idle_semaphore=ff4::ThreadServices::IdleSemaphore{id,0x4000};check(!f.render.resume(),"pending_idle_semaphore must refuse resume");f.threads.pending_idle_semaphore.reset();
+        f.threads.threads.at(id).waiting_controller=true;check(!f.render.resume(),"mutated waiting_controller must refuse resume");f.threads.threads.at(id).waiting_controller=false;
+        f.render.latency={};check(!f.render.resume(),"cleared latency policy must refuse resume");f.policy();
+        check(f.render.resume(),"resume succeeds after restoring state");
+    }
+    {
+        F f;f.render.latency=[](const auto &)->std::optional<std::uint64_t>{throw std::runtime_error("boom");};
+        check(!f.request() && f.rt.stopped() && f.rt.stop_reason().find("boom")!=std::string::npos && !f.render.pending(),"throwing latency policy must stop cleanly");
+    }
+    {
+        F f;bool throw_id=false;
+        {ff4::SasIdleRender temporary(f.threads);temporary.latency=[](const auto &)->std::optional<std::uint64_t>{return 400;};
+            temporary.latency_identity=[&]()->std::optional<std::uint64_t>{if(throw_id)throw std::runtime_error("id boom");return 7;};
+            check(temporary.request(f.rt,f.services,core,{out,64}),"throwing-destructor fixture");
+            throw_id=true;}
+        check(f.rt.stopped() && f.rt.stop_reason()=="SAS idle destroyed with unresolved wait metadata","destructor with throwing/invalid wait must stop runtime instead of terminating");
+    }
     std::cout<<"Exclusive SAS idle-event tests passed: request guards, saved-thread wait/expiry/resume, context/clock/policy/state refusals, real PCM, cancellation and no duplicate event\n";
     std::cout<<"Unit thread records and 400us latency are fixtures; actual modeled thread creation/start and AOT caller flow are exercised separately\n";
 }catch(const std::exception &e){std::cerr<<"SAS IDLE EVENT FAILURE: "<<e.what()<<'\n';return 1;}}

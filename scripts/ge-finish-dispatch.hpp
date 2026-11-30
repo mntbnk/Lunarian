@@ -25,8 +25,7 @@ struct GeFinishDispatch {
                const GeCallbackServices::State &callbacks,unsigned sdk_version){
         const auto owner=threads.current_id();
         if(active || !rt.stopped() || rt.stop_reason()!="GE finish interrupt pending" || !owner || !ge.pending_finish ||
-            !irq.enabled || irq.in_interrupt || !threads.can_handoff || !threads.can_handoff() || threads.pending_handoff ||
-            threads.pending_idle_delay || threads.pending_idle_semaphore || threads.pending_idle_sleep || threads.pending_idle_controller ||
+            !irq.enabled || irq.in_interrupt || !threads.can_handoff || !threads.can_handoff() || threads.has_pending_transition() ||
             !rt.has_function(return_pc) || psprecomp::runtime_thread_uid()!=static_cast<std::int32_t>(*owner))return false;
         const auto event=*ge.pending_finish;const auto found=ge.lists.find(event.list_id);
         if(found==ge.lists.end() || found->second.completed || found->second.retired || !found->second.finish || found->second.next_pc!=event.end_pc+4 ||
@@ -41,12 +40,18 @@ struct GeFinishDispatch {
         active=Call{event,found->second,*owner,*base,sp,third,threads.virtual_us,rt.cpu(),psprecomp::capture_runtime_execution_context(),std::move(scratch)};
         irq.enabled=false;irq.in_interrupt=true;
         auto &cpu=rt.cpu();cpu.pc=event.descriptor.finish;cpu.set_gpr(4,event.token);cpu.set_gpr(5,event.descriptor.finish_argument);
-        cpu.set_gpr(6,third);cpu.set_gpr(29,sp);cpu.set_gpr(31,return_pc);return true;
+        cpu.set_gpr(6,third);cpu.set_gpr(28,event.descriptor.gp);cpu.set_gpr(29,sp);cpu.set_gpr(31,return_pc);return true;
+    }
+    bool abort(psprecomp::Runtime &rt,ThreadServices &threads,InterruptServices &irq){
+        if(!active || !threads.memory.blocks.contains(active->base) ||
+            threads.memory.blocks.at(active->base).owner!="ge/finish-interrupt" ||
+            threads.memory.blocks.at(active->base).size!=stack_size)return false;
+        rt.memory().copy_in(active->base,active->scratch);threads.memory.release(active->base);
+        rt.cpu()=active->saved;irq.in_interrupt=false;irq.enabled=true;active.reset();return true;
     }
     bool finish(psprecomp::Runtime &rt,ThreadServices &threads,InterruptServices &irq,GeStateListServices::State &ge){
         if(!active || !rt.stopped() || rt.stop_reason()!="GE finish interrupt body returned" || rt.cpu().pc!=return_pc || rt.cpu().gpr[29]!=active->sp ||
-            threads.current_id()!=active->owner || threads.virtual_us!=active->time || threads.pending_handoff || threads.pending_idle_delay ||
-            threads.pending_idle_semaphore || threads.pending_idle_sleep || threads.pending_idle_controller || irq.enabled || !irq.in_interrupt ||
+            threads.current_id()!=active->owner || threads.virtual_us!=active->time || threads.has_pending_transition() || irq.enabled || !irq.in_interrupt ||
             !psprecomp::runtime_execution_context_matches(active->identity) || ge.pending_finish!=active->event || !ge.lists.contains(active->event.list_id) ||
             ge.lists.at(active->event.list_id)!=active->list || !threads.memory.blocks.contains(active->base) ||
             threads.memory.blocks.at(active->base).owner!="ge/finish-interrupt" || threads.memory.blocks.at(active->base).size!=stack_size)return false;

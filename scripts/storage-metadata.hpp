@@ -49,7 +49,7 @@ struct StorageMetadata {
             const auto end=path.find('/',start);auto part=path.substr(start,end==std::string::npos?path.size()-start:end-start);
             if(part.empty() || part=="." || part==".." || part.back()=='.' || part.back()==' ')
                 throw std::runtime_error("Storage path component unsupported");
-            for(unsigned char c:part)if(c<32 || c>126 || std::string_view("<>:\\|?*").find(char(c))!=std::string_view::npos)
+            for(unsigned char c:part)if(c<32 || c>126 || std::string_view("<>:\\|?*\"").find(char(c))!=std::string_view::npos)
                 throw std::runtime_error("Storage path character unsupported");
             auto stem=part.substr(0,part.find('.'));for(auto &c:stem)if(c>='a' && c<='z')c-=32;
             if((!stem.empty() && stem.back()==' ') || stem=="CON" || stem=="PRN" || stem=="AUX" || stem=="NUL" ||
@@ -93,8 +93,10 @@ struct StorageMetadata {
         const std::uint64_t size=dir?0:(std::uint64_t(info.nFileSizeHigh)<<32)|info.nFileSizeLow;
         std::memcpy(value.fields.data()+8,&size,8);
         auto date=[&](unsigned offset,FILETIME time){
-            FILETIME local{};SYSTEMTIME result{};
-            if(!FileTimeToLocalFileTime(&time,&local) || !FileTimeToSystemTime(&local,&result))throw std::runtime_error("Storage timestamp unsupported");
+            if(!time.dwLowDateTime && !time.dwHighDateTime)return;
+            SYSTEMTIME utc{},result{};
+            if(!FileTimeToSystemTime(&time,&utc) || !SystemTimeToTzSpecificLocalTime(nullptr,&utc,&result))
+                throw std::runtime_error("Storage timestamp unsupported");
             u16(offset,result.wYear);u16(offset+2,result.wMonth);u16(offset+4,result.wDay);u16(offset+6,result.wHour);
             u16(offset+8,result.wMinute);u16(offset+10,result.wSecond);
             const auto ticks=(std::uint64_t(time.dwHighDateTime)<<32)|time.dwLowDateTime;u32(offset+12,static_cast<std::uint32_t>((ticks%10000000)/10));

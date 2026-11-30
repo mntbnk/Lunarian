@@ -195,8 +195,15 @@ This contract enables no decoder API or audio playback.
 The [resumed framebuffer request review](docs/display-mode-buffer-request-review.md)
 covers the original enabled-display branch and real deferred framebuffer call
 at66734, queued for83417. The latest profile deliberately pauses after that API
-effect, before the native graphics epilogue:
-`scripts/Build-AvcodecLoadProbe.ps1 -DisplayModeBufferRequest -IsoPath <your-ISO-path>`.
+effect, before the native graphics epilogue. Run the prerequisite DevModule
+probe first (which generates `local/dev-resume-probe/functions.csv`), then the
+resumed framebuffer probe:
+`scripts/Build-DevResumeProbe.ps1 -IsoPath <your-ISO-path>`
+`scripts/Build-AvcodecLoadProbe.ps1 -DisplayModeBufferRequest -IsoPath <your-ISO-path>`
+Standalone core/audio unit suites live in `scripts/Test-*.ps1` (for example
+`Test-SasPcmMixer.ps1`, `Test-SasCoreServices.ps1`, `Test-SasRenderJob.ps1`,
+`Test-VagDecoder.ps1`, `Test-AtracIdleDecode.ps1`, `Test-Output2Idle.ps1`,
+`Test-Output2TimedIdle.ps1`, `Test-DisplayFramebuffer.ps1`, `Test-GeStateList.ps1`).
 
 This project targets Final Fantasy IV: The Complete Collection for PSP, initially
 USA ULUS10560 v1.00. No game files, extracted assets, generated game code, keys,

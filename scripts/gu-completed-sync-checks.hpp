@@ -11,14 +11,15 @@ struct GuCompletedSyncChecks {
     std::vector<Boundary> callbacks;
     std::vector<Boundary> display;unsigned display_entries=0;
     std::map<unsigned,GeStateListServices::List> retired;
-    std::shared_ptr<unsigned> calls=std::make_shared<unsigned>(0);
+    unsigned draw_syncs_before=0;
     unsigned entries=0,imports=0,publications=0,callback_entries=0;
     bool configuring=false;
     static void require(bool value,const char *why){if(!value)throw std::runtime_error(std::string("Native completed GU sync mismatch: ")+why);}
     const char *expected_stop()const{return !display.empty()?"Missing HLE import sceDisplay::0x289D82FE":(configuring?"No recompiled function registered at 0x08A0F508":"No recompiled function registered at 0x08A0F460");}
     GuCompletedSyncChecks(psprecomp::Runtime &rt,const psprecomp::AllegrexContext &cpu,const std::vector<std::uint8_t> &before,
         ThreadServices &threads,InterruptServices &irq,GeStateListServices::State &ge):
-        entry(cpu),hle(cpu),expected(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()),retired(ge.lists){
+        entry(cpu),hle(cpu),expected(cpu),entry_ram(before),ram(before),vram(rt.memory().vram_bytes()),retired(ge.lists),draw_syncs_before(ge.draw_syncs){
+        (void)threads;(void)irq;
         const auto sp=entry.gpr[29];
         auto regs=[](auto &value,std::initializer_list<std::pair<unsigned,unsigned>> pairs){for(auto [r,v]:pairs)value.set_gpr(r,v);};
         auto word=[&](unsigned address,unsigned value){const auto offset=address-psprecomp::GuestMemory::kPhysicalBase;
@@ -30,15 +31,6 @@ struct GuCompletedSyncChecks {
         regs(hle,{{2,0x08ab5470},{3,0x08a0f4c8},{4,0},{6,0},{7,0x08ab0000},{29,sp-16},{31,0x08a0f4d0}});hle.pc=0x08a2f680;
         regs(expected,{{2,0},{3,0x08a0f4c8},{4,4},{5,0x0891e6c8},{6,0},{7,0x08ab0000},{31,0x0891ea80}});expected.pc=0x08a0f460;
         for(auto &[id,list]:retired){(void)id;list.retired=true;}
-        rt.register_hle("sceGe_user",0xb287bd61,[owned=&ge,scheduler=&threads,mask=&irq,count=calls,sp](auto &runtime,auto &context){
-            if(*count || scheduler->current_id()!=0x109 || scheduler->virtual_us!=33367 || !scheduler->valid_switch_call(runtime,context) ||
-                mask->in_interrupt || !mask->enabled || owned->pending_finish || context.pc!=0x08a2f680 || context.gpr[31]!=0x08a0f4d0 ||
-                context.gpr[29]!=sp-16 || context.gpr[4]!=0){runtime.stop("Completed GU DrawSync caller unsupported");return;}
-            unsigned result=0xffffffff;std::string error;
-            if(!GeStateListServices::completed_draw_sync(*owned,context.gpr[4],
-                {GeStateListServices::SyncTiming::DiagnosticSynchronousNoCharge,true,false},result,error)){runtime.stop(error);return;}
-            runtime.memory().memory_barrier();++*count;context.set_gpr(2,result);
-        });
         configuring=rt.has_function(0x08a0f460);
         if(configuring){
             require(!rt.memory().load32(0x08af6150) && !rt.memory().load32(0x08af6154),"actual empty user callbacks before configuration");
@@ -72,7 +64,7 @@ struct GuCompletedSyncChecks {
             "real completed-list retirement and result CPU/RAM/VRAM");
     }
     void verify(psprecomp::Runtime &rt,const GeStateListServices::State &ge){
-        require(entries==1 && imports==1 && publications==1 && *calls==1 && callback_entries==callbacks.size() && display_entries==display.size() && ge.lists==retired &&
+        require(entries==1 && imports==1 && publications==1 && ge.draw_syncs==draw_syncs_before+1 && callback_entries==callbacks.size() && display_entries==display.size() && ge.lists==retired &&
             rt.stop_reason()==expected_stop() && ThreadServices::same_context(rt.cpu(),expected) && rt.memory().bytes()==ram && rt.memory().vram_bytes()==vram,
             "complete sync/callback return CPU/RAM/VRAM and actual list retirement");
         std::cout<<"Original GU sync mode0 and real completed-list DrawSync retirement passed; "<<(!display.empty()?"original display enable reached framebuffer04088000/stride512/format3/sync1; framebuffer service unbound":(configuring?"original finish/signal user callbacks and object flags configured; next original display helper08A0F508 reached":"next original user callback helper08A0F460 reached"))<<"; exact CPU/RAM/VRAM passed\n";

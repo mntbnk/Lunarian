@@ -426,7 +426,8 @@ int main(int argc, char **argv) {
                                             if(dev_resume)ff4::check_native_storage_metadata(runtime,threads);
 #endif
 #ifdef FF4_CONTROLLER_CONFIG_PROBE
-                                            if(dev_resume)ff4::check_native_controller_config(runtime,threads);
+                                            std::shared_ptr<ff4::ControllerConfigServices::State> controller_config;
+                                            if(dev_resume)controller_config=ff4::check_native_controller_config(runtime,threads);
 #endif
 #ifdef FF4_SYSTEM_PREFERENCES_PROBE
                                             if(dev_resume)ff4::check_native_system_preferences(runtime,threads);
@@ -435,6 +436,9 @@ int main(int argc, char **argv) {
                                             if(dev_resume)ff4::check_native_startup_read(runtime,threads,&semaphore_state,&memory_stick,&interrupts
 #ifdef FF4_DEVMODULE_RETURN_PROBE
                                                 ,loaded_utility_modules
+#endif
+#ifdef FF4_CONTROLLER_CONFIG_PROBE
+                                                ,controller_config
 #endif
                                             );
 #endif

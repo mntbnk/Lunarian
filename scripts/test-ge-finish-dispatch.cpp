@@ -54,6 +54,12 @@ int main(){try{
     {Fixture f;check(f.dispatch.begin(f.rt,f.threads,f.irq,*f.ge.state,*f.callbacks.state,0x06030510),"bad return fixture begin");
         f.rt.run(f.rt.cpu().pc,100);f.irq.enabled=true;const auto cpu=f.rt.cpu();
         check(!f.dispatch.finish(f.rt,f.threads,f.irq,*f.ge.state) && f.dispatch.active && f.ge.state->pending_finish &&
-            !f.ge.state->lists.at(0x35000000).completed && ff4::ThreadServices::same_context(f.rt.cpu(),cpu),"unsafe return leaves in-flight event visible");}
+            !f.ge.state->lists.at(0x35000000).completed && ff4::ThreadServices::same_context(f.rt.cpu(),cpu),"unsafe return leaves in-flight event visible");
+        check(f.dispatch.abort(f.rt,f.threads,f.irq) && !f.dispatch.active && f.irq.enabled && !f.irq.in_interrupt &&
+            f.ge.state->pending_finish && !f.ge.state->lists.at(0x35000000).completed,"abort restores IRQ and scratch cleanly");}
+    {Fixture f;f.callbacks.state->slots[0]->gp=0x08ab1234;f.ge.state->pending_finish->descriptor.gp=0x08ab1234;
+        f.rt.cpu().set_gpr(28,0x08ac5678);const auto saved_gp=f.rt.cpu().gpr[28];
+        check(f.dispatch.begin(f.rt,f.threads,f.irq,*f.ge.state,*f.callbacks.state,0x06030510) && f.rt.cpu().gpr[28]==0x08ab1234,"begin restores callback $gp");
+        f.rt.run(f.rt.cpu().pc,100);check(f.dispatch.finish(f.rt,f.threads,f.irq,*f.ge.state) && f.rt.cpu().gpr[28]==saved_gp,"finish restores interrupted $gp");}
     std::cout<<"Bounded GE finish dispatch: synthetic IRQ body, SDK arguments, reserved stack, exact CPU/RAM/VRAM/allocator restore, completion, seven begin refusals and unsafe-return refusal passed\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

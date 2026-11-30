@@ -30,10 +30,16 @@ int main(){try{
         f.threads.virtual_us=50050;check(f.service.latch_at_boundary(f.rt,f.threads) && !f.service.state->pending && f.service.state->current->address==0x44000000 &&
             f.service.state->latches==1 && ff4::ThreadServices::same_context(f.rt.cpu(),cpu) && f.rt.memory().bytes()==ram && f.rt.memory().vram_bytes()==vram &&
             !f.service.latch_at_boundary(f.rt,f.threads),"exact host-state latch once without CPU or pixels being manufactured");}
-    for(unsigned test=0;test<13;++test){Fixture f;
+    {Fixture f;f.irq=false;f.call();check(!f.rt.stopped() && f.service.state->pending && f.service.state->requests==1,"non-blocking framebuffer accepts suspended interrupts");}
+    {Fixture f;f.service.state->pending=ff4::DisplayFramebufferServices::Pending{{0x04000000,512,3},{0,480,272},33367};
+        f.rt.cpu().set_gpr(4,0x04088000);f.rt.invoke_import("sceDisplay",0x289d82fe,f.rt.cpu());
+        check(!f.rt.stopped() && f.service.state->current==ff4::DisplayFramebufferServices::Buffer{0x04000000,512,3} &&
+              f.service.state->latches==1 && f.service.state->pending && f.service.state->pending->buffer.address==0x04088000 &&
+              f.service.state->pending->deadline==50050,"overdue pending framebuffer auto-latches on next request");}
+    for(unsigned test=0;test<12;++test){Fixture f;
         if(test==0)f.mode.state->mode.reset();
         if(test==1)f.mode.state->pending=ff4::DisplayModeServices::Wait{0x109,0x08810004,50050};
-        if(test==2)f.irq=false;
+        if(test==2)f.threads.pending_handoff=ff4::ThreadServices::Handoff{0x109,0x100};
         if(test==3)f.rt.cpu().gpr[31]=0;
         if(test==4)f.rt.cpu().gpr[4]=0;
         if(test==5)f.rt.cpu().gpr[4]=0x04088001;
@@ -43,7 +49,6 @@ int main(){try{
         if(test==9)f.rt.cpu().gpr[5]=513;
         if(test==10)f.rt.cpu().gpr[6]=0;
         if(test==11)f.rt.cpu().gpr[7]=0;
-        if(test==12)f.service.state->pending=ff4::DisplayFramebufferServices::Pending{{0x04000000,512,3},{0,480,272},33367};
         f.call(true);
     }
     // Two real timer waiters at the framebuffer deadline, loader waiting later.

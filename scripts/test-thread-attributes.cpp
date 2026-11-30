@@ -42,13 +42,17 @@ int main() {
         check(!f.rt.stopped() && f.rt.cpu().gpr[2]==0x80020191 && f.attributes.requests.empty(),"invalid clear mask");
         f.call(0,bad); check(f.rt.cpu().gpr[2]==0x80020191,"invalid set mask");
     }
-    for (unsigned fault=0;fault<5;++fault) {
+    for (unsigned fault=0;fault<9;++fault) {
         Fixture f(0x4000);
         if (fault==0) f.threads.threads.at(0x100).running=false;
         if (fault==1) f.threads.threads.at(0x100).sleeping=true;
         if (fault==2) f.threads.threads.at(0x100).started=false;
         if (fault==3) psprecomp::set_runtime_thread_identity(0x101,"wrong owner");
         if (fault==4) f.threads.pending_handoff=ff4::ThreadServices::Handoff{0x100,0x101};
+        if (fault==5) f.threads.pending_idle_sleep=0x100;
+        if (fault==6) f.threads.pending_idle_delay=ff4::ThreadServices::IdleDelay{0x100,1000,1};
+        if (fault==7) f.threads.pending_idle_controller=0x100;
+        if (fault==8) f.threads.pending_idle_semaphore=ff4::ThreadServices::IdleSemaphore{0x100,0x4000};
         f.call(0,0x4000);
         check(f.rt.stopped() && f.rt.cpu().gpr[2]==0xfeed && f.attributes.requests.empty() &&
               f.threads.threads.at(0x100).attributes==0x4000,"unknown/inconsistent owner refusal");
@@ -56,6 +60,17 @@ int main() {
     {
         Fixture f(0x4000); f.attributes.requests.resize(64); f.call(0,0x4000);
         check(f.rt.stopped() && f.rt.cpu().gpr[2]==0xfeed && f.attributes.requests.size()==64,"bounded trace refusal");
+    }
+    {
+        ff4::ThreadServices threads; psprecomp::Runtime rt;
+        auto t=ff4::DormantThread{"owner",0x08810000,0x20,0x4000,0,0x09e00000,0x1000};
+        t.started=true; t.running=true; threads.threads.emplace(0x100,t);
+        std::shared_ptr<ff4::ThreadAttributeServices::State> retained;
+        { ff4::ThreadAttributeServices temporary{threads}; retained=temporary.state; temporary.bind(rt); }
+        psprecomp::set_runtime_thread_identity(0x100,"owner");
+        rt.cpu().gpr[4]=0; rt.cpu().gpr[5]=0x4000; rt.cpu().gpr[2]=0xfeed;
+        rt.invoke_import("ThreadManForUser",0xea748e31,rt.cpu());
+        check(!rt.stopped() && rt.cpu().gpr[2]==0 && retained->requests.size()==1,"handler survives service object destruction");
     }
     std::cout << "Thread attribute masks, existing VFPU request, complete vector/context preservation and permission/owner/capacity refusal tests passed\n";
 }

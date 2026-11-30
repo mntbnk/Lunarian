@@ -44,8 +44,8 @@ int main(int argc,char **argv){try{
     {std::ofstream out(root/"data.bin",std::ios::binary|std::ios::trunc);out<<"fixture";check(bool(out),"fixture creation");}
     {
         ff4::StorageMetadata::Handle file(CreateFileW((root/"data.bin").c_str(),FILE_WRITE_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
-        SYSTEMTIME local{2020,2,0,29,12,34,56,123};FILETIME wall{},utc{};
-        check(file.value!=INVALID_HANDLE_VALUE && SystemTimeToFileTime(&local,&wall) && LocalFileTimeToFileTime(&wall,&utc),"timestamp fixture conversion");
+        SYSTEMTIME local{2020,2,0,29,12,34,56,123},utc_sys{};FILETIME utc{};
+        check(file.value!=INVALID_HANDLE_VALUE && TzSpecificLocalTimeToSystemTime(nullptr,&local,&utc_sys) && SystemTimeToFileTime(&utc_sys,&utc),"timestamp fixture conversion");
         ULARGE_INTEGER ticks{};ticks.LowPart=utc.dwLowDateTime;ticks.HighPart=utc.dwHighDateTime;ticks.QuadPart+=4560;
         utc.dwLowDateTime=ticks.LowPart;utc.dwHighDateTime=ticks.HighPart;
         check(SetFileTime(file.value,&utc,&utc,&utc),"timestamp fixture assignment");

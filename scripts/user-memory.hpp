@@ -54,6 +54,12 @@ struct PartitionServices {
                 if (ctx.gpr[4]!=2 || ctx.gpr[6]!=3 || !alignment || (alignment&(alignment-1))) {
                     rt.stop("Unsupported partition allocation contract"); return;
                 }
+                if (!ctx.gpr[5] || !rt.memory().contains(ctx.gpr[5],1)) {
+                    rt.stop("Unsupported partition name pointer"); return;
+                }
+                if (next_id>=0x2000) {
+                    rt.stop("Diagnostic partition ID capacity exhausted"); return;
+                }
                 auto name=rt.memory().read_c_string(ctx.gpr[5],128);
                 auto base=memory.allocate(ctx.gpr[7],alignment,false,"partition/"+name);
                 if (!base) { ctx.set_gpr(2,0x80020190); return; }

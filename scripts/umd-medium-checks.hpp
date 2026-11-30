@@ -19,18 +19,18 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdCheckMedium");
     const auto path=_wgetenv(L"FF4_ISO_PATH");
     if (!path || !*path) throw std::runtime_error("FF4_ISO_PATH must identify your own reviewed ISO");
-    LockedIso image{std::filesystem::path(path),"87280dda6ea5901babc6025d208254117d03d4f69f1ccfd847531f1fde8f0e3f",880771072};
-    UmdMediumServices medium{&image}; medium.bind(rt);
+    auto image=std::make_shared<LockedIso>(std::filesystem::path(path),"87280dda6ea5901babc6025d208254117d03d4f69f1ccfd847531f1fde8f0e3f",880771072);
+    UmdMediumServices medium{image}; medium.bind(rt);
     const auto ready=threads.ready_queue;
     auto expected=rt.cpu();
-    std::cout << "Verified read-only ISO bytes=" << std::dec << image.size() << " SHA256=" << image.digest() << '\n';
+    std::cout << "Verified read-only ISO bytes=" << std::dec << image->size() << " SHA256=" << image->digest() << '\n';
     rt.run(rt.cpu().pc,10000);
     std::cout << "UMD MEDIUM STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
               << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29] << '\n';
     expected.pc=0x08a2f528; expected.gpr[31]=0x08902258; expected.gpr[2]=1;
     expected.gpr[4]=1; expected.gpr[5]=0x08a6b018;
     check(rt.stop_reason()=="Missing HLE import sceUmdUser::sceUmdActivate" &&
-          ThreadServices::same_context(expected,rt.cpu()) && medium.queries==1 && image.present() &&
+          ThreadServices::same_context(expected,rt.cpu()) && medium.queries==1 && image->present() &&
           rt.memory().read_c_string(expected.gpr[5],7)=="disc0:" &&
           threads.current_id()==0x103 && psprecomp::runtime_thread_uid()==0x103 &&
           threads.ready_queue==ready && threads.completed_handoffs==7 && threads.completed_wait_switches==5 &&
@@ -46,8 +46,8 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
     std::cout << "Verified dump-backed inserted result and real activation request, exact CPU and preserved paused-state checks passed\n";
     if (activate) {
         UmdActivationServices activation{threads,callbacks,registry,versions};
-        if (umd_event) activation.readable_backend=[&image] {
-            IsoVolume volume{image.size(),[&image](auto offset,auto count){return image.read_at(offset,count);}};
+        if (umd_event) activation.readable_backend=[image] {
+            IsoVolume volume{image->size(),[image](auto offset,auto count){return image->read_at(offset,count);}};
             const auto header=volume.read_file(volume.find("PSP_GAME/PARAM.SFO"),0,20);
             const auto id=volume.read_file(volume.find("UMD_DATA.BIN"),0,10);
             if (header[0]!=0 || header[1]!='P' || header[2]!='S' || header[3]!='F' ||
@@ -55,7 +55,7 @@ inline void check_umd_medium(psprecomp::Runtime &rt,ThreadServices &threads,Call
             std::cout << "Actual locked-ISO filesystem lookup and metadata reads validated before UMD readiness\n";
             return true;
         };
-        activation.media_present=[&image]{return image.present();}; activation.bind(rt);
+        activation.media_present=[image]{return image->present();}; activation.bind(rt);
         rt.run(rt.cpu().pc,10000);
         std::cout << "UMD ACTIVATION STOP: " << rt.stop_reason() << " pc=" << std::hex << rt.cpu().pc
                   << " ra=" << rt.cpu().gpr[31] << " sp=" << rt.cpu().gpr[29] << '\n';

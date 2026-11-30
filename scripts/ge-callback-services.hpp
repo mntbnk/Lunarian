@@ -7,7 +7,7 @@ namespace ff4 {
 // Idle registration only. No list execution, interrupts or callback delivery.
 struct GeCallbackServices {
     struct Descriptor {
-        std::uint32_t signal,signal_argument,finish,finish_argument;
+        std::uint32_t signal=0,signal_argument=0,finish=0,finish_argument=0,gp=0;
         bool operator==(const Descriptor &)const=default;
     };
     struct State {
@@ -23,7 +23,7 @@ struct GeCallbackServices {
                 refuse("Unsupported GE callback descriptor range/alignment");return;
             }
             const Descriptor descriptor{runtime.memory().load32(address),runtime.memory().load32(address+4),
-                runtime.memory().load32(address+8),runtime.memory().load32(address+12)};
+                runtime.memory().load32(address+8),runtime.memory().load32(address+12),cpu.gpr[28]};
             for(const auto function:{descriptor.signal,descriptor.finish}){
                 if(function && ((function&3) || !runtime.memory().contains(function,4))){
                     refuse("Unsupported GE callback entry address");return;

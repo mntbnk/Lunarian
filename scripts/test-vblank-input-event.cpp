@@ -45,7 +45,7 @@ int main(){try{
             f.threads.threads.at(0x109).delay_until==50050 && f.threads.threads.at(0x109).vblank_wait &&
             f.threads.vblank_waits==1 && !f.threads.expired_vblank_waits && !f.threads.delays && f.threads.expired_delays==1 &&
             f.threads.timer_serial==3 && ff4::ThreadServices::same_context(f.rt.cpu(),module),"module timer wins after sample; both vblank waits remain parked");}
-    for(unsigned fault=0;fault<13;++fault){Fixture f;std::optional<std::uint64_t> other=50050;
+    for(unsigned fault=0;fault<14;++fault){Fixture f;std::optional<std::uint64_t> other=50050;
         if(fault==0)f.threads.allow_idle_vblank=false;
         if(fault==1)f.threads.allow_idle_delay=false;
         if(fault==2)f.threads.pending_idle_delay->vblank=false;
@@ -59,7 +59,9 @@ int main(){try{
         if(fault==10)f.rt.stop("Idle delay pending");
         if(fault==11)f.threads.pending_idle_delay->order=2;
         if(fault==12)f.threads.allow_multiple_timers=false;
+        if(fault==13){auto reader=ff4::DormantThread{"reader",0x08814000,0x18,0,0,0x09e14000,0x1000};
+            reader.started=true;reader.waiting_controller=true;f.threads.threads.emplace(0x10a,reader);}
         f.sample(true,other);
     }
-    std::cout<<"Vblank input: real idle wait, exact earlier sample, retained vblank kind/accounting, following module timer and13 atomic refusals passed\n";
+    std::cout<<"Vblank input: real idle wait, exact earlier sample, retained vblank kind/accounting, following module timer and14 atomic refusals passed\n";
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}}

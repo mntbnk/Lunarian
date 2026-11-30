@@ -17,10 +17,9 @@ struct CallbackSleepContinuation {
         if(found==threads.threads.end())return false;
         const auto &t=found->second;
         return t.started && t.running && !t.ready && !t.sleeping && !t.wakeup_count &&
-            !t.waiting_umd && !t.waiting_semaphore && !t.delay_until && !t.vblank_wait &&
+            !t.waiting_umd && !t.waiting_semaphore && !t.delay_until && !t.vblank_wait && !t.waiting_controller &&
             threads.allow_idle_sleep && threads.allow_wait_switches &&
-            threads.ready_queue.empty() && !threads.ready_id && !threads.pending_handoff &&
-            !threads.pending_idle_sleep && !threads.pending_idle_delay &&
+            threads.ready_queue.empty() && !threads.ready_id && !threads.has_pending_transition() &&
             threads.has_pending_callbacks && threads.can_handoff && threads.can_handoff();
     }
     bool arm(psprecomp::Runtime &rt,const ThreadServices &threads,const CallbackServices &callbacks,

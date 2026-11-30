@@ -64,6 +64,14 @@ int main(){try{
         for(unsigned i=0;i<100;++i)check(loop.next(m)==(i%2?8192:4096),"default loop start is first block");
         loop.configure(m,src,16,false);for(unsigned i=0;i<28;++i)check(loop.next(m).has_value(),"disabled loop still decodes its block");
         check(!loop.next(m),"disabled flag-three loop ends at extent");
+        block(m,src,0,3,0x21);block(m,src+16,0xff,0xff,0xff);
+        loop.configure(m,src,32,false);for(unsigned i=0;i<28;++i)check(loop.next(m).has_value(),"multi-block flag-three decodes its 28 samples");
+        check(loop.ended() && !loop.next(m),"multi-block flag-three with loop==false ends before trailing garbage");
+        for(unsigned b=0;b<16;++b)block(m,src+b*16,0,0,0x11);
+        block(m,src+16*16,0xff,7,0xff);
+        ff4::VagDecoder aligned;aligned.configure(m,src,17*16,false);
+        for(unsigned i=0;i<16*28;++i)check(aligned.next(m)==4096,"grain-aligned blocks before flags==7");
+        check(aligned.ended() && !aligned.next(m),"grain-aligned flags==7 ends immediately on final sample of preceding block");
     }
     {
         ff4::VagDecoder d;rejects([&]{d.next(m);},"unconfigured decoder rejects");

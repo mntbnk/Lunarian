@@ -15,7 +15,7 @@ inline void clear_controller_config_observation(){
     psprecomp::set_runtime_pre_dispatch_hook(nullptr);psprecomp::set_runtime_pre_chained_call_hook(nullptr);controller_update_observer={};
 }
 struct ControllerConfigObservationScope {~ControllerConfigObservationScope(){clear_controller_config_observation();}};
-inline void check_native_controller_config(psprecomp::Runtime &rt,ThreadServices &threads){
+inline std::shared_ptr<ControllerConfigServices::State> check_native_controller_config(psprecomp::Runtime &rt,ThreadServices &threads){
     auto check=[&](bool b,const char *why){if(!b)throw std::runtime_error(std::string("Native controller config mismatch: ")+why+": "+rt.stop_reason());};
     check(rt.stop_reason()=="Missing HLE import sceCtrl::sceCtrlSetSamplingMode" && rt.cpu().pc==0x08a2f6d0 &&
           threads.current_id()==0x109 && rt.cpu().gpr[4]==1,"actual mode entry");
@@ -89,5 +89,6 @@ inline void check_native_controller_config(psprecomp::Runtime &rt,ThreadServices
     for(const auto &[id,t]:threads.threads)check(ThreadServices::same_context(t.context,contexts.at(id)),"saved contexts");
     std::cout<<"Native analog/cycle-zero/idle100,-1 requests retained; original field setters/reset completed with exact CPU/RAM; no polling samples supplied\n";
     if(update)std::cout<<"Original update queried PSP language/button preferences; query buffers untouched at the unsupported service\n";
+    return config.state;
 }
 }

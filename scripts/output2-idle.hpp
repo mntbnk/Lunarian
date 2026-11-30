@@ -69,13 +69,9 @@ private:
         psprecomp::AllegrexContext cpu;std::vector<std::uint8_t> ram;DormantThread saved;Output2Channel::State queued;
     };
     ThreadServices &threads_;Output2Channel &channel_;std::optional<Wait> wait_;
-    bool quiet()const{return threads_.threads.size()==1&&threads_.ready_queue.empty()&&!threads_.ready_id&&!threads_.pending_handoff&&!threads_.pending_idle_delay&&!threads_.pending_idle_sleep;}
+    bool quiet()const{return threads_.threads.size()==1&&threads_.ready_queue.empty()&&!threads_.ready_id&&!threads_.has_pending_transition();}
     bool callbacks(unsigned id)const{return !threads_.has_pending_callbacks||threads_.has_pending_callbacks(id);}
-    static bool same_thread(const DormantThread &a,const DormantThread &b){
-        return a.name==b.name&&a.entry==b.entry&&a.priority==b.priority&&a.attributes==b.attributes&&a.gp==b.gp&&a.stack_base==b.stack_base&&a.stack_size==b.stack_size&&
-            a.ready==b.ready&&a.running==b.running&&ThreadServices::same_context(a.context,b.context)&&a.waiting_semaphore==b.waiting_semaphore&&a.sleeping==b.sleeping&&
-            a.wakeup_count==b.wakeup_count&&a.delay_until==b.delay_until&&a.vblank_wait==b.vblank_wait&&a.timer_order==b.timer_order&&a.started==b.started&&a.waiting_umd==b.waiting_umd;
-    }
+    static bool same_thread(const DormantThread &a,const DormantThread &b){return ThreadServices::same_thread(a,b);}
     bool valid()const{
         try{
             if(!wait_||!quiet()||!event_policy||!policy_identity)return false;

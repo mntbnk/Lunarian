@@ -72,7 +72,7 @@ private:
     ThreadServices &threads_;Output2Timeline &timeline_;std::optional<Wait> wait_;
     void copy(Output2Timeline &to)const{to.channel_.state_=timeline_.channel_.state_;to.clock_=timeline_.clock_;to.observed_=timeline_.observed_;}
     void publish(const Output2Timeline &from){timeline_.channel_.state_=from.channel_.state_;timeline_.clock_=from.clock_;timeline_.observed_=from.observed_;}
-    bool quiet()const{return threads_.threads.size()==1&&threads_.ready_queue.empty()&&!threads_.ready_id&&!threads_.pending_handoff&&!threads_.pending_idle_delay&&!threads_.pending_idle_sleep;}
+    bool quiet()const{return threads_.threads.size()==1&&threads_.ready_queue.empty()&&!threads_.ready_id&&!threads_.has_pending_transition();}
     std::optional<unsigned> caller(psprecomp::Runtime &rt)const{
         const auto id=threads_.current_id();
         if(!id||!quiet()||!threads_.allow_wait_switches||!threads_.can_handoff||!threads_.can_handoff()||!threads_.has_pending_callbacks||threads_.has_pending_callbacks(*id)||
@@ -80,11 +80,7 @@ private:
            !threads_.valid_switch_call(rt,rt.cpu())||&timeline_.memory_!=&rt.memory())return {};
         const auto &t=threads_.threads.at(*id);const auto sp=rt.cpu().gpr[29];if(sp<t.stack_base||std::uint64_t(sp)+16>std::uint64_t(t.stack_base)+t.stack_size)return {};return id;
     }
-    static bool same_thread(const DormantThread &a,const DormantThread &b){
-        return a.name==b.name&&a.entry==b.entry&&a.priority==b.priority&&a.attributes==b.attributes&&a.gp==b.gp&&a.stack_base==b.stack_base&&a.stack_size==b.stack_size&&a.ready==b.ready&&a.running==b.running&&
-            ThreadServices::same_context(a.context,b.context)&&a.waiting_semaphore==b.waiting_semaphore&&a.sleeping==b.sleeping&&a.wakeup_count==b.wakeup_count&&a.delay_until==b.delay_until&&
-            a.vblank_wait==b.vblank_wait&&a.timer_order==b.timer_order&&a.started==b.started&&a.waiting_umd==b.waiting_umd;
-    }
+    static bool same_thread(const DormantThread &a,const DormantThread &b){return ThreadServices::same_thread(a,b);}
     bool valid()const{
         try{
             if(!wait_||!quiet())return false;

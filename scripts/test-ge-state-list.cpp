@@ -97,6 +97,32 @@ int main(){try{
     lifetime.memory().store32(Fixture::address,0x0f000000);lifetime.memory().store32(Fixture::address+4,0x0c000000);
     lifetime.cpu().set_gpr(4,Fixture::address);lifetime.cpu().set_gpr(6,0xffffffff);lifetime.invoke_import("sceGe_user",0xab49e76a,lifetime.cpu());
     check(!lifetime.stopped() && retained->lists.size()==1,"retained frontend lifetime");
+    {
+        psprecomp::Runtime unified;Service service;ff4::GeCallbackServices cb;cb.bind(unified);
+        unified.cpu().set_gpr(4,0x08804000);unified.invoke_import("sceGe_user",0xa4fc06a4,unified.cpu());
+        service.bind(unified,cb.state);
+        auto ctx=[](psprecomp::Runtime &,const psprecomp::AllegrexContext &){return Context{Timing::DiagnosticSynchronousNoCharge,true,false};};
+        Service::bind_list_sync(unified,service.state,ctx);Service::bind_draw_sync(unified,service.state,ctx);
+        constexpr unsigned list1=0x08801000,list2=0x08801200,opts=0x08802000,stk=0x08803000;
+        unified.memory().store32(list1,0x0f000000);unified.memory().store32(list1+4,0x0c000000);
+        unified.memory().store32(opts,16);unified.memory().store32(opts+4,0);unified.memory().store32(opts+8,4);unified.memory().store32(opts+12,stk);
+        auto &cpu=unified.cpu();
+        cpu.set_gpr(4,list1);cpu.set_gpr(5,0);cpu.set_gpr(6,0xffffffff);cpu.set_gpr(7,0);
+        unified.invoke_import("sceGe_user",0xab49e76a,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0x35000000,"unified unstalled enqueue #1");
+        cpu.set_gpr(4,0x35000000);cpu.set_gpr(5,0);unified.invoke_import("sceGe_user",0x03444eb4,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0 && service.state->list_syncs==1,"bound ListSync #1");
+        cpu.set_gpr(4,0);unified.invoke_import("sceGe_user",0xb287bd61,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0 && service.state->draw_syncs==1 && service.state->lists.at(0x35000000).retired,"bound DrawSync #1");
+        cpu.set_gpr(4,list2);cpu.set_gpr(5,list2);cpu.set_gpr(6,0);cpu.set_gpr(7,opts);
+        unified.invoke_import("sceGe_user",0xab49e76a,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0x35000001 && service.state->lists.at(0x35000001).stalled.has_value(),"unified stalled enqueue after unstalled");
+        cpu.set_gpr(4,list1);cpu.set_gpr(5,0);cpu.set_gpr(6,0xffffffff);cpu.set_gpr(7,0);
+        unified.invoke_import("sceGe_user",0xab49e76a,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0x35000002 && service.state->lists.at(0x35000002).completed,"unified unstalled enqueue still works after stalled enqueue");
+        cpu.set_gpr(4,0x35000002);cpu.set_gpr(5,1);unified.invoke_import("sceGe_user",0x03444eb4,cpu);
+        check(!unified.stopped() && cpu.gpr[2]==0 && service.state->list_syncs==2,"bound ListSync #2 on later unstalled list");
+    }
     std::cout<<"GE state lists: register/address effects, streaming matrix bits and preserved tails, FINISH/END lifecycle, empty palette/cache operations, aliases/IDs, full CPU/RAM/VRAM, atomic unsupported/range/budget refusals, lifetime and unbound sync passed\n";
     std::cout<<"Completed-list sync contract: state-derived wait/poll, explicit timing/context, eight refusals and read-only CPU/RAM/VRAM/state passed; game HLE remains unbound\n";
     std::cout<<"Draw sync contract: poll/wait, all-list validation/retirement, atomic refusals, retired-ID refusal, empty queue and CPU/RAM/VRAM preservation passed\n";

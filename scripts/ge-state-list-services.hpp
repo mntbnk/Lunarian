@@ -48,6 +48,8 @@ struct GeStateListServices {
         std::uint32_t next_id=0x35000000;
         unsigned submissions=0,refused=0;
         unsigned stall_updates=0,delivered_finish=0;
+        unsigned list_syncs=0,draw_syncs=0;
+        std::shared_ptr<GeCallbackServices::State> callbacks;
         std::optional<FinishInterrupt> pending_finish;
     };
     std::shared_ptr<State> state=std::make_shared<State>();
@@ -187,31 +189,49 @@ struct GeStateListServices {
             }
         });
     }
-    void bind(psprecomp::Runtime &rt){
-        rt.register_hle("sceGe_user",0xab49e76a,[owned=state](auto &runtime,auto &cpu){
-            auto refuse=[&](const std::string &why){++owned->refused;runtime.stop(why);};
-            if(cpu.gpr[5] || cpu.gpr[6]!=0xffffffff || cpu.gpr[7]){refuse("GE state list stall/callback/options unsupported");return;}
-            const auto id=owned->next_id;
-            if(id<0x35000000 || id>=0x35000010 || owned->lists.contains(id)){refuse("GE state list diagnostic capacity/state unsupported");return;}
-            auto registers=owned->registers;List list;std::string error;
-            if(!process(runtime.memory(),cpu.gpr[4],registers,list,error)){refuse(error);return;}
-            runtime.memory().memory_barrier();owned->registers=std::move(registers);owned->lists.emplace(id,list);
-            ++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);
+    static void bind_list_sync(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
+        std::function<SyncContext(psprecomp::Runtime &,const psprecomp::AllegrexContext &)> context){
+        rt.register_hle("sceGe_user",0x03444eb4,[owned,context](auto &runtime,auto &cpu){
+            if(owned->pending_finish){++owned->refused;runtime.stop("GE sync pending finish interrupt unavailable");return;}
+            const auto policy=context?context(runtime,cpu):SyncContext{};
+            unsigned result=0xffffffff;std::string error;
+            if(!completed_sync_result(*owned,cpu.gpr[4],cpu.gpr[5],policy,result,error)){
+                ++owned->refused;runtime.stop(error);return;
+            }
+            runtime.memory().memory_barrier();++owned->list_syncs;cpu.set_gpr(2,result);
         });
     }
-    // Registration of a list stalled before its first word. No command fetch,
-    // context save, stack write or callback invocation is allowed on this path.
-    static void bind_stalled_enqueue(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
-                                     std::shared_ptr<GeCallbackServices::State> callbacks){
-        rt.register_hle("sceGe_user",0xab49e76a,[owned,callbacks](auto &runtime,auto &cpu){
-            auto refuse=[&](const char *why){++owned->refused;runtime.stop(why);};
+    static void bind_draw_sync(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
+        std::function<SyncContext(psprecomp::Runtime &,const psprecomp::AllegrexContext &)> context){
+        rt.register_hle("sceGe_user",0xb287bd61,[owned,context](auto &runtime,auto &cpu){
+            if(owned->pending_finish){++owned->refused;runtime.stop("GE draw sync pending finish interrupt unavailable");return;}
+            const auto policy=context?context(runtime,cpu):SyncContext{};
+            unsigned result=0xffffffff;std::string error;
+            if(!completed_draw_sync(*owned,cpu.gpr[4],policy,result,error)){
+                ++owned->refused;runtime.stop(error);return;
+            }
+            runtime.memory().memory_barrier();++owned->draw_syncs;cpu.set_gpr(2,result);
+        });
+    }
+    static void bind_enqueue(psprecomp::Runtime &rt,std::shared_ptr<State> owned){
+        rt.register_hle("sceGe_user",0xab49e76a,[owned](auto &runtime,auto &cpu){
+            auto refuse=[&](const std::string &why){++owned->refused;runtime.stop(why);};
             const auto start=cpu.gpr[4],stall=cpu.gpr[5],callback=cpu.gpr[6],options=cpu.gpr[7];
+            if(!stall && callback==0xffffffff && !options){
+                const auto id=owned->next_id;
+                if(id<0x35000000 || id>=0x35000010 || owned->lists.contains(id)){refuse("GE state list diagnostic capacity/state unsupported");return;}
+                auto registers=owned->registers;List list;std::string error;
+                if(!process(runtime.memory(),start,registers,list,error)){refuse(error);return;}
+                runtime.memory().memory_barrier();owned->registers=std::move(registers);owned->lists.emplace(id,list);
+                ++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);return;
+            }
+            if(!owned->callbacks){refuse("GE state list stall/callback/options unsupported");return;}
             const auto physical=start&0x0fffffff;
             if(!start || !stall || ((start|stall)&3) || physical!=(stall&0x0fffffff) ||
                !runtime.memory().contains(start,4) || !runtime.memory().contains(stall,4)){
                 refuse("Initially stalled GE list address/stall unsupported");return;
             }
-            if(!callbacks || callback>=callbacks->slots.size() || !callbacks->slots[callback]){
+            if(callback>=owned->callbacks->slots.size() || !owned->callbacks->slots[callback]){
                 refuse("Initially stalled GE list callback unavailable");return;
             }
             if(!options || (options&3) || !runtime.memory().contains(options,16)){
@@ -236,6 +256,16 @@ struct GeStateListServices {
             list.stalled=StalledSubmission{stall&0x0fffffff,callback,options,count,stack};
             owned->lists.emplace(id,list);++owned->next_id;++owned->submissions;cpu.set_gpr(2,id);
         });
+    }
+    void bind(psprecomp::Runtime &rt,std::shared_ptr<GeCallbackServices::State> callbacks={}){
+        if(callbacks)state->callbacks=std::move(callbacks);
+        bind_enqueue(rt,state);
+    }
+    // Enable initially stalled list registration on the unified sceGeListEnQueue handler.
+    static void bind_stalled_enqueue(psprecomp::Runtime &rt,std::shared_ptr<State> owned,
+                                     std::shared_ptr<GeCallbackServices::State> callbacks){
+        owned->callbacks=std::move(callbacks);
+        bind_enqueue(rt,std::move(owned));
     }
 };
 }

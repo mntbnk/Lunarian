@@ -74,5 +74,23 @@ int main() {
               "failure must preserve notifications/context/request/deadline state");
         if (fault==9) check(f.rt.stop_reason()=="Backing image failed","preserve actual backend failure");
     }
+    {
+        Fixture f; f.activation.activated=true;
+        const auto before=f.rt.cpu(); const auto count=f.callbacks.objects.at(0x3000).notify_count;
+        f.call();
+        check(f.rt.stopped() && f.rt.stop_reason()=="UMD activation already completed" &&
+              ff4::ThreadServices::same_context(before,f.rt.cpu()) &&
+              f.callbacks.objects.at(0x3000).notify_count==count &&
+              !f.activation.activation_deadline && f.activation.requests.empty(),
+              "post-completion activation stops without queueing uncompletable deadline");
+    }
+    {
+        Fixture f; const unsigned near_end=0x09fffffb;
+        const char short_name[]="ms0:";
+        for (unsigned i=0;i<5;++i) f.rt.memory().store8(near_end+i,static_cast<unsigned char>(short_name[i]));
+        f.rt.cpu().gpr[5]=near_end; f.call();
+        check(!f.rt.stopped() && f.rt.cpu().gpr[2]==0x80010016 && f.activation.requests.empty(),
+              "short non-disc0 string near end of RAM returns EINVAL instead of stopping");
+    }
     std::cout << "UMD activation arguments, SDK flags, pending/rescheduled completion, notification and atomic refusal tests passed\n";
 }
