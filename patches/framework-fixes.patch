@@ -143,7 +143,7 @@ index 79d190a..7c1f7d7 100644
          require(vocp.kind == psprecomp::OpcodeKind::Vocp && vocp.mnemonic == "vocp",
                  "VOCP.S classification failed");
 diff --git a/tools/codegen_main.cpp b/tools/codegen_main.cpp
-index ed94229..7afa051 100644
+index ed94229..f812480 100644
 --- a/tools/codegen_main.cpp
 +++ b/tools/codegen_main.cpp
 @@ -555,6 +555,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
@@ -159,3 +159,72 @@ index ed94229..7afa051 100644
      case psprecomp::OpcodeKind::Vocp: {
          const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
          const std::uint32_t length = size_code + 1u;
+@@ -876,7 +882,8 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
+     // chain table and indexes the tiny unit table instead. A bucket containing
+     // an import/HLE/host replacement is marked overridden at registration time
+     // and invoke_chained_unit() falls back to the exact per-PC lookup there.
+-    if (unit_span_bytes != 0u && target >= executable_base) {
++    if (unit_span_bytes != 0u && target >= executable_base &&
++        direct_entry_ids != nullptr && direct_entry_ids->contains(target)) {
+         const std::uint32_t unit = (target - executable_base) / unit_span_bytes;
+         body << indent << "(void)" << direct_unit_chain_expression(unit, target, direct_entry_ids)
+              << "; return;\n";
+@@ -1056,12 +1063,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
+                         if (target_is_import) {
+                             body << "    ctx.pc = " << psprecomp::hex32(target) << "u;\n"
+                                  << "    return;\n";
+-                            continue;
++                            break;
+                         }
+                         // Otherwise run the callee inline and resume locally only
+                         // if it came back to our return address.
+                         const bool direct_unit = function.unit_span_bytes != 0u &&
+-                            target >= function.executable_base;
++                            target >= function.executable_base &&
++                            function.direct_entry_ids != nullptr &&
++                            function.direct_entry_ids->contains(target);
+                         const std::uint32_t target_unit = direct_unit
+                             ? (target - function.executable_base) / function.unit_span_bytes : 0u;
+                         if (!direct_unit)
+@@ -1405,15 +1414,34 @@ std::string lower_constant_vfpu_accesses(std::string text) {
+     text = std::regex_replace(text, vscl,
+         "ctx.execute_vfpu_vscl_ct<$1u, $2u, $3u, $4u>();");
+ 
+-    const std::regex scalar_read(R"(ctx\.vfpu_scalar_bits\(([0-9]+)u\))");
+-    text = std::regex_replace(text, scalar_read,
+-        "ctx.vfpu_scalar_bits_ct<$1u>()");
++    // Only real registers can be specialised: there are 128 scalar and 16
++    // control registers, and the compile-time form asserts that. Data decoded as
++    // an MTV/MFV (or VFPU sync encodings like mfv $zero, 255) can name any of
++    // 256, and the runtime form ignores those the way hardware does.
++    const auto specialise_scalar = [&text](const std::regex &pattern, const std::string &replacement) {
++        std::string result;
++        auto begin = std::sregex_iterator(text.begin(), text.end(), pattern);
++        std::size_t copied = 0u;
++        for (auto it = begin; it != std::sregex_iterator(); ++it) {
++            const std::smatch &match = *it;
++            const auto position = static_cast<std::size_t>(match.position(0));
++            result.append(text, copied, position - copied);
++            if (std::stoul(match[1].str()) < 144u)
++                result.append(match.format(replacement));
++            else
++                result.append(match.str(0));
++            copied = position + static_cast<std::size_t>(match.length(0));
++        }
++        result.append(text, copied, std::string::npos);
++        text = std::move(result);
++    };
++
++    specialise_scalar(std::regex(R"(ctx\.vfpu_scalar_bits\(([0-9]+)u\))"),
++                      "ctx.vfpu_scalar_bits_ct<$1u>()");
+ 
+     // set_vfpu_scalar_bits second arguments in generated code stay on one line.
+-    const std::regex scalar_write(
+-        R"(ctx\.set_vfpu_scalar_bits\(([0-9]+)u, ([^;\n]+)\);)" );
+-    text = std::regex_replace(text, scalar_write,
+-        "ctx.set_vfpu_scalar_bits_ct<$1u>($2);");
++    specialise_scalar(std::regex(R"(ctx\.set_vfpu_scalar_bits\(([0-9]+)u, ([^;\n]+)\);)"),
++                      "ctx.set_vfpu_scalar_bits_ct<$1u>($2);");
+     return text;
+ }
+ 

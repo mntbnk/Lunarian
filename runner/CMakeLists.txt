@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.20)
+project(FF4RecompRunner VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(FF4_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../local/auto-generated" CACHE PATH
+    "Directory containing psp_recomp --auto generated C++ translation units")
+set(FF4_GENERATED_OPT_LEVEL "1" CACHE STRING
+    "Optimization level for generated AOT translation units (0, 1, 2, or 3)")
+
+if(NOT EXISTS "${FF4_GENERATED_DIR}/generated_registry.cpp")
+    message(FATAL_ERROR
+        "Generated AOT files not found in ${FF4_GENERATED_DIR}. "
+        "Run psp_recomp <main.elf> --auto ${FF4_GENERATED_DIR} 0x08804000 0x4000 first.")
+endif()
+
+set(PSPRECOMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(PSPRECOMP_BUILD_PROFILE_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(
+    "${CMAKE_CURRENT_SOURCE_DIR}/../external/framework-1"
+    "${CMAKE_CURRENT_BINARY_DIR}/framework"
+    EXCLUDE_FROM_ALL
+)
+
+file(GLOB FF4_GENERATED_SOURCES CONFIGURE_DEPENDS
+    "${FF4_GENERATED_DIR}/generated_unit_*.cpp"
+    "${FF4_GENERATED_DIR}/generated_registry.cpp"
+)
+
+add_library(ff4_recomp_generated STATIC ${FF4_GENERATED_SOURCES})
+target_link_libraries(ff4_recomp_generated PUBLIC psprecomp_core)
+target_include_directories(ff4_recomp_generated PRIVATE "${FF4_GENERATED_DIR}")
+if(MSVC)
+    target_compile_options(ff4_recomp_generated PRIVATE /O${FF4_GENERATED_OPT_LEVEL} /bigobj)
+else()
+    target_compile_options(ff4_recomp_generated PRIVATE
+        -O${FF4_GENERATED_OPT_LEVEL}
+        -g0
+        -Wno-unused-variable
+        -Wno-unused-parameter
+        -Wno-unused-label
+    )
+endif()
+
+add_executable(ff4_recomp
+    src/kernel/kernel.cpp
+    src/kernel/iso_image.cpp
+    src/hle/hle_common.cpp
+    src/hle/hle_threadman.cpp
+    src/hle/hle_sysmem.cpp
+    src/hle/hle_io.cpp
+    src/hle/hle_system.cpp
+    src/hle/hle_media.cpp
+    src/profile.cpp
+    src/main.cpp
+)
+target_include_directories(ff4_recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated psprecomp_core)
+
+if(MSVC)
+    target_compile_options(ff4_recomp PRIVATE /W4 /permissive- /EHsc)
+    target_link_options(ff4_recomp PRIVATE /STACK:67108864)
+else()
+    target_compile_options(ff4_recomp PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    if(MINGW)
+        target_link_options(ff4_recomp PRIVATE -Wl,--stack,67108864)
+    endif()
+endif()

@@ -1,0 +1,80 @@
+// Shared HLE utilities and NID-aware registrar for the standalone FF4 runner.
+// Adapted in part from Yakumo's MIT-licensed MHP3rd HLE common header
+// (external/yakumo/profiles/mhp3rd/host/hle/hle_common.hpp, MIT License).
+#pragma once
+
+#include "kernel/kernel.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace ff4_runner {
+
+using HleFunction = std::function<void(Runtime &, AllegrexContext &)>;
+
+// PSP EABI argument registers: a0-a3 ($4-$7) then t0-t3 ($8-$11).
+[[nodiscard]] inline std::uint32_t arg(const AllegrexContext &ctx, unsigned index) noexcept {
+    return index < 4u ? ctx.gpr[4u + index] : ctx.gpr[8u + (index - 4u)];
+}
+
+[[nodiscard]] inline std::uint64_t arg64(const AllegrexContext &ctx, unsigned low_index) noexcept {
+    return static_cast<std::uint64_t>(arg(ctx, low_index)) |
+           (static_cast<std::uint64_t>(arg(ctx, low_index + 1u)) << 32u);
+}
+
+[[nodiscard]] std::string read_cstring(const psprecomp::GuestMemory &memory, std::uint32_t address,
+                                       std::size_t max_length = 512u);
+void write_cstring(psprecomp::GuestMemory &memory, std::uint32_t address, std::string_view text,
+                   std::size_t capacity);
+void store64(psprecomp::GuestMemory &memory, std::uint32_t address, std::uint64_t value);
+[[nodiscard]] std::uint64_t load64(const psprecomp::GuestMemory &memory, std::uint32_t address);
+
+// Registers HLE handlers explicitly by (library, nid, name) without adding
+// silent stubs for unbound imports: any unbound import fails closed in Runtime.
+class HleRegistrar {
+public:
+    explicit HleRegistrar(Runtime &runtime, bool trace_hle = false);
+
+    void add(std::string_view library, std::uint32_t nid, std::string_view name, HleFunction function);
+    // Records a human-readable NID name in runtime.nids() without binding a handler,
+    // so fail-closed stop diagnostics display the exact PSP function name.
+    void declare_name(std::string_view library, std::uint32_t nid, std::string_view name);
+
+    [[nodiscard]] bool bound(const std::string &library, std::uint32_t nid) const;
+    [[nodiscard]] std::size_t count() const noexcept { return bound_.size(); }
+
+private:
+    Runtime &runtime_;
+    bool trace_hle_{false};
+    std::set<std::pair<std::string, std::uint32_t>> bound_;
+};
+
+struct SystemState {
+    std::uint32_t sdk_version{};
+    std::uint32_t compiler_version{};
+    std::uint32_t language{1u}; // English
+    std::uint32_t button_assign{1u}; // Cross = confirm
+    std::optional<SceUID> exit_callback;
+    std::array<SceUID, 16> power_callbacks{};
+    std::set<std::uint32_t> loaded_utility_modules;
+    std::optional<SceUID> atrac_module_block;
+    std::uint32_t atrac_module_address{};
+};
+
+[[nodiscard]] SystemState &system_state();
+
+void register_threadman(HleRegistrar &hle);
+void register_sysmem(HleRegistrar &hle);
+void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
+                 const std::filesystem::path &memory_stick, bool trace_io);
+void register_system(HleRegistrar &hle);
+void register_media(HleRegistrar &hle);
+void declare_known_unimplemented_nids(HleRegistrar &hle);
+
+} // namespace ff4_runner
