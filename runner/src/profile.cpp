@@ -18,6 +18,7 @@ std::size_t install_profile(psprecomp::Runtime &runtime, std::uint32_t gp, std::
     register_sysmem(hle);
     register_io(hle, options.disc_image, options.memory_stick, options.trace_io);
     register_system(hle);
+    register_utility(hle, options.memory_stick, options.media.windowed);
     register_media(hle, options.media);
     register_audio(hle, options.media.windowed);
     return hle.count();

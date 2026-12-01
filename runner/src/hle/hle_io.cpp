@@ -571,8 +571,8 @@ void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
             std::error_code ec;
             const auto space = std::filesystem::space(io().memory_stick, ec);
             std::uint64_t avail_bytes = ec ? (256ull * 1024u * 1024u) : space.available;
-            // Cap to PSP-friendly 2 GiB so 32-bit cluster/byte math never overflows.
-            avail_bytes = std::min<std::uint64_t>(avail_bytes, 2048ull * 1024u * 1024u);
+            // Cap to 1 GiB (0x40000000) so signed 32-bit byte math in guest code never overflows.
+            avail_bytes = std::min<std::uint64_t>(avail_bytes, 1024ull * 1024u * 1024u);
             const std::uint32_t free_clusters = static_cast<std::uint32_t>(avail_bytes / kClusterBytes);
             const std::uint32_t max_clusters = std::max<std::uint32_t>(free_clusters, 65536u);
             rt.memory().store32(target + 0u, max_clusters);

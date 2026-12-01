@@ -115,10 +115,16 @@ index ea481f2..ac74ee1 100644
          vfpu_ctrl[0] = 0xE4u;
          vfpu_ctrl[1] = 0xE4u;
 diff --git a/include/psprecomp/decoder.hpp b/include/psprecomp/decoder.hpp
-index 2a896d0..8d787d7 100644
+index 2a896d0..1a61ac2 100644
 --- a/include/psprecomp/decoder.hpp
 +++ b/include/psprecomp/decoder.hpp
-@@ -18,7 +18,7 @@ enum class OpcodeKind {
+@@ -13,12 +13,12 @@ enum class OpcodeKind {
+     Lw, Lwl, Lwr, Sw, Swl, Swr, Lh, Lhu, Sh, Lb, Lbu, Sb, Lwc1, Swc1, Cache,
+     Beq, Bne, Beql, Bnel, Blez, Bgtz, Blezl, Bgtzl, Bltz, Bgez, Bltzl, Bgezl, Bltzal, Bgezal, Bltzall, Bgezall, J, Jal, Jr, Jalr,
+     Mfhi, Mflo, Mthi, Mtlo,
+-    Mult, Multu, Div, Divu,
++    Mult, Multu, Madd, Maddu, Msub, Msubu, Div, Divu,
+     Mfc1, Mtc1, Cfc1, Ctc1,
      AddS, SubS, MulS, DivS, SqrtS, AbsS, MovS, NegS,
      RoundWS, TruncWS, CeilWS, FloorWS, CvtWS, CvtSW, FpuCompare,
      Bc1f, Bc1t, Bc1fl, Bc1tl, Bvf, Bvt, Bvfl, Bvtl,
@@ -128,10 +134,28 @@ index 2a896d0..8d787d7 100644
      Vflush,
      Vfpu,
 diff --git a/src/decoder.cpp b/src/decoder.cpp
-index 8a11aff..9817e53 100644
+index 8a11aff..af88e28 100644
 --- a/src/decoder.cpp
 +++ b/src/decoder.cpp
-@@ -299,6 +299,13 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+@@ -78,6 +78,8 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+         case 0x19: d.kind = OpcodeKind::Multu; d.mnemonic = "multu"; break;
+         case 0x1A: d.kind = OpcodeKind::Div; d.mnemonic = "div"; break;
+         case 0x1B: d.kind = OpcodeKind::Divu; d.mnemonic = "divu"; break;
++        case 0x1C: d.kind = OpcodeKind::Madd; d.mnemonic = "madd"; break;
++        case 0x1D: d.kind = OpcodeKind::Maddu; d.mnemonic = "maddu"; break;
+         case 0x20: d.kind = OpcodeKind::Add; d.mnemonic = "add"; break;
+         case 0x21: d.kind = OpcodeKind::Addu; d.mnemonic = "addu"; break;
+         case 0x22: d.kind = OpcodeKind::Sub; d.mnemonic = "sub"; break;
+@@ -90,6 +92,8 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+         case 0x2B: d.kind = OpcodeKind::Sltu; d.mnemonic = "sltu"; break;
+         case 0x2C: d.kind = OpcodeKind::Max; d.mnemonic = "max"; break;
+         case 0x2D: d.kind = OpcodeKind::Min; d.mnemonic = "min"; break;
++        case 0x2E: d.kind = OpcodeKind::Msub; d.mnemonic = "msub"; break;
++        case 0x2F: d.kind = OpcodeKind::Msubu; d.mnemonic = "msubu"; break;
+         default: d.kind = OpcodeKind::Unsupported; d.mnemonic = "special?"; break;
+         }
+         break;
+@@ -299,6 +303,13 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
          if (group == 3u) {
              d.kind = OpcodeKind::Vcst;
              d.mnemonic = "vcst";
@@ -145,7 +169,7 @@ index 8a11aff..9817e53 100644
          } else if (group == 1u && operation == 18u) {
              d.kind = OpcodeKind::Vf2h;
              d.mnemonic = "vf2h";
-@@ -309,6 +316,18 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+@@ -309,6 +320,18 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
              d.kind = OpcodeKind::Vx2i;
              static constexpr const char *names[4]{"vuc2i", "vc2i", "vus2i", "vs2i"};
              d.mnemonic = names[operation - 24u];
@@ -164,7 +188,7 @@ index 8a11aff..9817e53 100644
          } else if (group >= 16u && group <= 19u) {
              d.kind = OpcodeKind::Vf2i;
              static constexpr const char *names[4]{"vf2in", "vf2iz", "vf2iu", "vf2id"};
-@@ -319,6 +338,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+@@ -319,6 +342,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
          } else if (group == 21u) {
              d.kind = OpcodeKind::Vcmov;
              d.mnemonic = ((word >> 19u) & 1u) == 0u ? "vcmovt" : "vcmovf";
@@ -227,7 +251,7 @@ index 92585ef..d86fc10 100644
  
      char name[28]{};
 diff --git a/tests/test_main.cpp b/tests/test_main.cpp
-index 79d190a..56c096b 100644
+index 79d190a..48419aa 100644
 --- a/tests/test_main.cpp
 +++ b/tests/test_main.cpp
 @@ -16,6 +16,7 @@
@@ -238,7 +262,136 @@ index 79d190a..56c096b 100644
  #include <sstream>
  #include <stdexcept>
  #include <string>
-@@ -799,6 +800,148 @@ static std::vector<std::uint8_t> make_relocation_test_prx() {
+@@ -521,6 +522,128 @@ static void test_codegen_zero_divisor_constant_folding() {
+ #endif
+ }
+ 
++static void test_codegen_madd_msub() {
++#ifndef PSPRECOMP_CODEGEN_PATH
++    throw std::runtime_error("PSPRECOMP_CODEGEN_PATH was not provided by CMake");
++#else
++    std::vector<std::uint8_t> bytes(0x98u, 0u);
++    bytes[0] = 0x7Fu; bytes[1] = 'E'; bytes[2] = 'L'; bytes[3] = 'F';
++    bytes[4] = 1u; bytes[5] = 1u; bytes[6] = 1u;
++    put16(bytes, 16u, 2u);
++    put16(bytes, 18u, 8u);
++    put32(bytes, 20u, 1u);
++    put32(bytes, 24u, 0x08804000u);
++    put32(bytes, 28u, 52u);
++    put16(bytes, 40u, 52u);
++    put16(bytes, 42u, 32u);
++    put16(bytes, 44u, 1u);
++    put16(bytes, 46u, 40u);
++    put32(bytes, 52u, 1u);
++    put32(bytes, 56u, 0x80u);
++    put32(bytes, 60u, 0x08804000u);
++    put32(bytes, 64u, 0x08804000u);
++    put32(bytes, 68u, 0x18u);
++    put32(bytes, 72u, 0x18u);
++    put32(bytes, 76u, 5u);
++    put32(bytes, 80u, 16u);
++    const std::uint32_t code[] = {
++        0x0085001Cu, // madd  a0, a1
++        0x0085001Du, // maddu a0, a1
++        0x0085002Eu, // msub  a0, a1
++        0x0085002Fu, // msubu a0, a1
++        0x03E00008u, // jr ra
++        0x00000000u, // nop
++    };
++    for (std::size_t i = 0; i < std::size(code); ++i) put32(bytes, 0x80u + i * 4u, code[i]);
++
++    const auto root = std::filesystem::temp_directory_path() / "psprecomp_madd_msub_codegen_test";
++    std::filesystem::remove_all(root);
++    std::filesystem::create_directories(root);
++    const auto elf_path = root / "madd_msub.elf";
++    const auto csv_path = root / "functions.csv";
++    const auto cpp_path = root / "generated.cpp";
++    { std::ofstream out(elf_path, std::ios::binary); out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
++    { std::ofstream out(csv_path); out << "name,address,size\nmadd_msub_test,0x08804000,0x00000018\n"; }
++
++    const std::filesystem::path codegen_path = PSPRECOMP_CODEGEN_PATH;
++    const std::string command = shell_quote(codegen_path) + " " + shell_quote(elf_path) + " " + shell_quote(csv_path) + " " + shell_quote(cpp_path);
++    require(std::system(shell_command(command).c_str()) == 0, "psp_recomp madd/msub fixture generation failed");
++
++    std::string text;
++    {
++        std::ifstream generated(cpp_path);
++        text.assign((std::istreambuf_iterator<char>(generated)), std::istreambuf_iterator<char>());
++    }
++    require(text.find("not lowered yet") == std::string::npos, "madd/maddu/msub/msubu should all be lowered");
++    require(text.find("const std::uint64_t result = accumulator + static_cast<std::uint64_t>(product)") != std::string::npos,
++            "madd lowering missing");
++    require(text.find("const std::uint64_t result = accumulator - static_cast<std::uint64_t>(product)") != std::string::npos,
++            "msub lowering missing");
++    require(text.find("const std::uint64_t result = accumulator + product") != std::string::npos,
++            "maddu lowering missing");
++    require(text.find("const std::uint64_t result = accumulator - product") != std::string::npos,
++            "msubu lowering missing");
++    std::filesystem::remove_all(root);
++
++    // Verify 64-bit hi:lo carry and borrow behavior matching the emitted lowering.
++    psprecomp::AllegrexContext ctx{};
++    auto run_madd = [&](std::uint32_t rs, std::uint32_t rt) {
++        const std::int64_t product = static_cast<std::int64_t>(static_cast<std::int32_t>(rs)) *
++                                     static_cast<std::int64_t>(static_cast<std::int32_t>(rt));
++        const std::uint64_t acc = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo;
++        const std::uint64_t res = acc + static_cast<std::uint64_t>(product);
++        ctx.lo = static_cast<std::uint32_t>(res);
++        ctx.hi = static_cast<std::uint32_t>(res >> 32u);
++    };
++    auto run_msub = [&](std::uint32_t rs, std::uint32_t rt) {
++        const std::int64_t product = static_cast<std::int64_t>(static_cast<std::int32_t>(rs)) *
++                                     static_cast<std::int64_t>(static_cast<std::int32_t>(rt));
++        const std::uint64_t acc = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo;
++        const std::uint64_t res = acc - static_cast<std::uint64_t>(product);
++        ctx.lo = static_cast<std::uint32_t>(res);
++        ctx.hi = static_cast<std::uint32_t>(res >> 32u);
++    };
++    auto run_maddu = [&](std::uint32_t rs, std::uint32_t rt) {
++        const std::uint64_t product = static_cast<std::uint64_t>(rs) * static_cast<std::uint64_t>(rt);
++        const std::uint64_t acc = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo;
++        const std::uint64_t res = acc + product;
++        ctx.lo = static_cast<std::uint32_t>(res);
++        ctx.hi = static_cast<std::uint32_t>(res >> 32u);
++    };
++    auto run_msubu = [&](std::uint32_t rs, std::uint32_t rt) {
++        const std::uint64_t product = static_cast<std::uint64_t>(rs) * static_cast<std::uint64_t>(rt);
++        const std::uint64_t acc = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo;
++        const std::uint64_t res = acc - product;
++        ctx.lo = static_cast<std::uint32_t>(res);
++        ctx.hi = static_cast<std::uint32_t>(res >> 32u);
++    };
++
++    // Signed carry into hi: (0:0xFFFFFFF0) + (4 * 8 = 32) -> (1:0x00000010)
++    ctx.hi = 0u; ctx.lo = 0xFFFFFFF0u;
++    run_madd(4u, 8u);
++    require(ctx.hi == 1u && ctx.lo == 0x10u, "madd carry into hi failed");
++
++    // Signed negative product borrow from hi: (1:0x10) + (-10 * 4 = -40) -> (0:0xFFFFFFE8)
++    run_madd(static_cast<std::uint32_t>(-10), 4u);
++    require(ctx.hi == 0u && ctx.lo == 0xFFFFFFE8u, "madd negative borrow failed");
++
++    // Signed msub borrow across zero: (0:0x00000005) - (2 * 5 = 10) -> (0xFFFFFFFF:0xFFFFFFFB)
++    ctx.hi = 0u; ctx.lo = 5u;
++    run_msub(2u, 5u);
++    require(ctx.hi == 0xFFFFFFFFu && ctx.lo == 0xFFFFFFFBu, "msub borrow across zero failed");
++
++    // Unsigned maddu high-bit carry: (0:0xFFFFFFFF) + (0xFFFFFFFF * 2) -> (2:0xFFFFFFFD)
++    ctx.hi = 0u; ctx.lo = 0xFFFFFFFFu;
++    run_maddu(0xFFFFFFFFu, 2u);
++    require(ctx.hi == 2u && ctx.lo == 0xFFFFFFFDu, "maddu 64-bit carry failed");
++
++    // Unsigned msubu borrow across lo==0: (2:0) - (0xFFFFFFFF * 1) -> (1:1)
++    ctx.hi = 2u; ctx.lo = 0u;
++    run_msubu(0xFFFFFFFFu, 1u);
++    require(ctx.hi == 1u && ctx.lo == 1u, "msubu 64-bit borrow failed");
++#endif
++}
++
+ static void test_codegen_vh2f_lowering() {
+ #ifndef PSPRECOMP_CODEGEN_PATH
+     throw std::runtime_error("PSPRECOMP_CODEGEN_PATH was not provided by CMake");
+@@ -799,6 +922,148 @@ static std::vector<std::uint8_t> make_relocation_test_prx() {
      return bytes;
  }
  
@@ -387,7 +540,7 @@ index 79d190a..56c096b 100644
  int main() {
      try {
          test_import_return_context_guard();
-@@ -963,6 +1106,31 @@ int main() {
+@@ -963,6 +1228,31 @@ int main() {
                  "VONE.Q classification failed");
          const auto vcst = psprecomp::decode_allegrex(0xD0650020u);
          require(vcst.kind == psprecomp::OpcodeKind::Vcst && vcst.mnemonic == "vcst", "VCST classification failed");
@@ -419,19 +572,55 @@ index 79d190a..56c096b 100644
          const auto vocp = psprecomp::decode_allegrex(0xD0440020u);
          require(vocp.kind == psprecomp::OpcodeKind::Vocp && vocp.mnemonic == "vocp",
                  "VOCP.S classification failed");
-@@ -1773,6 +1941,7 @@ int main() {
+@@ -1637,6 +1927,7 @@ int main() {
+         test_codegen_vfpu_branch_before_delay_slot();
+         test_codegen_link_branch_before_delay_slot();
+         test_codegen_zero_divisor_constant_folding();
++        test_codegen_madd_msub();
+         test_codegen_vh2f_lowering();
+         test_vfpu_branch_cfg_discovery();
+         test_automatic_cfg_and_codegen();
+@@ -1773,6 +2064,11 @@ int main() {
                  "SHA-256 failed");
          std::filesystem::remove(temp);
  
 +        test_vfpu_rng();
++        require(psprecomp::decode_allegrex(0x0043001Cu).kind == psprecomp::OpcodeKind::Madd, "madd decode failed");
++        require(psprecomp::decode_allegrex(0x0043001Du).kind == psprecomp::OpcodeKind::Maddu, "maddu decode failed");
++        require(psprecomp::decode_allegrex(0x0043002Eu).kind == psprecomp::OpcodeKind::Msub, "msub decode failed");
++        require(psprecomp::decode_allegrex(0x0043002Fu).kind == psprecomp::OpcodeKind::Msubu, "msubu decode failed");
          std::cout << "All PSPRecomp automatic-pipeline tests passed.\n";
          return 0;
      } catch (const std::exception &e) {
 diff --git a/tools/codegen_main.cpp b/tools/codegen_main.cpp
-index ed94229..c241b15 100644
+index ed94229..9be37bc 100644
 --- a/tools/codegen_main.cpp
 +++ b/tools/codegen_main.cpp
-@@ -433,6 +433,48 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+@@ -203,6 +203,23 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+         out << "    { const std::uint64_t product = static_cast<std::uint64_t>(" << reg(d.rs) << ") * static_cast<std::uint64_t>(" << reg(d.rt) << "); "
+             << "ctx.lo = static_cast<std::uint32_t>(product); ctx.hi = static_cast<std::uint32_t>(product >> 32u); }\n";
+         break;
++    case psprecomp::OpcodeKind::Madd:
++    case psprecomp::OpcodeKind::Msub:
++        out << "    { const std::int64_t product = static_cast<std::int64_t>(static_cast<std::int32_t>(" << reg(d.rs) << ")) * "
++            << "static_cast<std::int64_t>(static_cast<std::int32_t>(" << reg(d.rt) << ")); "
++            << "const std::uint64_t accumulator = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo; "
++            << "const std::uint64_t result = accumulator " << (d.kind == psprecomp::OpcodeKind::Madd ? '+' : '-')
++            << " static_cast<std::uint64_t>(product); "
++            << "ctx.lo = static_cast<std::uint32_t>(result); ctx.hi = static_cast<std::uint32_t>(result >> 32u); }\n";
++        break;
++    case psprecomp::OpcodeKind::Maddu:
++    case psprecomp::OpcodeKind::Msubu:
++        out << "    { const std::uint64_t product = static_cast<std::uint64_t>(" << reg(d.rs) << ") * static_cast<std::uint64_t>(" << reg(d.rt) << "); "
++            << "const std::uint64_t accumulator = (static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo; "
++            << "const std::uint64_t result = accumulator " << (d.kind == psprecomp::OpcodeKind::Maddu ? '+' : '-')
++            << " product; "
++            << "ctx.lo = static_cast<std::uint32_t>(result); ctx.hi = static_cast<std::uint32_t>(result >> 32u); }\n";
++        break;
+     case psprecomp::OpcodeKind::Div:
+         // $zero is emitted as a literal 0u.  If it is also the divisor, do not
+         // emit a syntactically present / or % expression at all: MSVC diagnoses
+@@ -433,6 +450,48 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
              << source_length << "u, " << operation << "u);\n";
          break;
      }
@@ -480,7 +669,7 @@ index ed94229..c241b15 100644
      case psprecomp::OpcodeKind::Mtv:
          out << "    ctx.set_vfpu_scalar_bits(" << (d.word & 0xFFu) << "u, " << reg(d.rt) << ");\n";
          break;
-@@ -555,6 +597,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+@@ -555,6 +614,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
              << length << "u, " << immediate << "u);\n";
          break;
      }
@@ -493,7 +682,7 @@ index ed94229..c241b15 100644
      case psprecomp::OpcodeKind::Vocp: {
          const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
          const std::uint32_t length = size_code + 1u;
-@@ -728,6 +776,24 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+@@ -728,6 +793,24 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
              << "u, " << length << "u); }\n";
          break;
      }
@@ -518,7 +707,7 @@ index ed94229..c241b15 100644
      case psprecomp::OpcodeKind::Lvs: {
          const std::int32_t offset = static_cast<std::int16_t>(d.word & 0xFFFCu);
          const std::uint32_t scalar_register = ((d.word >> 16u) & 0x1Fu) | ((d.word & 3u) << 5u);
-@@ -876,7 +942,8 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
+@@ -876,7 +959,8 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
      // chain table and indexes the tiny unit table instead. A bucket containing
      // an import/HLE/host replacement is marked overridden at registration time
      // and invoke_chained_unit() falls back to the exact per-PC lookup there.
@@ -528,7 +717,7 @@ index ed94229..c241b15 100644
          const std::uint32_t unit = (target - executable_base) / unit_span_bytes;
          body << indent << "(void)" << direct_unit_chain_expression(unit, target, direct_entry_ids)
               << "; return;\n";
-@@ -1056,12 +1123,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
+@@ -1056,12 +1140,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                          if (target_is_import) {
                              body << "    ctx.pc = " << psprecomp::hex32(target) << "u;\n"
                                   << "    return;\n";
@@ -545,7 +734,7 @@ index ed94229..c241b15 100644
                          const std::uint32_t target_unit = direct_unit
                              ? (target - function.executable_base) / function.unit_span_bytes : 0u;
                          if (!direct_unit)
-@@ -1405,15 +1474,34 @@ std::string lower_constant_vfpu_accesses(std::string text) {
+@@ -1405,15 +1491,34 @@ std::string lower_constant_vfpu_accesses(std::string text) {
      text = std::regex_replace(text, vscl,
          "ctx.execute_vfpu_vscl_ct<$1u, $2u, $3u, $4u>();");
  

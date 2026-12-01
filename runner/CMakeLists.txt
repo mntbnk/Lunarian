@@ -112,6 +112,17 @@ else()
     target_compile_options(test_audio PRIVATE -O2 -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_utility
+    tests/test_utility.cpp
+    src/hle/utility_store.cpp
+)
+target_include_directories(test_utility PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(MSVC)
+    target_compile_options(test_utility PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(test_utility PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(ff4_recomp
     src/kernel/kernel.cpp
     src/kernel/iso_image.cpp
@@ -120,6 +131,8 @@ add_executable(ff4_recomp
     src/hle/hle_sysmem.cpp
     src/hle/hle_io.cpp
     src/hle/hle_system.cpp
+    src/hle/utility_store.cpp
+    src/hle/hle_utility.cpp
     src/hle/hle_media.cpp
     src/hle/hle_audio.cpp
     src/platform/display_window.cpp

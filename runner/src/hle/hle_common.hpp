@@ -112,6 +112,7 @@ void shutdown_media();
 void register_audio(HleRegistrar &hle, bool enable_host_output);
 void shutdown_audio();
 [[nodiscard]] AudioSummary audio_summary() noexcept;
+void register_utility(HleRegistrar &hle, const std::filesystem::path &memory_stick, bool windowed);
 void declare_known_unimplemented_nids(HleRegistrar &hle);
 
 } // namespace ff4_runner
