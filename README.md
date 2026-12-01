@@ -1,6 +1,91 @@
-# FFIV PSP native Windows recompilation investigation
+# FFIV PSP native Windows static recompilation
 
-Status, 2026-11-28: **boot investigation; no runnable game port or title screen**.
+Status, 2026-12-01: **playable standalone Windows AOT runner (`ff4_recomp.exe`) verified through opening FMV, Collection & Title menus, 3D Red Wings overworld, scripted & random ATB battles, Baron Castle exploration, World Map, full Save/Load round-trip, and `-Interlude-` / `THE AFTER YEARS` boots** (targeting USA `ULUS10560` v1.00, 100% static AOT recompilation with zero interpreter/JIT fallback and zero external runtime DLLs).
+
+> All earlier bounded boot-probe scripts (`scripts/boot-probe.cpp`, `scripts/Build-BootProbe.ps1`, `scripts/Build-AvcodecLoadProbe.ps1`, `scripts/Test-*.ps1`) remain preserved and passing as historical regression baselines below.
+
+## Building and running the standalone runner (`ff4_recomp.exe`)
+
+Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `Final Fantasy IV - The Complete Collection (USA) (En,Ja,Fr).iso`.
+
+```powershell
+# 1. Bootstrap pinned portable toolchain & framework, decrypt main.elf (one-time)
+.\scripts\Bootstrap.ps1
+.\scripts\Build-Framework.ps1
+.\scripts\Build-Decryptor.ps1
+.\scripts\Inspect-Game.ps1 -IsoPath 'D:\your-own-copy.iso'
+.\scripts\Analyze-Game.ps1
+
+# 2. Generate all 188 AOT units, build standalone runner, and run runner unit tests
+.\scripts\Build-Runner.ps1 -Jobs 6
+
+# Optional: maximum optimization (-O3 -march=native -flto)
+.\scripts\Build-Runner.ps1 -Jobs 6 -ReleaseOpt
+
+# 3. Play in a paced native Win32 window with WinMM audio (default 2x = 960x544)
+.\build\runner\ff4_recomp.exe --iso 'D:\your-own-copy.iso' --window --scale 2 --pace
+```
+
+### Runner CLI options
+
+| Flag | Description |
+| --- | --- |
+| `--elf <path>` | Decrypted FF4 `main.elf` (default: `local/decrypted/main.elf`) |
+| `--iso <path>` | Read-only PSP ISO image mounted as `disc0:` |
+| `--ms0 <path>` | Writable Memory Stick directory for saves (default: `local/runner-ms0`) |
+| `--window` | Open native Win32 display window with WinMM audio and live input (headless by default) |
+| `--scale <N>` | Window integer scale factor (default: `2` → `960x544`) |
+| `--pace` | Pace VBlanks to real-time PSP `60000/1001 Hz` (enabled automatically with `--window`) |
+| `--max-frames <N>` | Stop cleanly after presenting `N` display frames (`0` = unlimited) |
+| `--dump-frame <dir>` | Write PNG frame captures into `<dir>` |
+| `--dump-every <N>` | Dump every `N`th presented frame (plus first non-black frame; default: `1`) |
+| `--inject-input <spec>` | Deterministic input injection: `<v:b:d>` or repeating `<v:b:d:period:end>` |
+| `--profile <start:end>` | Print per-frame CPU / GE / texture / present timing breakdown over `[start, end]` |
+| `--trace-hle` / `--trace-kernel` / `--trace-io` | Diagnostic HLE / kernel / I/O traces |
+
+### Controls (`--window` mode)
+
+| PSP Input | Keyboard | XInput Gamepad |
+| --- | --- | --- |
+| D-Pad | Arrow keys or `W`/`A`/`S`/`D` | D-Pad / Left Stick |
+| Cross (`×`, Confirm) | `Z`, `Enter`, or `Space` | `A` |
+| Circle (`○`, Cancel) | `X` or `Backspace` | `B` |
+| Square (`□`) | `C` | `X` |
+| Triangle (`△`, Menu) | `V` | `Y` |
+| `L` / `R` Trigger | `Q` / `E` | `LB` / `RB` |
+| `Start` / `Select` | `P` or `Shift` / `Tab` | `Start` / `Back` |
+| Quit window | `Esc` | — |
+
+### Verified milestones (Phases A–F)
+
+- **Phase A — Full AOT & Cooperative Kernel**: All 188 AOT units (`150,611` registered functions, `208` HLE imports), cooperative PSP scheduler with microsecond event clock, read-only ISO9660 `disc0:`, writable `ms0:`, and Allegrex VFPU4 RNG (`vrnds`/`vrndi`/`vrndf1`/`vrndf2`) + `madd`/`maddu`/`msub`/`msubu` 64-bit `hi:lo` carry/borrow fixes in `patches/framework-fixes.patch`.
+- **Phase B — PSP GE Software Rasterizer & Win32 Presentation**: Direct-VRAM software rasterizer (`runner/src/gpu/`) supporting 2D/3D primitives, `GU_SPRITES` mirroring, CLUT4/8/16/32 textures, `CLEARMODE`, `CALL`/`RET`/`ORIGIN`/`BASE`, stall updates, `TRXKICK`, bicubic `BEZIER` (`0x05`) and cubic `SPLINE` (`0x06`) patch tessellation, headless PNG capture, and optional Win32 `DisplayWindow`.
+- **Phase C — Audio Stack**: `sceAudio`, `sceSasCore` (32-voice PCM mixer, ADSR envelopes, VAG decoder), statically linked `at3_standalone` ATRAC3/ATRAC3+ decoding, and low-latency WinMM host audio output (`--window`) with silent headless pacing.
+- **Phase D — `sceUtility` Dialogs & Savedata**: Full PSP dialog state machine (`MsgDialog`, `Savedata` modes 0–22 backed by `--ms0/PSP/SAVEDATA/`, `Osk`, `GamedataInstall`, `Screenshot`).
+- **Phase E — Opening FMV (`scePsmfPlayer` + H.264 + ATRAC3+)**: Hardware-accelerated Windows Media Foundation H.264 (`h264_mf.c`, dynamic `LoadLibrary`) + PSMF demuxing + ATRAC3+ movie audio, advancing cleanly through `FF4TA_DEMO.pmf`, Collection menu, Title Screen, and Red Wings 3D overworld.
+- **Phase F — Deep Gameplay, Performance, Save/Load & Collection Verification**:
+  - **20.3× renderer/runtime speedup** via raw-VRAM early-Z rasterization, content-validated decoded texture caching (`98%+` hit rate), persistent present buffer, `timeBeginPeriod(1)` hybrid sleep+spin-wait 59.94 Hz pacing, low-latency WinMM streaming, and AOT production fastpaths.
+  - **Gameplay & Battles**: Verified Baron Castle movement, Guard NPC dialogue, Pause/Equipment menus, Rosa & Cid cutscenes, Cecil's Bedchamber night scene, Kain joining, World Map overworld, scripted airship battles (`Floating Eye ×3` + `Red Fang` via `BEZIER`, `Zu` + `Blue Fang` via `SPLINE`), and playable World Map random ATB battle (`Goblin ×3` → `42 EXP earned.`, `35 Gil`, battle ATRAC3+ BGM & SAS SFX).
+  - **Save & Load Round-Trip**: Verified saving `Data 01` on the World Map (`ULUS10560FFIV/PLAYDATA.4` + `ULUS10560System/PLAYDATA.ALL`) and loading it back in a fresh `ff4_recomp.exe` process directly onto the World Map.
+  - **Complete Collection Coverage**: Verified **`-Interlude-`** and **`THE AFTER YEARS`** both boot directly through `main.elf` (zero additional PRX overlays) into their respective title screens and in-game prologues.
+
+### Measured headless performance (`--profile`, unpaced Release build)
+
+| Scene | Frame Range | Total (`ms/f`) | Effective FPS | Breakdown (`AOT+HLE` / `GE_raster` / `GE_tex` / `present`) |
+| --- | --- | ---: | ---: | --- |
+| 3D Red Wings Overworld | `2050..2550` | `5.19 ms/f` | `192.5 FPS` | `0.38` / `4.33` / `0.15` / `0.33 ms/f` |
+| Airship Battle (`BEZIER` spell) | `6200..6700` | `8.50 ms/f` | `117.6 FPS` | `0.30` / `7.77` / `0.13` / `0.30 ms/f` |
+| Baron Castle (2D tilemaps/sprites) | `12000..13000` | `5.40 ms/f` | `185.1 FPS` | `0.21` / `4.77` / `0.11` / `0.31 ms/f` |
+| World Map ATB Battle (`Goblin ×3`) | `4020..5020` | `2.56 ms/f` | `390.1 FPS` | `0.18` / `1.97` / `0.12` / `0.29 ms/f` |
+
+All scenes run 2×–6.5× faster than the `16.68 ms` real-time 59.94 Hz PSP frame budget.
+
+---
+
+## Historical bounded boot-probe baseline (2026-11-28)
+
+The section below documents the frozen incremental 321-routine boot-probe investigation that preceded the standalone runner (`runner/`). Those probes remain runnable via `scripts/Build-BootProbe.ps1`, `scripts/Build-AvcodecLoadProbe.ps1`, and `scripts/Test-*.ps1`.
+
 The 321-routine main-continuation probe executes startup, memory management,
 worker scheduling and the UMD callback, then starts the bounded 0x300 module load.
 DevModule waits while the main thread processes pending flags and starts the

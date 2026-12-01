@@ -268,6 +268,12 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
         case 0x04u: // PRIM
             rasterize_primitive(memory, ge, data);
             continue;
+        case 0x05u: // BEZIER
+            rasterize_bezier(memory, ge, data);
+            continue;
+        case 0x06u: // SPLINE
+            rasterize_spline(memory, ge, data);
+            continue;
         case 0x07u: // BBOX
             evaluate_bounding_box(memory, ge, data & 0xFFFFu);
             continue;

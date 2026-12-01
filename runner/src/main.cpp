@@ -114,18 +114,35 @@ std::uint32_t parse_button_mask(const std::string &spec) {
     return mask;
 }
 
-ff4_runner::InputInjection parse_input_injection(const char *text) {
+void append_input_injection(const char *text, std::vector<ff4_runner::InputInjection> &out) {
     const std::string s(text);
-    const std::size_t c1 = s.find(':');
-    const std::size_t c2 = (c1 == std::string::npos) ? std::string::npos : s.find(':', c1 + 1u);
-    if (c1 == std::string::npos || c2 == std::string::npos) {
-        throw psprecomp::Error("Expected --inject-input <vblank>:<buttons>:<duration>, got: " + s);
+    std::vector<std::string> parts;
+    std::size_t pos = 0u;
+    while (pos <= s.size()) {
+        const std::size_t sep = s.find(':', pos);
+        if (sep == std::string::npos) {
+            parts.push_back(s.substr(pos));
+            break;
+        }
+        parts.push_back(s.substr(pos, sep - pos));
+        pos = sep + 1u;
     }
-    ff4_runner::InputInjection inj{};
-    inj.start_vblank = parse_u64(s.substr(0u, c1).c_str(), "--inject-input");
-    inj.buttons = parse_button_mask(s.substr(c1 + 1u, c2 - c1 - 1u));
-    inj.duration_vblanks = std::max<std::uint32_t>(1u, parse_u32(s.substr(c2 + 1u).c_str(), "--inject-input"));
-    return inj;
+    if (parts.size() != 3u && parts.size() != 5u) {
+        throw psprecomp::Error(
+            "Expected --inject-input <vblank>:<buttons>:<duration>[:<period>:<end>], got: " + s);
+    }
+    const std::uint64_t start = parse_u64(parts[0].c_str(), "--inject-input");
+    const std::uint32_t buttons = parse_button_mask(parts[1]);
+    const std::uint32_t duration = std::max<std::uint32_t>(1u, parse_u32(parts[2].c_str(), "--inject-input"));
+    if (parts.size() == 3u) {
+        out.push_back(ff4_runner::InputInjection{start, buttons, duration});
+        return;
+    }
+    const std::uint64_t period = std::max<std::uint64_t>(1u, parse_u64(parts[3].c_str(), "--inject-input"));
+    const std::uint64_t end = parse_u64(parts[4].c_str(), "--inject-input");
+    for (std::uint64_t f = start; f <= end; f += period) {
+        out.push_back(ff4_runner::InputInjection{f, buttons, duration});
+    }
 }
 
 void print_usage() {
@@ -141,7 +158,7 @@ void print_usage() {
         << "  --pace                   Pace VBlanks to real time 60000/1001 Hz (enabled automatically with --window)\n"
         << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
         << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
-        << "  --inject-input <v:b:d>   Inject PSP buttons at vblank <v> for <d> vblanks (e.g. 540:start:10)\n"
+        << "  --inject-input <spec>    Inject PSP buttons: <v:b:d> or repeating <v:b:d:period:end>\n"
         << "  --profile <start:end>    Print per-frame timing breakdown over frame range [start, end]\n"
         << "  --watch-pc <hex>         Log first entry to guest PC (repeatable)\n"
         << "  --stop-at-pc <hex>       Stop cleanly when entering guest PC\n"
@@ -183,7 +200,7 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
         } else if (arg == "--dump-every") {
             out.media.dump_every = parse_u32(need_value("--dump-every"), "--dump-every");
         } else if (arg == "--inject-input") {
-            out.media.injected_inputs.push_back(parse_input_injection(need_value("--inject-input")));
+            append_input_injection(need_value("--inject-input"), out.media.injected_inputs);
         } else if (arg == "--profile") {
             const std::string spec(need_value("--profile"));
             const std::size_t colon = spec.find(':');

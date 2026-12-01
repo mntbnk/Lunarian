@@ -399,6 +399,76 @@ void test_texture_cache_coherency() {
     require(ge.stats.tex_cache_misses == 3u, "mutated RAM texture should have recorded a cache miss");
 }
 
+void test_bezier_patch() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kVerts = 0x08960000u;
+    constexpr std::uint32_t kList = 0x08961000u;
+
+    // 4x4 flat bicubic Bezier patch spanning [10..40] x [10..40] in through mode (color 8888 + pos float)
+    // VTYPE = THROUGH (1<<23) | POS_FLOAT (3<<7) | COLOR_8888 (7<<2) = 0x80019C, stride = 16B.
+    for (std::uint32_t j = 0u; j < 4u; ++j) {
+        for (std::uint32_t i = 0u; i < 4u; ++i) {
+            const std::uint32_t addr = kVerts + (j * 4u + i) * 16u;
+            const float x = 10.0f + static_cast<float>(i) * 10.0f;
+            const float y = 10.0f + static_cast<float>(j) * 10.0f;
+            mem.store32(addr + 0u, 0xFF2288EEu);
+            mem.store32(addr + 4u, std::bit_cast<std::uint32_t>(x));
+            mem.store32(addr + 8u, std::bit_cast<std::uint32_t>(y));
+            mem.store32(addr + 12u, 0u);
+        }
+    }
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x36u, (4u << 8u) | 4u), // PATCHDIVISION 4x4
+        ge_cmd(0x37u, 0u),              // PATCHPRIMITIVE = TRIANGLES
+        ge_cmd(0x38u, 0u),              // PATCHFACING = normal
+        ge_cmd(0x12u, 0x80019Cu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x05u, (4u << 8u) | 4u), // BEZIER 4x4
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "bezier patch list failed");
+    require(ge.vertex_address == kVerts + 16u * 16u, "BEZIER did not advance VADDR by 16 control points");
+    require(ge.stats.triangles == 32u, "4x4 patch division should emit 32 triangles");
+    require(mem.load32(kFb + (25u * 512u + 25u) * 4u) == 0xFF2288EEu, "BEZIER interior pixel mismatch");
+    require(mem.load32(kFb + (5u * 512u + 5u) * 4u) == 0u, "BEZIER bled outside patch");
+
+    // Also test GE_CMD_SPLINE (0x06) with uniform open ends (utype=3, vtype=3) on a 4x5 control grid (2 patches).
+    constexpr std::uint32_t kSplineVerts = 0x08962000u;
+    constexpr std::uint32_t kSplineList = 0x08963000u;
+    for (std::uint32_t j = 0u; j < 5u; ++j) {
+        for (std::uint32_t i = 0u; i < 4u; ++i) {
+            const std::uint32_t addr = kSplineVerts + (j * 4u + i) * 16u;
+            const float x = 60.0f + static_cast<float>(i) * 10.0f;
+            const float y = 60.0f + static_cast<float>(j) * 10.0f;
+            mem.store32(addr + 0u, 0xFF44CC88u);
+            mem.store32(addr + 4u, std::bit_cast<std::uint32_t>(x));
+            mem.store32(addr + 8u, std::bit_cast<std::uint32_t>(y));
+            mem.store32(addr + 12u, 0u);
+        }
+    }
+    write_words(mem, kSplineList, {
+        ge_cmd(0x36u, (2u << 8u) | 2u),
+        ge_cmd(0x01u, kSplineVerts & 0x00FFFFFFu),
+        ge_cmd(0x06u, (3u << 18u) | (3u << 16u) | (5u << 8u) | 4u), // SPLINE 4x5 open-open
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+    ff4_runner::gpu::GeListExecution exec2{};
+    exec2.next_pc = kSplineList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec2, 0u), "spline patch list failed");
+    require(ge.vertex_address == kSplineVerts + 20u * 16u, "SPLINE did not advance VADDR by 20 control points");
+    require(mem.load32(kFb + (80u * 512u + 75u) * 4u) == 0xFF44CC88u, "SPLINE interior pixel mismatch");
+}
+
 } // namespace
 
 int main() {
@@ -409,6 +479,7 @@ int main() {
         test_call_ret_origin_and_stall();
         test_trxkick_and_png_capture();
         test_texture_cache_coherency();
+        test_bezier_patch();
         std::cout << "All Phase B GPU unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

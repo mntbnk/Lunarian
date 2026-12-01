@@ -161,6 +161,14 @@ struct GeContext {
 // Executes one GE PRIM command (0x04), advancing VADDR or IADDR as hardware does.
 void rasterize_primitive(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t prim_data);
 
+// Executes one GE BEZIER command (0x05), tessellating bicubic 4x4 patches via
+// PATCHDIVISION (0x36), PATCHPRIMITIVE (0x37), and PATCHFACING (0x38).
+void rasterize_bezier(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t bezier_data);
+
+// Executes one GE SPLINE command (0x06), tessellating cubic B-spline surfaces via
+// PATCHDIVISION (0x36), PATCHPRIMITIVE (0x37), and PATCHFACING (0x38).
+void rasterize_spline(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t spline_data);
+
 // Executes a GE TRXKICK (0xEA) block transfer in guest RAM/VRAM.
 void execute_block_transfer(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t kick_data);
 

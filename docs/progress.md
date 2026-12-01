@@ -5813,3 +5813,67 @@ generation/compilation and actual native diagnostic exit10. Receipt:
 display-mode-buffer-request-full.log. No compiler/native assertion failure.
 Framework patch unchanged, tracked-asset audit empty, private files ignored.
 Nothing published; bounded batch ends at the documented post-import pause.
+
+## 2026-12-01 — standalone AOT runner (Phases A–F: FMV, gameplay, battles, save/load, collection)
+
+Built and verified the standalone native Windows AOT runner (`runner/`, built via
+`scripts/Build-Runner.ps1` into `build/runner/ff4_recomp.exe`) compiling all 188
+auto-generated AOT units (`150,611` registered functions, `208` HLE imports) with
+strict fail-closed HLE/GE/PRX boundaries and zero external runtime DLLs.
+
+### Summary of verified phases
+
+- **Phase A (Core Runner + VFPU4 RNG + 64-bit `madd`/`msub`)**: Cooperative PSP
+  thread scheduler with microsecond virtual event clock, read-only ISO9660 `disc0:`,
+  writable `ms0:`, and reviewed framework fixes in `patches/framework-fixes.patch`
+  covering Allegrex VFPU4 MT19937 RNG (`vrnds`/`vrndi`/`vrndf1`/`vrndf2`), `vi2us`/
+  `vi2s`, and 64-bit `hi:lo` carry/borrow for `madd`/`maddu`/`msub`/`msubu` (all
+  backed by unit tests in `external/framework-1/tests/test_main.cpp`).
+- **Phase B (GE Software Rasterizer + Win32 Window)**: Direct-VRAM software
+  rasterizer (`runner/src/gpu/`) with `CALL`/`RET`/`ORIGIN`/`BASE`, stall-address
+  resumption, `GU_SPRITES` mirroring and flat-v1 color, `CLEARMODE`, CLUT4/8/16/32
+  textures, `TRXKICK`, headless PNG capture (`--dump-frame`/`--dump-every`), and
+  optional Win32 display/input window (`--window`, `--scale`, `--pace`).
+- **Phase C (Audio Stack)**: `sceAudio`, `sceSasCore` (reusing FF4's verified
+  `SasCoreServices`/`SasPcmMixer`/`SasEnvelope`/`VagDecoder`), statically linked
+  `at3_standalone` ATRAC3/ATRAC3+ decoding, cooperative microsecond audio blocking,
+  and low-latency WinMM host playback in `--window` mode.
+- **Phase D (`sceUtility` Dialogs & Savedata)**: Complete PSP dialog lifecycle for
+  `MsgDialog`, `Savedata` (modes 0–22 backed by `--ms0/PSP/SAVEDATA/`), `Osk`,
+  `GamedataInstall`, and `Screenshot`, with 32-bit-safe capped Memory Stick free
+  cluster reporting.
+- **Phase E (`scePsmfPlayer` + H.264 FMV)**: Integrated MIT PSMF demuxing, Windows
+  Media Foundation H.264 decoding (`h264_mf.c` via dynamic `LoadLibrary`), ATRAC3+
+  FMV audio, and deterministic `--inject-input` testing through `FF4TA_DEMO.pmf`,
+  Collection menu, Title Screen, and 3D Red Wings overworld.
+- **Performance, Frame Pacing & Audio Low-Latency Overhaul**: Profiled and fixed
+  software rasterizer bottlenecks (raw-VRAM color/depth pointers, early-Z rejection,
+  content-validated decoded texture cache, persistent present buffer, AOT production
+  fastpaths, optional `-ReleaseOpt`), improving 3D Red Wings overworld frame time
+  by **20.3×** (`105.59 ms/f` / `9.5 FPS` → `5.19 ms/f` / `192.5 FPS`). Added
+  `timeBeginPeriod(1)` hybrid sleep+spin-wait 59.94 Hz pacing, live FPS title
+  reporting, and separate WinMM write/seal audio timelines.
+- **Phase F (Deep Gameplay, `BEZIER`/`SPLINE`, Save/Load Round-Trip, Collection)**:
+  - Uncovered and implemented bicubic `GE_CMD_BEZIER` (`0x05`) and Cox-de Boor
+    cubic `GE_CMD_SPLINE` (`0x06`) patch tessellation during `Red Fang` and
+    `Blue Fang` battle animations (with unit tests in `runner/tests/test_gpu.cpp`).
+  - Added compact repeating `--inject-input <v:b:d:period:end>` syntax.
+  - Visually verified Baron Castle gameplay (Cecil movement, Guard NPC dialogue,
+    Pause/Equipment menus, Rosa & Cid cutscenes, Cecil's Bedchamber night scene,
+    Kain joining; profiled `12000..13000` at `5.40 ms/f` / `185.1 FPS`), scripted
+    airship battles (`6200..6700` at `8.50 ms/f` / `117.6 FPS`), and playable
+    World Map random ATB battle (`Goblin ×3` → `42 EXP earned.`, `35 Gil`, battle
+    ATRAC3+ BGM & SAS SFX; profiled `4020..5020` at `2.56 ms/f` / `390.1 FPS`).
+  - Verified full Save & Load round-trip via `--ms0`: saved `Data 01` on the World
+    Map (`ULUS10560FFIV/PLAYDATA.4` + `ULUS10560System/PLAYDATA.ALL`), restarted a
+    fresh `ff4_recomp.exe` instance, confirmed `Load` menu (`Data 01 | 2026/12/01 |
+    Lv 10 | Time 0:07`), reloaded directly onto the World Map, and completed a
+    subsequent battle.
+  - Verified **`-Interlude-`** and **`THE AFTER YEARS`** both launch directly
+    through `main.elf` (zero additional PRX overlays) into their title screens and
+    in-game prologues with separate ATRAC3+ BGM.
+
+All four runner unit suites (`test_gpu`, `test_audio`, `test_utility`, `test_psmf`),
+the framework suite (`psprecomp_tests`), and the historical bounded boot-probe and
+component regression suites remain green. Private assets, captures, and generated
+code remain untracked under `local/` and `build/`.

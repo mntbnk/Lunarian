@@ -1131,6 +1131,255 @@ void rasterize_primitive(psprecomp::GuestMemory &memory, GeContext &ge, std::uin
     }
 }
 
+namespace {
+
+void eval_bspline_basis(std::uint32_t count, std::uint32_t type, std::uint32_t patch, float t,
+                        float out[4]) noexcept {
+    // Knot vector for cubic B-spline (degree 3) with n = count control points.
+    // On PSP: bit 0 of type = open start, bit 1 = open end (0 = clamped both ends, 3 = uniform open).
+    const bool open_start = (type & 1u) != 0u;
+    const bool open_end = (type & 2u) != 0u;
+    const float max_knot = static_cast<float>(count - 3u);
+    auto knot = [&](int idx) noexcept -> float {
+        const float raw = static_cast<float>(idx - 3);
+        if (!open_start && raw < 0.0f) return 0.0f;
+        if (!open_end && raw > max_knot) return max_knot;
+        return raw;
+    };
+
+    const float u = static_cast<float>(patch) + t;
+    const int k0 = static_cast<int>(patch);
+    // Cox-de Boor recursion for the 4 active basis functions N_{k0..k0+3, 3}(u).
+    float n[4]{0.0f, 0.0f, 0.0f, 1.0f}; // degree 0: only span [k0+3, k0+4) is active -> index 3
+    for (int d = 1; d <= 3; ++d) {
+        float next[4]{0.0f, 0.0f, 0.0f, 0.0f};
+        for (int i = 3 - d; i <= 3; ++i) {
+            const int ki = k0 + i;
+            const float d1 = knot(ki + d) - knot(ki);
+            const float d2 = knot(ki + d + 1) - knot(ki + 1);
+            float val = 0.0f;
+            if (d1 > 1e-6f) val += ((u - knot(ki)) / d1) * n[i];
+            if (i + 1 <= 3 && d2 > 1e-6f) val += ((knot(ki + d + 1) - u) / d2) * n[i + 1];
+            next[i] = val;
+        }
+        for (int i = 0; i < 4; ++i) n[i] = next[i];
+    }
+    for (int i = 0; i < 4; ++i) out[i] = n[i];
+}
+
+void rasterize_patch_surface(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t ucount,
+                             std::uint32_t vcount, bool is_spline, std::uint32_t utype,
+                             std::uint32_t vtype) {
+    if (ucount < 4u || vcount < 4u) return;
+
+    const VertexLayout layout = compute_vertex_layout(ge.vertex_type);
+    if (layout.stride == 0u) return;
+
+    const std::uint32_t total_cp = ucount * vcount;
+    struct ControlPoint {
+        float x{}, y{}, z{};
+        float u{}, v{};
+        float r{255.0f}, g{255.0f}, b{255.0f}, a{255.0f};
+    };
+
+    const float inv_tex_w = 1.0f / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.width));
+    const float inv_tex_h = 1.0f / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.height));
+    const float pos_scale =
+        layout.through ? 1.0f : (layout.pos_type == 1u ? (1.0f / 128.0f) : (layout.pos_type == 2u ? (1.0f / 32768.0f) : 1.0f));
+    const float uv_scale =
+        layout.uv_type == 1u ? (1.0f / 128.0f) : (layout.uv_type == 2u ? (1.0f / 32768.0f) : 1.0f);
+
+    std::vector<ControlPoint> cps;
+    cps.reserve(total_cp);
+    for (std::uint32_t i = 0u; i < total_cp; ++i) {
+        std::uint32_t vindex = i;
+        if (layout.index_type == 1u) {
+            if (!memory.contains(ge.index_address + i, 1u)) break;
+            vindex = memory.load8(ge.index_address + i);
+        } else if (layout.index_type == 2u) {
+            if (!memory.contains(ge.index_address + i * 2u, 2u)) break;
+            vindex = memory.load16(ge.index_address + i * 2u);
+        }
+        const std::uint32_t vaddr = ge.vertex_address + vindex * layout.stride;
+        const std::uint8_t *vp = memory.raw_pointer(vaddr, layout.stride);
+        if (vp == nullptr) break;
+
+        ControlPoint cp{};
+        const std::uint32_t col = (layout.color_type >= 4u && layout.color_type <= 7u)
+            ? decode_vertex_color_ptr(vp + layout.color_off, layout.color_type)
+            : ge.material_ambient;
+        cp.r = static_cast<float>(col & 0xFFu);
+        cp.g = static_cast<float>((col >> 8u) & 0xFFu);
+        cp.b = static_cast<float>((col >> 16u) & 0xFFu);
+        cp.a = static_cast<float>((col >> 24u) & 0xFFu);
+
+        if (layout.uv_type != 0u) {
+            const std::uint32_t s = kFieldSize[layout.uv_type];
+            if (layout.through) {
+                cp.u = read_unsigned_ptr(vp + layout.uv_off, layout.uv_type) * inv_tex_w;
+                cp.v = read_unsigned_ptr(vp + layout.uv_off + s, layout.uv_type) * inv_tex_h;
+            } else {
+                cp.u = read_unsigned_ptr(vp + layout.uv_off, layout.uv_type) * uv_scale * ge.texture.scale_u +
+                       ge.texture.offset_u;
+                cp.v = read_unsigned_ptr(vp + layout.uv_off + s, layout.uv_type) * uv_scale * ge.texture.scale_v +
+                       ge.texture.offset_v;
+            }
+        }
+        if (layout.pos_type != 0u) {
+            const std::uint32_t s = kFieldSize[layout.pos_type];
+            cp.x = read_signed_ptr(vp + layout.pos_off, layout.pos_type) * pos_scale;
+            cp.y = read_signed_ptr(vp + layout.pos_off + s, layout.pos_type) * pos_scale;
+            cp.z = (layout.through ? read_unsigned_ptr(vp + layout.pos_off + s * 2u, layout.pos_type)
+                                   : read_signed_ptr(vp + layout.pos_off + s * 2u, layout.pos_type)) * pos_scale;
+        }
+        cps.push_back(cp);
+    }
+
+    if (layout.index_type == 1u) ge.index_address += total_cp;
+    else if (layout.index_type == 2u) ge.index_address += total_cp * 2u;
+    else ge.vertex_address += total_cp * layout.stride;
+
+    if (cps.size() < total_cp) return;
+
+    const std::uint32_t u_div = std::clamp<std::uint32_t>(ge.regs[0x36u] & 0xFFu, 1u, 64u);
+    const std::uint32_t v_div = std::clamp<std::uint32_t>((ge.regs[0x36u] >> 8u) & 0xFFu, 1u, 64u);
+    const std::uint32_t patch_prim = ge.regs[0x37u] & 3u;
+    const bool reverse_facing = (ge.regs[0x38u] & 1u) != 0u;
+    const std::uint32_t patches_u = is_spline ? (ucount - 3u) : ((ucount - 1u) / 3u);
+    const std::uint32_t patches_v = is_spline ? (vcount - 3u) : ((vcount - 1u) / 3u);
+    const std::uint32_t cp_step = is_spline ? 1u : 3u;
+
+    float mvp[16]{};
+    if (!layout.through) build_mvp_matrix(ge, mvp);
+
+    const DecodedTexture *tex = get_bound_texture(memory, ge);
+    const FastSampler sampler(tex, ge.texture);
+    const RenderTargets rt = resolve_render_targets(memory, ge);
+    ++ge.stats.primitives;
+    ge.vram_written_since_flush = true;
+
+    std::vector<ScreenVertex> grid(static_cast<std::size_t>(u_div + 1u) * (v_div + 1u));
+    auto bernstein = [](float t, float b[4]) noexcept {
+        const float it = 1.0f - t;
+        b[0] = it * it * it;
+        b[1] = 3.0f * t * it * it;
+        b[2] = 3.0f * t * t * it;
+        b[3] = t * t * t;
+    };
+
+    for (std::uint32_t pv = 0u; pv < patches_v; ++pv) {
+        for (std::uint32_t pu = 0u; pu < patches_u; ++pu) {
+            for (std::uint32_t iv = 0u; iv <= v_div; ++iv) {
+                const float tv = static_cast<float>(iv) / static_cast<float>(v_div);
+                float bv[4];
+                if (is_spline) eval_bspline_basis(vcount, vtype, pv, tv, bv);
+                else bernstein(tv, bv);
+                for (std::uint32_t iu = 0u; iu <= u_div; ++iu) {
+                    const float tu = static_cast<float>(iu) / static_cast<float>(u_div);
+                    float bu[4];
+                    if (is_spline) eval_bspline_basis(ucount, utype, pu, tu, bu);
+                    else bernstein(tu, bu);
+
+                    float px = 0.0f, py = 0.0f, pz = 0.0f;
+                    float uu = 0.0f, vv = 0.0f;
+                    float cr = 0.0f, cg = 0.0f, cb = 0.0f, ca = 0.0f;
+                    for (std::uint32_t j = 0u; j < 4u; ++j) {
+                        for (std::uint32_t i = 0u; i < 4u; ++i) {
+                            const float w = bu[i] * bv[j];
+                            const ControlPoint &cp = cps[(pv * cp_step + j) * ucount + (pu * cp_step + i)];
+                            px += w * cp.x; py += w * cp.y; pz += w * cp.z;
+                            uu += w * cp.u; vv += w * cp.v;
+                            cr += w * cp.r; cg += w * cp.g; cb += w * cp.b; ca += w * cp.a;
+                        }
+                    }
+
+                    ScreenVertex sv{};
+                    const auto ir = static_cast<std::uint32_t>(std::clamp(cr + 0.5f, 0.0f, 255.0f));
+                    const auto ig = static_cast<std::uint32_t>(std::clamp(cg + 0.5f, 0.0f, 255.0f));
+                    const auto ib = static_cast<std::uint32_t>(std::clamp(cb + 0.5f, 0.0f, 255.0f));
+                    const auto ia = static_cast<std::uint32_t>(std::clamp(ca + 0.5f, 0.0f, 255.0f));
+                    sv.color = (ia << 24u) | (ib << 16u) | (ig << 8u) | ir;
+                    if (layout.uv_type != 0u) {
+                        sv.u = uu;
+                        sv.v = vv;
+                    } else {
+                        sv.u = (static_cast<float>(pu) + tu) * ge.texture.scale_u + ge.texture.offset_u;
+                        sv.v = (static_cast<float>(pv) + tv) * ge.texture.scale_v + ge.texture.offset_v;
+                    }
+
+                    if (layout.through) {
+                        sv.x = px; sv.y = py; sv.z = pz; sv.inv_w = 1.0f;
+                    } else {
+                        const float cx = px * mvp[0] + py * mvp[4] + pz * mvp[8] + mvp[12];
+                        const float cy = px * mvp[1] + py * mvp[5] + pz * mvp[9] + mvp[13];
+                        const float cz = px * mvp[2] + py * mvp[6] + pz * mvp[10] + mvp[14];
+                        const float cw = px * mvp[3] + py * mvp[7] + pz * mvp[11] + mvp[15];
+                        const float inv_w = std::fabs(cw) > 1e-7f ? (1.0f / cw) : 1.0f;
+                        sv.x = (cx * inv_w) * ge.vp_xscale + ge.vp_xoffset - ge.offset_x;
+                        sv.y = (cy * inv_w) * ge.vp_yscale + ge.vp_yoffset - ge.offset_y;
+                        sv.z = (cz * inv_w) * ge.vp_zscale + ge.vp_zoffset;
+                        sv.inv_w = inv_w;
+                    }
+                    grid[static_cast<std::size_t>(iv) * (u_div + 1u) + iu] = sv;
+                }
+            }
+
+            if (patch_prim == 2u) {
+                for (const ScreenVertex &sv : grid) {
+                    std::uint32_t rgba = sv.color;
+                    if (sampler.pixels != nullptr) rgba = apply_tex_fast(rgba, sampler.sample(sv.u, sv.v), ge.texture);
+                    write_fragment_generic(memory, rt, ge, static_cast<std::int32_t>(std::floor(sv.x)),
+                                           static_cast<std::int32_t>(std::floor(sv.y)),
+                                           static_cast<std::uint16_t>(std::clamp(sv.z, 0.0f, 65535.0f)), rgba);
+                    ++ge.stats.points;
+                }
+            } else if (patch_prim == 1u) {
+                for (std::uint32_t iv = 0u; iv <= v_div; ++iv) {
+                    for (std::uint32_t iu = 0u; iu < u_div; ++iu) {
+                        const std::size_t idx = static_cast<std::size_t>(iv) * (u_div + 1u) + iu;
+                        rasterize_line(memory, rt, ge, sampler, grid[idx], grid[idx + 1u]);
+                    }
+                }
+                for (std::uint32_t iv = 0u; iv < v_div; ++iv) {
+                    for (std::uint32_t iu = 0u; iu <= u_div; ++iu) {
+                        const std::size_t idx = static_cast<std::size_t>(iv) * (u_div + 1u) + iu;
+                        rasterize_line(memory, rt, ge, sampler, grid[idx], grid[idx + u_div + 1u]);
+                    }
+                }
+            } else {
+                for (std::uint32_t iv = 0u; iv < v_div; ++iv) {
+                    for (std::uint32_t iu = 0u; iu < u_div; ++iu) {
+                        const std::size_t r0 = static_cast<std::size_t>(iv) * (u_div + 1u) + iu;
+                        const std::size_t r1 = r0 + u_div + 1u;
+                        const ScreenVertex &v00 = grid[r0];
+                        const ScreenVertex &v10 = grid[r0 + 1u];
+                        const ScreenVertex &v01 = grid[r1];
+                        const ScreenVertex &v11 = grid[r1 + 1u];
+                        if (!reverse_facing) {
+                            rasterize_triangle(memory, rt, ge, sampler, v00, v10, v01);
+                            rasterize_triangle(memory, rt, ge, sampler, v10, v11, v01);
+                        } else {
+                            rasterize_triangle(memory, rt, ge, sampler, v00, v01, v10);
+                            rasterize_triangle(memory, rt, ge, sampler, v10, v01, v11);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+void rasterize_bezier(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t bezier_data) {
+    rasterize_patch_surface(memory, ge, bezier_data & 0xFFu, (bezier_data >> 8u) & 0xFFu, false, 0u, 0u);
+}
+
+void rasterize_spline(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t spline_data) {
+    rasterize_patch_surface(memory, ge, spline_data & 0xFFu, (spline_data >> 8u) & 0xFFu, true,
+                            (spline_data >> 16u) & 3u, (spline_data >> 18u) & 3u);
+}
+
 void execute_block_transfer(psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t kick_data) {
     const std::uint32_t src_base = resolve_ge_address(((ge.regs[0xB3u] << 8u) & 0xFF000000u) | (ge.regs[0xB2u] & 0x00FFFFFFu));
     const std::uint32_t src_stride = ge.regs[0xB3u] & 0xFFFFu;
