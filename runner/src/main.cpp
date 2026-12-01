@@ -246,6 +246,7 @@ int main(int argc, char **argv) {
                   << "[ff4_recomp] " << ff4_runner::kernel().describe_threads() << "\n";
 
         const auto ms = ff4_runner::media_summary();
+        const auto as = ff4_runner::audio_summary();
         std::cout << "[ff4_recomp] gpu: lists=" << ms.ge_lists
                   << " prims=" << ms.ge_primitives
                   << " sprites=" << ms.ge_sprites
@@ -255,7 +256,14 @@ int main(int argc, char **argv) {
                   << "[ff4_recomp] display: presented=" << ms.frames_presented
                   << " dumped=" << ms.frames_dumped
                   << " first_non_black_frame=" << ms.first_non_black_frame
-                  << " (" << ms.first_non_black_pixels << " px)\n";
+                  << " (" << ms.first_non_black_pixels << " px)\n"
+                  << "[ff4_recomp] audio: out2_bufs=" << as.output2_buffers
+                  << " ch_bufs=" << as.audio_buffers
+                  << " frames=" << as.audio_frames
+                  << " sas_renders=" << as.sas_renders
+                  << " sas_key_ons=" << as.sas_key_ons
+                  << " atrac_tracks=" << as.atrac_tracks_opened
+                  << " atrac_decodes=" << as.atrac_decodes << "\n";
 
         if (!cli.watch_pcs.empty()) {
             std::cout << "[ff4_recomp] watched PCs hit: " << g_observer.hit_watch_pcs.size()

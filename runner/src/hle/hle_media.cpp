@@ -400,7 +400,6 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
         if (sync == 0u) {
             display().current_fb = fb;
             display().pending_fb.reset();
-            present_current_framebuffer();
         } else {
             display().pending_fb = fb;
         }

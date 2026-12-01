@@ -596,6 +596,82 @@ void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
         rt.stop("Unsupported sceIoDevctl device=\"" + device + "\" cmd=" + psprecomp::hex32(cmd));
     });
 
+    hle.add("IoFileMgrForUser", 0x63632449u, "sceIoIoctl", [](Runtime &rt, AllegrexContext &ctx) {
+        const std::uint32_t fd = arg(ctx, 0);
+        const std::uint32_t cmd = arg(ctx, 1);
+        const std::uint32_t in_addr = arg(ctx, 2);
+        const std::uint32_t in_len = arg(ctx, 3);
+        const std::uint32_t out_addr = arg(ctx, 4);
+        const std::uint32_t out_len = arg(ctx, 5);
+        auto found = io().files.find(fd);
+        if (found == io().files.end()) {
+            kernel().finish(ctx, io_error::kBadFileDescriptor);
+            return;
+        }
+        OpenFile &file = found->second;
+        if (cmd == 0x01020007u) {
+            // Query 64-bit file size on disc0:/UMD.
+            if (out_len < 8u || (out_addr & 3u) != 0u || !rt.memory().contains(out_addr, 8u)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            store64(rt.memory(), out_addr, file.size);
+            if (io().trace) {
+                std::cerr << "[io] ioctl fd=" << fd << " cmd=0x01020007 (size) -> " << file.size << "\n";
+            }
+            kernel().finish(ctx, 0u);
+            return;
+        }
+        if (cmd == 0x01020006u) {
+            // Query starting LBA sector on disc0:/UMD.
+            if (out_len < 4u || (out_addr & 3u) != 0u || !rt.memory().contains(out_addr, 4u)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            rt.memory().store32(out_addr, static_cast<std::uint32_t>(file.disc_offset / 2048u));
+            kernel().finish(ctx, 0u);
+            return;
+        }
+        if (cmd == 0x01020004u) {
+            // 64-bit seek via ioctl: {int64 offset; int32 unk; int32 whence;}
+            if (in_len < 16u || (in_addr & 3u) != 0u || !rt.memory().contains(in_addr, 16u)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            const auto offset = static_cast<std::int64_t>(load64(rt.memory(), in_addr));
+            const std::uint32_t whence = rt.memory().load32(in_addr + 12u);
+            const std::int64_t pos = lseek_file_impl(fd, offset, whence);
+            kernel().finish(ctx, pos < 0 ? static_cast<std::uint32_t>(pos) : 0u);
+            return;
+        }
+        if (cmd == 0x01020001u || cmd == 0x01D20001u) {
+            // Query current 32-bit file position.
+            if (out_len < 4u || (out_addr & 3u) != 0u || !rt.memory().contains(out_addr, 4u)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            rt.memory().store32(out_addr, static_cast<std::uint32_t>(file.position));
+            kernel().finish(ctx, 0u);
+            return;
+        }
+        if (cmd == 0x01030008u) {
+            // Read via ioctl: in={uint32 size}, out=buffer.
+            if (in_len < 4u || (in_addr & 3u) != 0u || !rt.memory().contains(in_addr, 4u)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            const std::uint32_t req = rt.memory().load32(in_addr);
+            if (req > out_len || !rt.memory().contains(out_addr, req)) {
+                kernel().finish(ctx, io_error::kInvalidArgument);
+                return;
+            }
+            const std::int64_t got = read_file_impl(rt, fd, out_addr, req);
+            kernel().finish(ctx, static_cast<std::uint32_t>(got));
+            return;
+        }
+        rt.stop("Unsupported sceIoIoctl fd=" + std::to_string(fd) + " cmd=" + psprecomp::hex32(cmd));
+    });
+
     // sceUmdUser
     hle.add("sceUmdUser", 0x46EBB729u, "sceUmdCheckMedium", [](Runtime &, AllegrexContext &ctx) {
         kernel().finish(ctx, io().disc ? 1u : 0u);

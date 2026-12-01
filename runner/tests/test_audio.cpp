@@ -1,0 +1,236 @@
+// Unit tests for Phase C audio: SasEngine (VAG, PCM, pitch, ADSR, CoreWithMix),
+// AtracSlot (RIFF/WAVE + at3_standalone), and StreamingLinearResampler.
+#include "audio/atrac_engine.hpp"
+#include "audio/sas_engine.hpp"
+#include "platform/audio_output.hpp"
+#include "psprecomp/guest_memory.hpp"
+
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+void require(bool cond, const char *msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+void push_u16(std::vector<std::uint8_t> &buf, std::uint16_t v) {
+    buf.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+    buf.push_back(static_cast<std::uint8_t>((v >> 8u) & 0xFFu));
+}
+
+void push_u32(std::vector<std::uint8_t> &buf, std::uint32_t v) {
+    buf.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+    buf.push_back(static_cast<std::uint8_t>((v >> 8u) & 0xFFu));
+    buf.push_back(static_cast<std::uint8_t>((v >> 16u) & 0xFFu));
+    buf.push_back(static_cast<std::uint8_t>((v >> 24u) & 0xFFu));
+}
+
+void push_tag(std::vector<std::uint8_t> &buf, const char tag[4]) {
+    for (int i = 0; i < 4; ++i) buf.push_back(static_cast<std::uint8_t>(tag[i]));
+}
+
+void test_sas_pcm_pitch_and_mix() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+    require(sas.end_flag() == 0xFFFFFFFFu, "all voices should start ended");
+
+    constexpr std::uint32_t kPcm = 0x08900000u;
+    constexpr std::uint32_t kOut = 0x08902000u;
+    // Constant +8000 PCM source (128 samples)
+    for (std::uint32_t i = 0u; i < 128u; ++i) {
+        mem.store16(kPcm + i * 2u, static_cast<std::uint16_t>(8000));
+    }
+
+    // Pre-fill output buffer with +2000 on L, -4000 on R to test __sceSasCoreWithMix scaling input!
+    for (std::uint32_t f = 0u; f < 64u; ++f) {
+        mem.store16(kOut + f * 4u + 0u, std::bit_cast<std::uint16_t>(std::int16_t{2000}));
+        mem.store16(kOut + f * 4u + 2u, std::bit_cast<std::uint16_t>(std::int16_t{-4000}));
+    }
+
+    require(sas.set_voice_pcm(0u, kPcm, 128u, -1) == 0u, "set_voice_pcm failed");
+    require(sas.set_volume(0u, 0x0800, 0x1000, 0, 0) == 0u, "set_volume failed"); // L=0.5, R=1.0
+    require(sas.set_pitch(0u, 0x2000u) == 0u, "set_pitch 2x failed");
+    require(sas.key_on(0u) == 0u, "key_on failed");
+    require((sas.end_flag() & 1u) == 0u, "voice 0 should be playing");
+
+    // Mix with input volume 0x0800 (0.5x on existing input):
+    // First 32 frames are key_on startup delay (voice contributes 0 -> output = input * 0.5 = +1000 / -2000).
+    // Frames 33..63 have full envelope (attack = max -> 1 step to full) so voice contributes +4000 L, +8000 R,
+    // plus input (+1000 L, -2000 R) => +5000 L, +6000 R!
+    require(sas.render(mem, kOut, true, 0x0800, 0x0800) == 0u, "CoreWithMix render failed");
+
+    const auto f0_l = std::bit_cast<std::int16_t>(mem.load16(kOut + 0u));
+    const auto f0_r = std::bit_cast<std::int16_t>(mem.load16(kOut + 2u));
+    require(f0_l == 1000 && f0_r == -2000, "CoreWithMix input scaling mismatch during startup delay");
+
+    const auto f40_l = std::bit_cast<std::int16_t>(mem.load16(kOut + 40u * 4u + 0u));
+    const auto f40_r = std::bit_cast<std::int16_t>(mem.load16(kOut + 40u * 4u + 2u));
+    require(f40_l == 5000 && f40_r == 6000, "CoreWithMix voice + input sum mismatch");
+}
+
+void test_sas_vag_loop_and_keyoff() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+
+    constexpr std::uint32_t kVag = 0x08910000u;
+    constexpr std::uint32_t kOut = 0x08911000u;
+
+    // Single looping VAG block: predictor=0, shift=0, flags=6 (loop start), non-zero nibbles,
+    // followed by flags=3 (loop end + repeat).
+    mem.store8(kVag + 0u, 0x02u); // pred=0, shift=2
+    mem.store8(kVag + 1u, 0x06u); // loop start
+    for (std::uint32_t i = 2u; i < 16u; ++i) mem.store8(kVag + i, 0x22u);
+    mem.store8(kVag + 16u, 0x02u);
+    mem.store8(kVag + 17u, 0x03u); // end + loop
+    for (std::uint32_t i = 18u; i < 32u; ++i) mem.store8(kVag + i, 0x22u);
+
+    require(sas.set_voice_vag(1u, kVag, 32u, true) == 0u, "set_voice_vag failed");
+    require(sas.key_on(1u) == 0u, "vag key_on failed");
+
+    // Render 3 grains (192 frames > 56 VAG samples) -> looping voice must stay active and emit non-zero PCM.
+    bool saw_nonzero = false;
+    for (int g = 0; g < 3; ++g) {
+        require(sas.render(mem, kOut, false, 0, 0) == 0u, "VAG render failed");
+        for (std::uint32_t f = 0u; f < 64u; ++f) {
+            if (mem.load16(kOut + f * 4u) != 0u) saw_nonzero = true;
+        }
+    }
+    require(saw_nonzero, "VAG looping voice produced silence");
+    require((sas.end_flag() & (1u << 1u)) == 0u, "looping VAG voice stopped prematurely");
+
+    require(sas.key_off(1u) == 0u, "VAG key_off failed");
+    require((sas.end_flag() & (1u << 1u)) != 0u, "VAG voice did not end on default key_off");
+}
+
+void test_atrac3plus_riff_and_standalone_decoder() {
+    // Build a valid minimal ATRAC3+ RIFF/WAVE container with 12-byte fact chunk + smpl loop + 2 blocks.
+    constexpr std::uint32_t kBlockAlign = 0x178u; // 64 kbps stereo ATRAC3+ block align
+    constexpr std::uint32_t kBlocks = 4u;
+    constexpr std::uint32_t kDataBytes = kBlockAlign * kBlocks;
+
+    std::vector<std::uint8_t> body;
+    // fmt chunk (52 bytes WAVEFORMATEXTENSIBLE)
+    push_tag(body, "fmt ");
+    push_u32(body, 52u);
+    push_u16(body, 0xFFFEu);       // WAVE_FORMAT_EXTENSIBLE
+    push_u16(body, 2u);            // stereo
+    push_u32(body, 44100u);        // sample rate
+    push_u32(body, 8000u);         // avg bytes/sec
+    push_u16(body, kBlockAlign);   // block align
+    push_u16(body, 0u);            // bits per sample
+    push_u16(body, 34u);           // cbSize
+    for (int i = 0; i < 34; ++i) body.push_back(0u);
+
+    // fact chunk (12 bytes: sample_count=4096, encoder_offset=0x800, loop_offset=0x8B8)
+    push_tag(body, "fact");
+    push_u32(body, 12u);
+    push_u32(body, 4096u);
+    push_u32(body, 0x800u);
+    push_u32(body, 0x8B8u);
+
+    // smpl chunk (60 bytes, 1 forward loop from 0x8B8+100 .. 0x8B8+2100)
+    push_tag(body, "smpl");
+    push_u32(body, 60u);
+    for (int i = 0; i < 7; ++i) push_u32(body, 0u);
+    push_u32(body, 1u); // cSampleLoops = 1
+    push_u32(body, 0u); // cbSamplerData
+    push_u32(body, 0u); // dwIdentifier
+    push_u32(body, 0u); // dwType = forward
+    push_u32(body, 0x8B8u + 100u);
+    push_u32(body, 0x8B8u + 2100u);
+    push_u32(body, 0u); // fraction
+    push_u32(body, 0u); // playCount
+
+    // data chunk
+    push_tag(body, "data");
+    push_u32(body, kDataBytes);
+    body.resize(body.size() + kDataBytes, 0u);
+
+    std::vector<std::uint8_t> wav;
+    push_tag(wav, "RIFF");
+    push_u32(wav, static_cast<std::uint32_t>(4u + body.size()));
+    push_tag(wav, "WAVE");
+    wav.insert(wav.end(), body.begin(), body.end());
+
+    ff4_runner::audio::AtracTrackHeader hdr{};
+    const auto err = ff4_runner::audio::parse_atrac_riff_header(wav.data(), wav.size(), hdr);
+    require(!err.has_value(), "ATRAC3+ RIFF parse failed");
+    require(hdr.codec == ff4_runner::audio::kCodecAtrac3Plus, "expected ATRAC3+ codec");
+    require(hdr.channels == 2u && hdr.block_align == kBlockAlign, "header channels/block_align mismatch");
+    require(hdr.leading_skip == 0x800u + 0x170u, "leading_skip mismatch");
+    require(hdr.end_sample == 4095, "end_sample mismatch");
+    require(hdr.loop_start == 100 && hdr.loop_end == 2100, "loop_start/loop_end mismatch");
+
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kBuf = 0x08920000u;
+    mem.copy_in(kBuf, wav);
+
+    ff4_runner::audio::AtracSlot slot(ff4_runner::audio::kCodecAtrac3Plus);
+    require(slot.set_data(mem, kBuf, static_cast<std::uint32_t>(wav.size())) == 0u,
+            "AtracSlot::set_data failed (at3_standalone alloc)");
+    require(slot.set_loop_num(1) == 0u, "AtracSlot::set_loop_num failed");
+    // leading_skip = 0x970 = 2416 -> 2416 % 2048 = 368 -> first chunk = 2048 - 368 = 1680 samples
+    require(slot.next_sample_count() == 1680u, "unexpected first ATRAC3+ sample count");
+
+    std::vector<std::int16_t> pcm;
+    const auto d1 = slot.decode_next(mem, pcm);
+    require(d1.status == 0u && d1.samples == 1680u && !d1.ended && d1.remain_frames == -1,
+            "first AtracSlot::decode_next mismatch");
+    require(pcm.size() == 1680u * 2u, "decoded stereo PCM size mismatch");
+    // Second decode stops at loop_end=2100 -> 2100 - 1680 + 1 = 421 samples, then loops back to 100!
+    const auto d2 = slot.decode_next(mem, pcm);
+    require(d2.status == 0u && d2.samples == 421u && !d2.ended, "loop boundary decode mismatch");
+    require(slot.position() == 100 && slot.loop_num() == 0, "loop wrap or decrement mismatch");
+}
+
+void test_streaming_resampler_continuity() {
+    std::vector<std::int16_t> src(200u * 2u);
+    for (std::size_t i = 0u; i < 200u; ++i) {
+        src[i * 2u + 0u] = static_cast<std::int16_t>(i * 100u);
+        src[i * 2u + 1u] = static_cast<std::int16_t>(-static_cast<int>(i * 50u));
+    }
+
+    ff4_runner::platform::StreamingLinearResampler single;
+    std::vector<std::int16_t> out_single;
+    single.process(src, 200u, true, 32000u, [&](std::int16_t l, std::int16_t r) {
+        out_single.push_back(l);
+        out_single.push_back(r);
+    });
+
+    ff4_runner::platform::StreamingLinearResampler chunked;
+    std::vector<std::int16_t> out_chunked;
+    auto emit = [&](std::int16_t l, std::int16_t r) {
+        out_chunked.push_back(l);
+        out_chunked.push_back(r);
+    };
+    chunked.process(std::span(src).subspan(0u, 73u * 2u), 73u, true, 32000u, emit);
+    chunked.process(std::span(src).subspan(73u * 2u, 127u * 2u), 127u, true, 32000u, emit);
+
+    require(out_single == out_chunked && !out_single.empty(),
+            "StreamingLinearResampler chunked output diverged from single-shot");
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_sas_pcm_pitch_and_mix();
+        test_sas_vag_loop_and_keyoff();
+        test_atrac3plus_riff_and_standalone_decoder();
+        test_streaming_resampler_continuity();
+        std::cout << "All Phase C audio unit tests passed.\n";
+        return 0;
+    } catch (const std::exception &ex) {
+        std::cerr << "AUDIO TEST FAILURE: " << ex.what() << "\n";
+        return 1;
+    }
+}

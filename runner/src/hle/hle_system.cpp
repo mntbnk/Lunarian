@@ -168,6 +168,15 @@ void register_system(HleRegistrar &hle) {
         loaded.insert(id);
         kernel().delay_current(ctx, kUtilityLoadDelayUs, 0u);
     });
+
+    // Idle dialog status queries: report PSP_UTILITY_DIALOG_NONE (0) when no dialog
+    // has been started. All *InitStart functions remain unbound and fail closed.
+    const auto dialog_idle = [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, 0u); };
+    hle.add("sceUtility", 0x9A1C91D7u, "sceUtilityMsgDialogGetStatus", dialog_idle);
+    hle.add("sceUtility", 0x8874DBE0u, "sceUtilitySavedataGetStatus", dialog_idle);
+    hle.add("sceUtility", 0xF3F76017u, "sceUtilityOskGetStatus", dialog_idle);
+    hle.add("sceUtility", 0xB57E95D9u, "sceUtilityGamedataInstallGetStatus", dialog_idle);
+    hle.add("sceUtility", 0xD81957B7u, "sceUtilityScreenshotGetStatus", dialog_idle);
 }
 
 } // namespace ff4_runner

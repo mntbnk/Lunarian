@@ -19,9 +19,13 @@ std::size_t install_profile(psprecomp::Runtime &runtime, std::uint32_t gp, std::
     register_io(hle, options.disc_image, options.memory_stick, options.trace_io);
     register_system(hle);
     register_media(hle, options.media);
+    register_audio(hle, options.media.windowed);
     return hle.count();
 }
 
-void shutdown_profile() { shutdown_media(); }
+void shutdown_profile() {
+    shutdown_audio();
+    shutdown_media();
+}
 
 } // namespace ff4_runner

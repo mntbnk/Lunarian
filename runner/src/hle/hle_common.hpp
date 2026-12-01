@@ -91,6 +91,16 @@ struct MediaSummary {
     std::uint64_t ge_pixels_written{};
 };
 
+struct AudioSummary {
+    std::uint64_t output2_buffers{};
+    std::uint64_t audio_buffers{};
+    std::uint64_t audio_frames{};
+    std::uint64_t sas_renders{};
+    std::uint64_t sas_key_ons{};
+    std::uint64_t atrac_tracks_opened{};
+    std::uint64_t atrac_decodes{};
+};
+
 void register_threadman(HleRegistrar &hle);
 void register_sysmem(HleRegistrar &hle);
 void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
@@ -99,6 +109,9 @@ void register_system(HleRegistrar &hle);
 void register_media(HleRegistrar &hle, const MediaOptions &options);
 void shutdown_media();
 [[nodiscard]] MediaSummary media_summary() noexcept;
+void register_audio(HleRegistrar &hle, bool enable_host_output);
+void shutdown_audio();
+[[nodiscard]] AudioSummary audio_summary() noexcept;
 void declare_known_unimplemented_nids(HleRegistrar &hle);
 
 } // namespace ff4_runner

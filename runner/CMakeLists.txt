@@ -66,6 +66,52 @@ else()
     target_compile_options(test_gpu PRIVATE -O2 -Wall -Wextra -Wpedantic)
 endif()
 
+set(AT3_STANDALONE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../external/framework-4/third_party/at3_standalone")
+add_library(at3_standalone STATIC
+    "${AT3_STANDALONE_DIR}/atrac.cpp"
+    "${AT3_STANDALONE_DIR}/atrac3.cpp"
+    "${AT3_STANDALONE_DIR}/atrac3plus.cpp"
+    "${AT3_STANDALONE_DIR}/atrac3plusdec.cpp"
+    "${AT3_STANDALONE_DIR}/atrac3plusdsp.cpp"
+    "${AT3_STANDALONE_DIR}/get_bits.cpp"
+    "${AT3_STANDALONE_DIR}/compat.cpp"
+    "${AT3_STANDALONE_DIR}/fft.cpp"
+    "${AT3_STANDALONE_DIR}/mem.cpp"
+)
+target_include_directories(at3_standalone PUBLIC "${AT3_STANDALONE_DIR}")
+if(MSVC)
+    target_compile_options(at3_standalone PRIVATE /O2 /W0)
+else()
+    target_compile_options(at3_standalone PRIVATE -O2 -w)
+endif()
+
+add_library(ff4_recomp_audio STATIC
+    src/audio/sas_engine.cpp
+    src/audio/atrac_engine.cpp
+    src/platform/audio_output.cpp
+)
+target_include_directories(ff4_recomp_audio PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../scripts"
+)
+target_link_libraries(ff4_recomp_audio PUBLIC psprecomp_core at3_standalone)
+if(WIN32)
+    target_link_libraries(ff4_recomp_audio PUBLIC winmm)
+endif()
+if(MSVC)
+    target_compile_options(ff4_recomp_audio PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(ff4_recomp_audio PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(test_audio tests/test_audio.cpp)
+target_link_libraries(test_audio PRIVATE ff4_recomp_audio)
+if(MSVC)
+    target_compile_options(test_audio PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(test_audio PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(ff4_recomp
     src/kernel/kernel.cpp
     src/kernel/iso_image.cpp
@@ -75,14 +121,15 @@ add_executable(ff4_recomp
     src/hle/hle_io.cpp
     src/hle/hle_system.cpp
     src/hle/hle_media.cpp
+    src/hle/hle_audio.cpp
     src/platform/display_window.cpp
     src/profile.cpp
     src/main.cpp
 )
 target_include_directories(ff4_recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu psprecomp_core)
+target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu ff4_recomp_audio psprecomp_core)
 if(WIN32)
-    target_link_libraries(ff4_recomp PRIVATE user32 gdi32)
+    target_link_libraries(ff4_recomp PRIVATE user32 gdi32 winmm)
 endif()
 
 if(MSVC)
