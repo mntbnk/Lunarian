@@ -85,6 +85,8 @@ struct MediaOptions {
     bool pace_realtime{false};
     std::uint64_t max_frames{0u}; // 0 = unlimited
     std::vector<InputInjection> injected_inputs;
+    std::uint64_t profile_start_frame{0u};
+    std::uint64_t profile_end_frame{0u};
 };
 
 struct MediaSummary {

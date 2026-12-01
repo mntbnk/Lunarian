@@ -1,4 +1,6 @@
 // Host WinMM audio sink implementation for the standalone FF4 runner.
+// Low-latency queue with separate channel write vs global seal timelines and
+// glitch-free underrun recovery (no waveOutPause silent refill stalls).
 //
 // Portions adapted from external/framework-1/profiles/vcs/host/audio_output.cpp (MIT License).
 #include "platform/audio_output.hpp"
@@ -30,14 +32,14 @@ std::atomic<bool> g_enabled{false};
 
 constexpr std::uint32_t kSampleRate = StreamingLinearResampler::kOutputRate;
 constexpr std::uint32_t kOutputChannels = 2u;
-constexpr std::size_t kBlockFrames = 512u;
-constexpr std::size_t kBlockCount = 24u;
-constexpr std::size_t kPrebufferBlocks = 6u;
-constexpr std::size_t kRecoveryPrebufferBlocks = 10u;
-constexpr std::uint64_t kMixSafetyFrames = 1024u;
+constexpr std::size_t kBlockFrames = 512u;            // ~11.61 ms per WinMM block
+constexpr std::size_t kBlockCount = 12u;              // WinMM WAVEHDR pool size
+constexpr std::size_t kPrebufferBlocks = 3u;          // ~34.8 ms initial prebuffer
+constexpr std::size_t kMaxQueuedBlocks = 6u;          // ~69.7 ms cap on WinMM queue latency
+constexpr std::uint64_t kMixSafetyFrames = 256u;      // ~5.8 ms mix window for concurrent channels
 constexpr std::size_t kRingFrames = kSampleRate * 2u;
 constexpr std::size_t kGuestChannels = 9u;
-constexpr std::uint64_t kDiscontinuityFrames = 64u;
+constexpr std::uint64_t kDiscontinuityFrames = 512u;  // ~11.6 ms tolerance for cooperative scheduling/FMV jitter
 
 struct Block {
     WAVEHDR header{};
@@ -63,7 +65,6 @@ struct AudioState {
     bool timeline_anchored{false};
     std::array<ChannelStream, kGuestChannels> channels{};
     bool playback_started{false};
-    bool recovering_from_underrun{false};
     bool opened{false};
     bool failed{false};
 };
@@ -103,7 +104,6 @@ bool ensure_device(AudioState &state) {
     state.next_block = 0u;
     state.output_frame = 0u;
     state.playback_started = false;
-    state.recovering_from_underrun = false;
     state.opened = true;
     return true;
 }
@@ -114,7 +114,18 @@ std::uint64_t guest_frame_for(const AudioState &state, std::uint64_t guest_time_
     return (delta * kSampleRate + 500000u) / 1000000u;
 }
 
+void clear_ring_frames(AudioState &state, std::uint64_t start_frame, std::uint64_t count) {
+    const std::uint64_t clamped = std::min<std::uint64_t>(count, kRingFrames);
+    for (std::uint64_t i = 0u; i < clamped; ++i) {
+        const std::size_t slot = static_cast<std::size_t>((start_frame + i) % kRingFrames) * kOutputChannels;
+        state.ring[slot] = 0;
+        state.ring[slot + 1u] = 0;
+    }
+}
+
 bool queue_one_block(AudioState &state) {
+    if (outstanding_blocks(state) >= kMaxQueuedBlocks) return false;
+
     Block &block = state.blocks[state.next_block];
     if ((block.header.dwFlags & WHDR_PREPARED) != 0u) {
         if ((block.header.dwFlags & WHDR_DONE) == 0u) return false;
@@ -146,27 +157,32 @@ bool queue_one_block(AudioState &state) {
     state.output_frame += kBlockFrames;
     state.next_block = (state.next_block + 1u) % state.blocks.size();
 
-    const std::size_t target = state.recovering_from_underrun ? kRecoveryPrebufferBlocks : kPrebufferBlocks;
-    if (!state.playback_started && outstanding_blocks(state) >= target) {
+    if (!state.playback_started && outstanding_blocks(state) >= kPrebufferBlocks) {
         if (waveOutRestart(state.device) == MMSYSERR_NOERROR) {
             state.playback_started = true;
-            state.recovering_from_underrun = false;
         }
     }
     return true;
 }
 
-void advance_locked(AudioState &state, std::uint64_t guest_time_us) {
+void advance_locked(AudioState &state, std::uint64_t seal_time_us) {
     if (!state.timeline_anchored || !state.opened) return;
     const std::size_t outstanding = outstanding_blocks(state);
-    if (state.playback_started && outstanding == 0u) {
-        (void)waveOutPause(state.device);
-        state.playback_started = false;
-        state.recovering_from_underrun = true;
-    }
-    const std::uint64_t guest_frame = guest_frame_for(state, guest_time_us);
-    const std::uint64_t safety = (state.playback_started && outstanding <= 2u) ? 0u : kMixSafetyFrames;
+    const std::uint64_t guest_frame = guest_frame_for(state, seal_time_us);
+    // Keep a small mixing safety margin while healthy; drain immediately if queue gets low
+    // so brief jitter never stalls WinMM. Never waveOutPause on brief underruns.
+    const std::uint64_t safety = (state.playback_started && outstanding <= 1u) ? 0u : kMixSafetyFrames;
     const std::uint64_t sealed = guest_frame > safety ? guest_frame - safety : 0u;
+
+    // If virtual time jumped way past output_frame (e.g. unpaced burst or long scene load),
+    // drop stale frames cleanly rather than piling up hundreds of milliseconds of latency.
+    const std::uint64_t max_backlog_frames = static_cast<std::uint64_t>(kMaxQueuedBlocks) * kBlockFrames;
+    if (sealed > state.output_frame + max_backlog_frames) {
+        const std::uint64_t skip = sealed - max_backlog_frames - state.output_frame;
+        clear_ring_frames(state, state.output_frame, skip);
+        state.output_frame += skip;
+    }
+
     while (sealed >= state.output_frame + kBlockFrames) {
         if (!queue_one_block(state)) break;
     }
@@ -182,7 +198,8 @@ bool audio_output_enabled() noexcept { return g_enabled.load(std::memory_order_r
 
 void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames, bool stereo,
                          std::uint32_t left_vol, std::uint32_t right_vol, std::uint32_t source_rate,
-                         std::uint32_t channel, std::uint64_t guest_time_us) {
+                         std::uint32_t channel, std::uint64_t write_time_us,
+                         std::uint64_t seal_time_us) {
 #if defined(_WIN32)
     if (!audio_output_enabled() || frames == 0u || channel >= kGuestChannels) return;
     if (source_rate == 0u) source_rate = kSampleRate;
@@ -194,15 +211,16 @@ void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames
     if (!ensure_device(state)) return;
 
     if (!state.timeline_anchored) {
-        state.guest_anchor_us = guest_time_us;
+        state.guest_anchor_us = std::min(seal_time_us, write_time_us);
         state.timeline_anchored = true;
         state.output_frame = 0u;
     }
 
-    advance_locked(state, guest_time_us);
+    // Seal ONLY up to the real virtual clock (seal_time_us), never a channel's future write_time_us.
+    advance_locked(state, seal_time_us);
 
     ChannelStream &stream = state.channels[channel];
-    const std::uint64_t scheduled = guest_frame_for(state, guest_time_us);
+    const std::uint64_t scheduled = guest_frame_for(state, write_time_us);
     const std::uint64_t dist = stream.cursor > scheduled ? stream.cursor - scheduled : scheduled - stream.cursor;
     const bool format_changed = stream.active && (stream.source_rate != source_rate || stream.stereo != stereo);
     if (!stream.active || format_changed || dist > kDiscontinuityFrames) {
@@ -240,7 +258,7 @@ void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames
         ++stream.cursor;
     });
 
-    advance_locked(state, guest_time_us);
+    advance_locked(state, seal_time_us);
 #else
     (void)pcm;
     (void)frames;
@@ -249,7 +267,8 @@ void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames
     (void)right_vol;
     (void)source_rate;
     (void)channel;
-    (void)guest_time_us;
+    (void)write_time_us;
+    (void)seal_time_us;
 #endif
 }
 
@@ -295,7 +314,6 @@ void audio_output_shutdown() {
     state.ring.clear();
     state.timeline_anchored = false;
     state.playback_started = false;
-    state.recovering_from_underrun = false;
     state.output_frame = 0u;
     for (auto &ch : state.channels) ch = ChannelStream{};
 #endif

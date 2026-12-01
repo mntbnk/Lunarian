@@ -96,9 +96,13 @@ void audio_output_set_enabled(bool enabled);
 [[nodiscard]] bool audio_output_enabled() noexcept;
 
 // Mix one guest PCM buffer on the virtual timeline (channels 0..7 = sceAudio, 8 = Output2/SRC).
+// `write_time_us` places this channel's audio on the virtual timeline while `seal_time_us`
+// (actual kernel().now_us()) controls global mixing/sealing so one channel queued ahead never
+// seals the ring past other active channels.
 void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames, bool stereo,
                          std::uint32_t left_vol, std::uint32_t right_vol, std::uint32_t source_rate,
-                         std::uint32_t channel, std::uint64_t guest_time_us);
+                         std::uint32_t channel, std::uint64_t write_time_us,
+                         std::uint64_t seal_time_us);
 
 // Seal and submit completed virtual-time blocks to the native audio device (called on vblank).
 void audio_output_advance(std::uint64_t guest_time_us);

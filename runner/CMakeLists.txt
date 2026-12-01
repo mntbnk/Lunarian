@@ -9,6 +9,8 @@ set(FF4_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../local/auto-generated" CACH
     "Directory containing psp_recomp --auto generated C++ translation units")
 set(FF4_GENERATED_OPT_LEVEL "1" CACHE STRING
     "Optimization level for generated AOT translation units (0, 1, 2, or 3)")
+option(FF4_PRODUCTION_FASTPATHS
+    "Enable psprecomp production AOT fastpaths and assume no memory write watches" ON)
 
 if(NOT EXISTS "${FF4_GENERATED_DIR}/generated_registry.cpp")
     message(FATAL_ERROR
@@ -32,6 +34,12 @@ file(GLOB FF4_GENERATED_SOURCES CONFIGURE_DEPENDS
 add_library(ff4_recomp_generated STATIC ${FF4_GENERATED_SOURCES})
 target_link_libraries(ff4_recomp_generated PUBLIC psprecomp_core)
 target_include_directories(ff4_recomp_generated PRIVATE "${FF4_GENERATED_DIR}")
+if(FF4_PRODUCTION_FASTPATHS)
+    target_compile_definitions(ff4_recomp_generated PRIVATE
+        PSPRECOMP_AOT_PRODUCTION_FASTPATHS
+        PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH
+    )
+endif()
 if(MSVC)
     target_compile_options(ff4_recomp_generated PRIVATE /O${FF4_GENERATED_OPT_LEVEL} /bigobj)
 else()

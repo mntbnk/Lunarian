@@ -139,9 +139,15 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         const std::uint32_t blocks = (data & 0x7Fu) == 0x40u ? 0x40u : (data & 0x3Fu);
         const std::uint32_t bytes = std::min<std::uint32_t>(blocks * 32u, static_cast<std::uint32_t>(ge.clut_ram.size()));
         if (bytes != 0u && ge.texture.clut_address != 0u && mem.contains(ge.texture.clut_address, bytes)) {
-            mem.copy_out(ge.texture.clut_address, std::span<std::uint8_t>(ge.clut_ram.data(), bytes));
+            const std::uint8_t *raw = mem.raw_pointer(ge.texture.clut_address, bytes);
+            if (raw != nullptr) {
+                std::memcpy(ge.clut_ram.data(), raw, bytes);
+            } else {
+                mem.copy_out(ge.texture.clut_address, std::span<std::uint8_t>(ge.clut_ram.data(), bytes));
+            }
             ge.clut_ram_bytes = bytes;
-            ge.invalidate_texture_cache();
+            ge.clut_ram_hash = fast_hash_bytes(ge.clut_ram.data(), bytes) ^ (static_cast<std::uint64_t>(bytes) << 32u);
+            ++ge.stats.clut_loads;
         }
         break;
     }
@@ -165,7 +171,8 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         break;
     case 0xCAu: ge.texture.tex_env_color = data & 0x00FFFFFFu; break;
     case 0xCBu: // TEXFLUSH
-        ge.invalidate_texture_cache();
+        ge.on_texflush();
+        ++ge.stats.tex_flushes;
         break;
     case 0xD2u: ge.fb_format = data & 3u; break;
     case 0xD3u:
@@ -212,6 +219,7 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
     std::uint32_t pc = state.next_pc & 0x0FFFFFFFu;
     const std::uint32_t canonical_stall = stall & 0x0FFFFFFFu;
     state.error.clear();
+    ge.begin_list_validation();
 
     for (std::uint32_t step = 0u; step < 2'000'000u; ++step) {
         if (canonical_stall != 0u && pc == canonical_stall) {

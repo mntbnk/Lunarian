@@ -1,7 +1,8 @@
-// PSP GE software VRAM rasterizer implementation.
+// PSP GE software VRAM rasterizer implementation (raw-VRAM fast paths + early-Z).
 #include "software_rasterizer.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -16,47 +17,66 @@ struct ScreenVertex {
 
 constexpr std::uint32_t kFieldSize[4]{0u, 1u, 2u, 4u};
 
-std::uint32_t align_up(std::uint32_t v, std::uint32_t a) noexcept {
+inline std::uint32_t align_up(std::uint32_t v, std::uint32_t a) noexcept {
     return a <= 1u ? v : ((v + a - 1u) & ~(a - 1u));
 }
 
-std::uint32_t resolve_ge_address(std::uint32_t addr) noexcept {
+inline std::uint32_t resolve_ge_address(std::uint32_t addr) noexcept {
     return (addr & 0xFF000000u) == 0u ? (addr | 0x04000000u) : addr;
 }
 
-float read_signed(const psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t type) noexcept {
-    if (type == 1u) return static_cast<float>(static_cast<std::int8_t>(mem.load8(addr)));
-    if (type == 2u) return static_cast<float>(static_cast<std::int16_t>(mem.load16(addr)));
+inline std::uint32_t mul255(std::uint32_t a, std::uint32_t b) noexcept {
+    const std::uint32_t t = a * b + 128u;
+    return (t + (t >> 8u)) >> 8u;
+}
+
+inline std::int32_t fast_floor_i(float x) noexcept {
+    const auto i = static_cast<std::int32_t>(x);
+    return x < static_cast<float>(i) ? (i - 1) : i;
+}
+
+inline float read_signed_ptr(const std::uint8_t *p, std::uint32_t type) noexcept {
+    if (type == 1u) return static_cast<float>(static_cast<std::int8_t>(p[0]));
+    if (type == 2u) {
+        std::int16_t v{};
+        std::memcpy(&v, p, 2u);
+        return static_cast<float>(v);
+    }
     if (type == 3u) {
-        const std::uint32_t bits = mem.load32(addr);
         float f{};
-        std::memcpy(&f, &bits, 4u);
+        std::memcpy(&f, p, 4u);
         return f;
     }
     return 0.0f;
 }
 
-float read_unsigned(const psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t type) noexcept {
-    if (type == 1u) return static_cast<float>(mem.load8(addr));
-    if (type == 2u) return static_cast<float>(mem.load16(addr));
+inline float read_unsigned_ptr(const std::uint8_t *p, std::uint32_t type) noexcept {
+    if (type == 1u) return static_cast<float>(p[0]);
+    if (type == 2u) {
+        std::uint16_t v{};
+        std::memcpy(&v, p, 2u);
+        return static_cast<float>(v);
+    }
     if (type == 3u) {
-        const std::uint32_t bits = mem.load32(addr);
         float f{};
-        std::memcpy(&f, &bits, 4u);
+        std::memcpy(&f, p, 4u);
         return f;
     }
     return 0.0f;
 }
 
-std::uint32_t decode_vertex_color(const psprecomp::GuestMemory &mem, std::uint32_t addr,
-                                  std::uint32_t color_type) noexcept {
-    switch (color_type) {
-    case 4u: return expand_5650(mem.load16(addr));
-    case 5u: return expand_5551(mem.load16(addr));
-    case 6u: return expand_4444(mem.load16(addr));
-    case 7u: return mem.load32(addr);
-    default: return 0xFFFFFFFFu;
+inline std::uint32_t decode_vertex_color_ptr(const std::uint8_t *p, std::uint32_t color_type) noexcept {
+    if (color_type == 7u) {
+        std::uint32_t v{};
+        std::memcpy(&v, p, 4u);
+        return v;
     }
+    std::uint16_t v{};
+    std::memcpy(&v, p, 2u);
+    if (color_type == 4u) return expand_5650(v);
+    if (color_type == 5u) return expand_5551(v);
+    if (color_type == 6u) return expand_4444(v);
+    return 0xFFFFFFFFu;
 }
 
 struct VertexLayout {
@@ -131,24 +151,54 @@ VertexLayout compute_vertex_layout(std::uint32_t vtype) noexcept {
     return l;
 }
 
-ScreenVertex decode_and_transform_vertex(const psprecomp::GuestMemory &mem, const GeContext &ge,
-                                         const VertexLayout &l, std::uint32_t vaddr) noexcept {
+// Column-major 4x4 matrix = Projection * View * World for non-skinned 3D vertices.
+void build_mvp_matrix(const GeContext &ge, float mvp[16]) noexcept {
+    // wv (3x4, column-major: cols 0..3 of length 3) = view * world
+    const float *w = ge.world.data();
+    const float *v = ge.view.data();
+    float wv[12];
+    for (int col = 0; col < 3; ++col) {
+        const float wx = w[col * 3 + 0], wy = w[col * 3 + 1], wz = w[col * 3 + 2];
+        wv[col * 3 + 0] = wx * v[0] + wy * v[3] + wz * v[6];
+        wv[col * 3 + 1] = wx * v[1] + wy * v[4] + wz * v[7];
+        wv[col * 3 + 2] = wx * v[2] + wy * v[5] + wz * v[8];
+    }
+    wv[9] = w[9] * v[0] + w[10] * v[3] + w[11] * v[6] + v[9];
+    wv[10] = w[9] * v[1] + w[10] * v[4] + w[11] * v[7] + v[10];
+    wv[11] = w[9] * v[2] + w[10] * v[5] + w[11] * v[8] + v[11];
+
+    const float *p = ge.projection.data();
+    for (int col = 0; col < 3; ++col) {
+        const float vx = wv[col * 3 + 0], vy = wv[col * 3 + 1], vz = wv[col * 3 + 2];
+        mvp[col * 4 + 0] = vx * p[0] + vy * p[4] + vz * p[8];
+        mvp[col * 4 + 1] = vx * p[1] + vy * p[5] + vz * p[9];
+        mvp[col * 4 + 2] = vx * p[2] + vy * p[6] + vz * p[10];
+        mvp[col * 4 + 3] = vx * p[3] + vy * p[7] + vz * p[11];
+    }
+    const float tx = wv[9], ty = wv[10], tz = wv[11];
+    mvp[12] = tx * p[0] + ty * p[4] + tz * p[8] + p[12];
+    mvp[13] = tx * p[1] + ty * p[5] + tz * p[9] + p[13];
+    mvp[14] = tx * p[2] + ty * p[6] + tz * p[10] + p[14];
+    mvp[15] = tx * p[3] + ty * p[7] + tz * p[11] + p[15];
+}
+
+inline ScreenVertex decode_and_transform_vertex_ptr(const std::uint8_t *vptr, const GeContext &ge,
+                                                    const VertexLayout &l, const float *mvp,
+                                                    float inv_tex_w, float inv_tex_h) noexcept {
     ScreenVertex out{};
     out.color = (l.color_type >= 4u && l.color_type <= 7u)
-        ? decode_vertex_color(mem, vaddr + l.color_off, l.color_type)
+        ? decode_vertex_color_ptr(vptr + l.color_off, l.color_type)
         : ge.material_ambient;
 
     if (l.uv_type != 0u) {
         const std::uint32_t s = kFieldSize[l.uv_type];
         if (l.through) {
-            const float raw_u = read_unsigned(mem, vaddr + l.uv_off, l.uv_type);
-            const float raw_v = read_unsigned(mem, vaddr + l.uv_off + s, l.uv_type);
-            out.u = raw_u / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.width));
-            out.v = raw_v / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.height));
+            out.u = read_unsigned_ptr(vptr + l.uv_off, l.uv_type) * inv_tex_w;
+            out.v = read_unsigned_ptr(vptr + l.uv_off + s, l.uv_type) * inv_tex_h;
         } else {
             const float scale = l.uv_type == 1u ? (1.0f / 128.0f) : (l.uv_type == 2u ? (1.0f / 32768.0f) : 1.0f);
-            const float nu = read_unsigned(mem, vaddr + l.uv_off, l.uv_type) * scale;
-            const float nv = read_unsigned(mem, vaddr + l.uv_off + s, l.uv_type) * scale;
+            const float nu = read_unsigned_ptr(vptr + l.uv_off, l.uv_type) * scale;
+            const float nv = read_unsigned_ptr(vptr + l.uv_off + s, l.uv_type) * scale;
             out.u = nu * ge.texture.scale_u + ge.texture.offset_u;
             out.v = nv * ge.texture.scale_v + ge.texture.offset_v;
         }
@@ -158,28 +208,24 @@ ScreenVertex decode_and_transform_vertex(const psprecomp::GuestMemory &mem, cons
     if (l.pos_type != 0u) {
         const std::uint32_t s = kFieldSize[l.pos_type];
         if (l.through) {
-            px = read_signed(mem, vaddr + l.pos_off, l.pos_type);
-            py = read_signed(mem, vaddr + l.pos_off + s, l.pos_type);
-            pz = read_unsigned(mem, vaddr + l.pos_off + s * 2u, l.pos_type);
-            out.x = px;
-            out.y = py;
-            out.z = pz;
+            out.x = read_signed_ptr(vptr + l.pos_off, l.pos_type);
+            out.y = read_signed_ptr(vptr + l.pos_off + s, l.pos_type);
+            out.z = read_unsigned_ptr(vptr + l.pos_off + s * 2u, l.pos_type);
             out.inv_w = 1.0f;
             return out;
         }
         const float scale = l.pos_type == 1u ? (1.0f / 128.0f) : (l.pos_type == 2u ? (1.0f / 32768.0f) : 1.0f);
-        px = read_signed(mem, vaddr + l.pos_off, l.pos_type) * scale;
-        py = read_signed(mem, vaddr + l.pos_off + s, l.pos_type) * scale;
-        pz = read_signed(mem, vaddr + l.pos_off + s * 2u, l.pos_type) * scale;
+        px = read_signed_ptr(vptr + l.pos_off, l.pos_type) * scale;
+        py = read_signed_ptr(vptr + l.pos_off + s, l.pos_type) * scale;
+        pz = read_signed_ptr(vptr + l.pos_off + s * 2u, l.pos_type) * scale;
     }
 
-    // Optional bone skinning
-    if (l.weight_type != 0u && !l.through) {
+    if (l.weight_type != 0u) {
         const std::uint32_t ws = kFieldSize[l.weight_type];
         const float wscale = l.weight_type == 1u ? (1.0f / 128.0f) : (l.weight_type == 2u ? (1.0f / 32768.0f) : 1.0f);
         float sx = 0.0f, sy = 0.0f, sz = 0.0f;
         for (std::uint32_t b = 0u; b < l.weight_count && b < 8u; ++b) {
-            const float w = read_unsigned(mem, vaddr + l.weight_off + b * ws, l.weight_type) * wscale;
+            const float w = read_unsigned_ptr(vptr + l.weight_off + b * ws, l.weight_type) * wscale;
             if (w == 0.0f) continue;
             const float *m = ge.bones.data() + b * 12u;
             sx += w * (px * m[0] + py * m[3] + pz * m[6] + m[9]);
@@ -189,22 +235,10 @@ ScreenVertex decode_and_transform_vertex(const psprecomp::GuestMemory &mem, cons
         px = sx; py = sy; pz = sz;
     }
 
-    // World (3x4) -> View (3x4) -> Projection (4x4)
-    const float *w = ge.world.data();
-    const float wx = px * w[0] + py * w[3] + pz * w[6] + w[9];
-    const float wy = px * w[1] + py * w[4] + pz * w[7] + w[10];
-    const float wz = px * w[2] + py * w[5] + pz * w[8] + w[11];
-
-    const float *v = ge.view.data();
-    const float vx = wx * v[0] + wy * v[3] + wz * v[6] + v[9];
-    const float vy = wx * v[1] + wy * v[4] + wz * v[7] + v[10];
-    const float vz = wx * v[2] + wy * v[5] + wz * v[8] + v[11];
-
-    const float *p = ge.projection.data();
-    const float cx = vx * p[0] + vy * p[4] + vz * p[8] + p[12];
-    const float cy = vx * p[1] + vy * p[5] + vz * p[9] + p[13];
-    const float cz = vx * p[2] + vy * p[6] + vz * p[10] + p[14];
-    const float cw = vx * p[3] + vy * p[7] + vz * p[11] + p[15];
+    const float cx = px * mvp[0] + py * mvp[4] + pz * mvp[8] + mvp[12];
+    const float cy = px * mvp[1] + py * mvp[5] + pz * mvp[9] + mvp[13];
+    const float cz = px * mvp[2] + py * mvp[6] + pz * mvp[10] + mvp[14];
+    const float cw = px * mvp[3] + py * mvp[7] + pz * mvp[11] + mvp[15];
 
     const float inv_w = std::fabs(cw) > 1e-7f ? (1.0f / cw) : 1.0f;
     out.x = (cx * inv_w) * ge.vp_xscale + ge.vp_xoffset - ge.offset_x;
@@ -216,6 +250,7 @@ ScreenVertex decode_and_transform_vertex(const psprecomp::GuestMemory &mem, cons
 
 const DecodedTexture *get_bound_texture(const psprecomp::GuestMemory &mem, GeContext &ge) {
     if (!ge.texture.enabled || ge.clear_mode) return nullptr;
+    const bool clut = is_clut_format(ge.texture.format);
     GeContext::TexCacheKey key{};
     key.address = ge.texture.address;
     key.stride = ge.texture.buffer_width;
@@ -223,66 +258,154 @@ const DecodedTexture *get_bound_texture(const psprecomp::GuestMemory &mem, GeCon
     key.height = ge.texture.height;
     key.format = static_cast<std::uint8_t>(ge.texture.format);
     key.swizzled = ge.texture.swizzled;
-    key.clut_address = ge.texture.clut_address;
-    key.clut_format_word = ge.regs[0xC5u];
-    key.epoch = ge.texture_cache_epoch;
+    key.clut_hash = clut
+        ? (ge.clut_ram_bytes != 0u ? ge.clut_ram_hash : static_cast<std::uint64_t>(ge.texture.clut_address))
+        : 0u;
+    key.clut_format_word = clut ? ge.regs[0xC5u] : 0u;
+
+    const bool in_vram = (ge.texture.address & 0x0FFFFFFFu) < psprecomp::GuestMemory::kPhysicalBase;
     auto it = ge.texture_cache.find(key);
-    if (it != ge.texture_cache.end()) return &it->second;
-    auto [inserted, ok] = ge.texture_cache.emplace(
-        key, decode_texture(mem, ge.texture, ge.clut_ram, ge.clut_ram_bytes));
+    if (it != ge.texture_cache.end()) {
+        auto &entry = it->second;
+        if (entry.validated_epoch == ge.validation_epoch &&
+            (!in_vram || entry.validated_vram_epoch == ge.vram_validation_epoch)) {
+            ++ge.stats.tex_cache_hits;
+            return &entry.decoded;
+        }
+        // Re-validate texture source bytes once per GE list (or after VRAM write + TEXFLUSH).
+        const auto t0 = std::chrono::steady_clock::now();
+        const std::uint64_t new_hash = hash_texture_bytes(mem, ge.texture);
+        if (new_hash != 0u && new_hash == entry.raw_hash) {
+            entry.validated_epoch = ge.validation_epoch;
+            entry.validated_vram_epoch = ge.vram_validation_epoch;
+            const auto t1 = std::chrono::steady_clock::now();
+            ge.stats.tex_decode_us +=
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+            ++ge.stats.tex_cache_hits;
+            return &entry.decoded;
+        }
+        ++ge.stats.tex_cache_misses;
+        decode_texture_into(mem, ge.texture, ge.clut_ram, ge.clut_ram_bytes, entry.decoded);
+        entry.raw_hash = new_hash;
+        entry.validated_epoch = ge.validation_epoch;
+        entry.validated_vram_epoch = ge.vram_validation_epoch;
+        const auto t1 = std::chrono::steady_clock::now();
+        ge.stats.tex_decode_us +=
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+        return &entry.decoded;
+    }
+
+    if (ge.texture_cache.size() >= 512u) ge.texture_cache.clear();
+    ++ge.stats.tex_cache_misses;
+    const auto t0 = std::chrono::steady_clock::now();
+    GeContext::CachedTexture fresh{};
+    fresh.raw_hash = hash_texture_bytes(mem, ge.texture);
+    decode_texture_into(mem, ge.texture, ge.clut_ram, ge.clut_ram_bytes, fresh.decoded);
+    fresh.validated_epoch = ge.validation_epoch;
+    fresh.validated_vram_epoch = ge.vram_validation_epoch;
+    const auto t1 = std::chrono::steady_clock::now();
+    ge.stats.tex_decode_us +=
+        static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+    auto [inserted, ok] = ge.texture_cache.emplace(key, std::move(fresh));
     (void)ok;
-    return &inserted->second;
+    return &inserted->second.decoded;
 }
 
-bool passes_compare(std::uint32_t func, std::uint32_t a, std::uint32_t b) noexcept {
+inline bool passes_compare(std::uint32_t func, std::uint32_t a, std::uint32_t b) noexcept {
     switch (func & 7u) {
-    case 0u: return false;  // NEVER
-    case 1u: return true;   // ALWAYS
-    case 2u: return a == b; // EQUAL
-    case 3u: return a != b; // NOTEQUAL
-    case 4u: return a < b;  // LESS
-    case 5u: return a <= b; // LEQUAL
-    case 6u: return a > b;  // GREATER
-    case 7u: return a >= b; // GEQUAL
+    case 0u: return false;
+    case 1u: return true;
+    case 2u: return a == b;
+    case 3u: return a != b;
+    case 4u: return a < b;
+    case 5u: return a <= b;
+    case 6u: return a > b;
+    case 7u: return a >= b;
     default: return true;
     }
 }
 
-std::uint32_t load_fb_pixel(const psprecomp::GuestMemory &mem, const GeContext &ge,
-                            std::int32_t x, std::int32_t y) noexcept {
-    const std::uint32_t bpp = ge.fb_format == 3u ? 4u : 2u;
-    const std::uint32_t addr = ge.fb_address + (static_cast<std::uint32_t>(y) * ge.fb_stride +
-                                                static_cast<std::uint32_t>(x)) * bpp;
-    if (!mem.contains(addr, bpp)) return 0u;
-    if (ge.fb_format == 3u) return mem.load32(addr);
-    const std::uint16_t raw = mem.load16(addr);
-    if (ge.fb_format == 0u) return expand_5650(raw);
-    if (ge.fb_format == 1u) return expand_5551(raw);
+struct RenderTargets {
+    std::uint8_t *fb_base{nullptr};
+    std::uint32_t fb_stride{};
+    std::uint32_t fb_format{3u};
+    std::uint32_t fb_bpp{4u};
+    std::int32_t fb_max_y{-1};
+
+    std::uint16_t *zb_base{nullptr};
+    std::uint32_t zb_stride{};
+    std::int32_t zb_max_y{-1};
+};
+
+RenderTargets resolve_render_targets(psprecomp::GuestMemory &mem, const GeContext &ge) noexcept {
+    RenderTargets rt{};
+    rt.fb_stride = ge.fb_stride;
+    rt.fb_format = ge.fb_format;
+    rt.fb_bpp = ge.fb_format == 3u ? 4u : 2u;
+    const std::int32_t max_y = std::max<std::int32_t>(ge.scissor_y2, 0);
+    if (rt.fb_stride != 0u) {
+        const std::size_t fb_bytes = static_cast<std::size_t>(max_y + 1) * rt.fb_stride * rt.fb_bpp;
+        rt.fb_base = mem.raw_pointer(ge.fb_address, fb_bytes);
+        if (rt.fb_base != nullptr) rt.fb_max_y = max_y;
+    }
+    rt.zb_stride = ge.zb_stride;
+    if (rt.zb_stride != 0u) {
+        const std::size_t zb_bytes = static_cast<std::size_t>(max_y + 1) * rt.zb_stride * 2u;
+        std::uint8_t *zraw = mem.raw_pointer(ge.zb_address, zb_bytes);
+        if (zraw != nullptr) {
+            rt.zb_base = reinterpret_cast<std::uint16_t *>(zraw);
+            rt.zb_max_y = max_y;
+        }
+    }
+    return rt;
+}
+
+inline std::uint32_t load_fb_fast(const RenderTargets &rt, std::int32_t x, std::int32_t y) noexcept {
+    const std::size_t idx = static_cast<std::size_t>(y) * rt.fb_stride + static_cast<std::size_t>(x);
+    if (rt.fb_format == 3u) return reinterpret_cast<const std::uint32_t *>(rt.fb_base)[idx];
+    const std::uint16_t raw = reinterpret_cast<const std::uint16_t *>(rt.fb_base)[idx];
+    if (rt.fb_format == 0u) return expand_5650(raw);
+    if (rt.fb_format == 1u) return expand_5551(raw);
     return expand_4444(raw);
 }
 
-void store_fb_pixel(psprecomp::GuestMemory &mem, const GeContext &ge, std::int32_t x, std::int32_t y,
-                    std::uint32_t rgba) noexcept {
-    const std::uint32_t bpp = ge.fb_format == 3u ? 4u : 2u;
-    const std::uint32_t addr = ge.fb_address + (static_cast<std::uint32_t>(y) * ge.fb_stride +
-                                                static_cast<std::uint32_t>(x)) * bpp;
-    if (!mem.contains(addr, bpp)) return;
-    if (ge.fb_format == 3u) {
+inline void store_fb_fast(const RenderTargets &rt, const GeContext &ge, std::int32_t x, std::int32_t y,
+                          std::uint32_t rgba) noexcept {
+    const std::size_t idx = static_cast<std::size_t>(y) * rt.fb_stride + static_cast<std::size_t>(x);
+    if (rt.fb_format == 3u) {
+        auto *dst = reinterpret_cast<std::uint32_t *>(rt.fb_base) + idx;
         if (ge.color_write_mask != 0u && !ge.clear_mode) {
-            const std::uint32_t old = mem.load32(addr);
-            rgba = (old & ge.color_write_mask) | (rgba & ~ge.color_write_mask);
+            rgba = (*dst & ge.color_write_mask) | (rgba & ~ge.color_write_mask);
         }
-        mem.store32(addr, rgba);
+        *dst = rgba;
     } else {
-        std::uint16_t packed = 0u;
-        if (ge.fb_format == 0u) packed = pack_5650(rgba);
-        else if (ge.fb_format == 1u) packed = pack_5551(rgba);
-        else packed = pack_4444(rgba);
-        mem.store16(addr, packed);
+        auto *dst = reinterpret_cast<std::uint16_t *>(rt.fb_base) + idx;
+        if (rt.fb_format == 0u) *dst = pack_5650(rgba);
+        else if (rt.fb_format == 1u) *dst = pack_5551(rgba);
+        else *dst = pack_4444(rgba);
     }
 }
 
+inline std::uint32_t blend_src_alpha_fast(std::uint32_t src, std::uint32_t dst) noexcept {
+    const std::uint32_t sa = src >> 24u;
+    if (sa == 255u) return (dst & 0xFF000000u) | (src & 0x00FFFFFFu);
+    if (sa == 0u) return dst;
+    const std::uint32_t inv_sa = 255u - sa;
+    const std::uint32_t sr = src & 0xFFu, sg = (src >> 8u) & 0xFFu, sb = (src >> 16u) & 0xFFu;
+    const std::uint32_t dr = dst & 0xFFu, dg = (dst >> 8u) & 0xFFu, db = (dst >> 16u) & 0xFFu;
+    std::uint32_t r = mul255(sr, sa) + mul255(dr, inv_sa);
+    std::uint32_t g = mul255(sg, sa) + mul255(dg, inv_sa);
+    std::uint32_t b = mul255(sb, sa) + mul255(db, inv_sa);
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return (dst & 0xFF000000u) | (b << 16u) | (g << 8u) | r;
+}
+
 std::uint32_t blend_pixels(std::uint32_t src, std::uint32_t dst, const GeContext &ge) noexcept {
+    if (ge.blend_op == 0u && ge.blend_src == 2u && ge.blend_dst == 3u) {
+        return blend_src_alpha_fast(src, dst);
+    }
     const auto channel = [](std::uint32_t c, unsigned shift) noexcept { return (c >> shift) & 0xFFu; };
     const std::uint32_t sr = channel(src, 0u), sg = channel(src, 8u), sb = channel(src, 16u), sa = channel(src, 24u);
     const std::uint32_t dr = channel(dst, 0u), dg = channel(dst, 8u), db = channel(dst, 16u), da = channel(dst, 24u);
@@ -306,8 +429,8 @@ std::uint32_t blend_pixels(std::uint32_t src, std::uint32_t dst, const GeContext
     };
 
     const auto combine = [&](std::uint32_t s, std::uint32_t d, std::uint32_t fs, std::uint32_t fd) noexcept {
-        const std::int32_t ts = static_cast<std::int32_t>((s * fs + 127u) / 255u);
-        const std::int32_t td = static_cast<std::int32_t>((d * fd + 127u) / 255u);
+        const std::int32_t ts = static_cast<std::int32_t>(mul255(s, fs));
+        const std::int32_t td = static_cast<std::int32_t>(mul255(d, fd));
         std::int32_t out = 0;
         switch (ge.blend_op) {
         case 0u: out = ts + td; break;
@@ -327,28 +450,151 @@ std::uint32_t blend_pixels(std::uint32_t src, std::uint32_t dst, const GeContext
     return (da << 24u) | (b << 16u) | (g << 8u) | r;
 }
 
-void write_fragment(psprecomp::GuestMemory &mem, GeContext &ge, std::int32_t x, std::int32_t y,
-                    std::uint16_t z16, std::uint32_t rgba) noexcept {
+struct FastSampler {
+    const std::uint32_t *pixels{nullptr};
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::uint32_t w_mask{};
+    std::uint32_t h_mask{};
+    float w_f{};
+    float h_f{};
+    bool pow2_w{false};
+    bool pow2_h{false};
+    bool clamp_s{false};
+    bool clamp_t{false};
+
+    explicit FastSampler(const DecodedTexture *tex, const TextureState &ts) noexcept {
+        if (tex != nullptr && !tex->rgba.empty() && tex->width != 0u && tex->height != 0u) {
+            pixels = tex->rgba.data();
+            width = tex->width;
+            height = tex->height;
+            w_mask = width - 1u;
+            h_mask = height - 1u;
+            w_f = static_cast<float>(width);
+            h_f = static_cast<float>(height);
+            pow2_w = (width & w_mask) == 0u;
+            pow2_h = (height & h_mask) == 0u;
+            clamp_s = ts.wrap_s != 0u;
+            clamp_t = ts.wrap_t != 0u;
+        }
+    }
+
+    inline std::uint32_t sample(float u, float v) const noexcept {
+        std::uint32_t tx{};
+        if (clamp_s) {
+            if (u <= 0.0f) tx = 0u;
+            else if (u >= 1.0f) tx = w_mask;
+            else {
+                tx = static_cast<std::uint32_t>(u * w_f);
+                if (tx >= width) tx = w_mask;
+            }
+        } else {
+            const std::int32_t ti = fast_floor_i(u * w_f);
+            if (pow2_w) {
+                tx = static_cast<std::uint32_t>(ti) & w_mask;
+            } else {
+                const std::int32_t m = ti % static_cast<std::int32_t>(width);
+                tx = static_cast<std::uint32_t>(m < 0 ? m + static_cast<std::int32_t>(width) : m);
+            }
+        }
+        std::uint32_t ty{};
+        if (clamp_t) {
+            if (v <= 0.0f) ty = 0u;
+            else if (v >= 1.0f) ty = h_mask;
+            else {
+                ty = static_cast<std::uint32_t>(v * h_f);
+                if (ty >= height) ty = h_mask;
+            }
+        } else {
+            const std::int32_t ti = fast_floor_i(v * h_f);
+            if (pow2_h) {
+                ty = static_cast<std::uint32_t>(ti) & h_mask;
+            } else {
+                const std::int32_t m = ti % static_cast<std::int32_t>(height);
+                ty = static_cast<std::uint32_t>(m < 0 ? m + static_cast<std::int32_t>(height) : m);
+            }
+        }
+        return pixels[static_cast<std::size_t>(ty) * width + tx];
+    }
+};
+
+inline std::uint32_t apply_tex_fast(std::uint32_t vertex_rgba, std::uint32_t texel_rgba,
+                                    const TextureState &ts) noexcept {
+    if (ts.function == 0u) { // MODULATE (overwhelmingly common)
+        if (vertex_rgba == 0xFFFFFFFFu) {
+            return ts.alpha_from_texture ? texel_rgba : (texel_rgba | 0xFF000000u);
+        }
+        const std::uint32_t r = mul255(vertex_rgba & 0xFFu, texel_rgba & 0xFFu);
+        const std::uint32_t g = mul255((vertex_rgba >> 8u) & 0xFFu, (texel_rgba >> 8u) & 0xFFu);
+        const std::uint32_t b = mul255((vertex_rgba >> 16u) & 0xFFu, (texel_rgba >> 16u) & 0xFFu);
+        const std::uint32_t va = vertex_rgba >> 24u;
+        const std::uint32_t a = ts.alpha_from_texture ? mul255(va, texel_rgba >> 24u) : va;
+        return (a << 24u) | (b << 16u) | (g << 8u) | r;
+    }
+    if (ts.function == 3u) { // REPLACE
+        return ts.alpha_from_texture ? texel_rgba : ((vertex_rgba & 0xFF000000u) | (texel_rgba & 0x00FFFFFFu));
+    }
+    return apply_texture_function(vertex_rgba, texel_rgba, ts);
+}
+
+// Fallback fragment writer when raw VRAM pointer is unavailable (or for points/lines/clearmode edge cases).
+void write_fragment_generic(psprecomp::GuestMemory &mem, const RenderTargets &rt, GeContext &ge,
+                            std::int32_t x, std::int32_t y, std::uint16_t z16, std::uint32_t rgba) noexcept {
     if (x < ge.scissor_x1 || x > ge.scissor_x2 || y < ge.scissor_y1 || y > ge.scissor_y2) return;
+    const bool fast_fb = rt.fb_base != nullptr && y <= rt.fb_max_y && x >= 0 && static_cast<std::uint32_t>(x) < rt.fb_stride;
+    const bool fast_zb = rt.zb_base != nullptr && y <= rt.zb_max_y && x >= 0 && static_cast<std::uint32_t>(x) < rt.zb_stride;
+
+    auto read_fb = [&]() noexcept -> std::uint32_t {
+        if (fast_fb) return load_fb_fast(rt, x, y);
+        const std::uint32_t addr = ge.fb_address + (static_cast<std::uint32_t>(y) * ge.fb_stride +
+                                                    static_cast<std::uint32_t>(x)) * rt.fb_bpp;
+        if (!mem.contains(addr, rt.fb_bpp)) return 0u;
+        if (ge.fb_format == 3u) return mem.load32(addr);
+        const std::uint16_t raw = mem.load16(addr);
+        if (ge.fb_format == 0u) return expand_5650(raw);
+        if (ge.fb_format == 1u) return expand_5551(raw);
+        return expand_4444(raw);
+    };
+    auto write_fb = [&](std::uint32_t color) noexcept {
+        if (fast_fb) {
+            store_fb_fast(rt, ge, x, y, color);
+            return;
+        }
+        const std::uint32_t addr = ge.fb_address + (static_cast<std::uint32_t>(y) * ge.fb_stride +
+                                                    static_cast<std::uint32_t>(x)) * rt.fb_bpp;
+        if (!mem.contains(addr, rt.fb_bpp)) return;
+        if (ge.fb_format == 3u) {
+            if (ge.color_write_mask != 0u && !ge.clear_mode) {
+                color = (mem.load32(addr) & ge.color_write_mask) | (color & ~ge.color_write_mask);
+            }
+            mem.store32(addr, color);
+        } else {
+            const std::uint16_t packed =
+                ge.fb_format == 0u ? pack_5650(color) : (ge.fb_format == 1u ? pack_5551(color) : pack_4444(color));
+            mem.store16(addr, packed);
+        }
+    };
 
     if (ge.clear_mode) {
-        // CLEARMODE honors scissor, bypasses depth/alpha/blend/texture/PMSK,
-        // and honors bits 8/9/10 (color/alpha/depth) independently.
         if (ge.clear_color || ge.clear_alpha) {
             if (ge.clear_color && (ge.clear_alpha || ge.fb_format == 0u)) {
-                store_fb_pixel(mem, ge, x, y, rgba);
+                write_fb(rgba);
             } else {
-                const std::uint32_t old = load_fb_pixel(mem, ge, x, y);
+                const std::uint32_t old = read_fb();
                 std::uint32_t merged = old;
                 if (ge.clear_color) merged = (merged & 0xFF000000u) | (rgba & 0x00FFFFFFu);
                 if (ge.clear_alpha) merged = (merged & 0x00FFFFFFu) | (rgba & 0xFF000000u);
-                store_fb_pixel(mem, ge, x, y, merged);
+                write_fb(merged);
             }
         }
         if (ge.clear_depth && ge.zb_stride != 0u) {
-            const std::uint32_t zaddr = ge.zb_address + (static_cast<std::uint32_t>(y) * ge.zb_stride +
-                                                         static_cast<std::uint32_t>(x)) * 2u;
-            if (mem.contains(zaddr, 2u)) mem.store16(zaddr, z16);
+            if (fast_zb) {
+                rt.zb_base[static_cast<std::size_t>(y) * rt.zb_stride + static_cast<std::size_t>(x)] = z16;
+            } else {
+                const std::uint32_t zaddr = ge.zb_address + (static_cast<std::uint32_t>(y) * ge.zb_stride +
+                                                             static_cast<std::uint32_t>(x)) * 2u;
+                if (mem.contains(zaddr, 2u)) mem.store16(zaddr, z16);
+            }
         }
         ++ge.stats.pixels_written;
         return;
@@ -361,99 +607,161 @@ void write_fragment(psprecomp::GuestMemory &mem, GeContext &ge, std::int32_t x, 
     }
 
     if (ge.depth_test_enabled && ge.zb_stride != 0u) {
-        const std::uint32_t zaddr = ge.zb_address + (static_cast<std::uint32_t>(y) * ge.zb_stride +
-                                                     static_cast<std::uint32_t>(x)) * 2u;
-        if (mem.contains(zaddr, 2u)) {
-            const std::uint16_t old_z = mem.load16(zaddr);
-            if (!passes_compare(ge.depth_func, z16, old_z)) return;
-            if (ge.depth_write_enabled) mem.store16(zaddr, z16);
+        if (fast_zb) {
+            std::uint16_t &zp = rt.zb_base[static_cast<std::size_t>(y) * rt.zb_stride + static_cast<std::size_t>(x)];
+            if (!passes_compare(ge.depth_func, z16, zp)) return;
+            if (ge.depth_write_enabled) zp = z16;
+        } else {
+            const std::uint32_t zaddr = ge.zb_address + (static_cast<std::uint32_t>(y) * ge.zb_stride +
+                                                         static_cast<std::uint32_t>(x)) * 2u;
+            if (mem.contains(zaddr, 2u)) {
+                if (!passes_compare(ge.depth_func, z16, mem.load16(zaddr))) return;
+                if (ge.depth_write_enabled) mem.store16(zaddr, z16);
+            }
         }
     }
 
     std::uint32_t out_rgba = rgba;
-    if (ge.blend_enabled) {
-        const std::uint32_t dst = load_fb_pixel(mem, ge, x, y);
-        out_rgba = blend_pixels(rgba, dst, ge);
-    }
-    store_fb_pixel(mem, ge, x, y, out_rgba);
+    if (ge.blend_enabled) out_rgba = blend_pixels(rgba, read_fb(), ge);
+    write_fb(out_rgba);
     ++ge.stats.pixels_written;
 }
 
-void rasterize_sprite(psprecomp::GuestMemory &mem, GeContext &ge, const DecodedTexture *tex,
-                      const ScreenVertex &v0, const ScreenVertex &v1) noexcept {
+void rasterize_sprite(psprecomp::GuestMemory &mem, const RenderTargets &rt, GeContext &ge,
+                      const FastSampler &sampler, const ScreenVertex &v0, const ScreenVertex &v1) noexcept {
     const float min_x = std::min(v0.x, v1.x);
     const float max_x = std::max(v0.x, v1.x);
     const float min_y = std::min(v0.y, v1.y);
     const float max_y = std::max(v0.y, v1.y);
 
-    std::int32_t x0 = std::max(ge.scissor_x1, static_cast<std::int32_t>(std::ceil(min_x)));
-    std::int32_t x1 = std::min(ge.scissor_x2, static_cast<std::int32_t>(std::ceil(max_x)) - 1);
-    std::int32_t y0 = std::max(ge.scissor_y1, static_cast<std::int32_t>(std::ceil(min_y)));
-    std::int32_t y1 = std::min(ge.scissor_y2, static_cast<std::int32_t>(std::ceil(max_y)) - 1);
+    const std::int32_t x0 = std::max(ge.scissor_x1, static_cast<std::int32_t>(std::ceil(min_x)));
+    const std::int32_t x1 = std::min(ge.scissor_x2, static_cast<std::int32_t>(std::ceil(max_x)) - 1);
+    const std::int32_t y0 = std::max(ge.scissor_y1, static_cast<std::int32_t>(std::ceil(min_y)));
+    const std::int32_t y1 = std::min(ge.scissor_y2, static_cast<std::int32_t>(std::ceil(max_y)) - 1);
     if (x0 > x1 || y0 > y1) return;
 
     // PSP GU_SPRITES always takes flat color and depth from the SECOND vertex (v1).
     const std::uint32_t flat_color = v1.color;
     const auto z16 = static_cast<std::uint16_t>(std::clamp(v1.z, 0.0f, 65535.0f));
+    const std::size_t span_w = static_cast<std::size_t>(x1 - x0 + 1);
+    const bool fast_fb = rt.fb_base != nullptr && y1 <= rt.fb_max_y && x0 >= 0 &&
+                         static_cast<std::uint32_t>(x1) < rt.fb_stride;
+    const bool fast_zb = rt.zb_base != nullptr && y1 <= rt.zb_max_y && x0 >= 0 &&
+                         static_cast<std::uint32_t>(x1) < rt.zb_stride;
+
+    // Fast bulk clear path for CLEARMODE color+alpha (and optional depth).
+    if (ge.clear_mode && fast_fb && ge.clear_color && (ge.clear_alpha || rt.fb_format == 0u)) {
+        if (rt.fb_format == 3u) {
+            for (std::int32_t y = y0; y <= y1; ++y) {
+                auto *row = reinterpret_cast<std::uint32_t *>(rt.fb_base) + static_cast<std::size_t>(y) * rt.fb_stride + x0;
+                std::fill_n(row, span_w, flat_color);
+            }
+        } else {
+            const std::uint16_t packed =
+                rt.fb_format == 0u ? pack_5650(flat_color)
+                                   : (rt.fb_format == 1u ? pack_5551(flat_color) : pack_4444(flat_color));
+            for (std::int32_t y = y0; y <= y1; ++y) {
+                auto *row = reinterpret_cast<std::uint16_t *>(rt.fb_base) + static_cast<std::size_t>(y) * rt.fb_stride + x0;
+                std::fill_n(row, span_w, packed);
+            }
+        }
+        if (ge.clear_depth && fast_zb) {
+            for (std::int32_t y = y0; y <= y1; ++y) {
+                std::fill_n(rt.zb_base + static_cast<std::size_t>(y) * rt.zb_stride + x0, span_w, z16);
+            }
+        }
+        ge.stats.pixels_written += span_w * static_cast<std::uint64_t>(y1 - y0 + 1);
+        ++ge.stats.sprites;
+        return;
+    }
+
     const float dx = v1.x - v0.x;
     const float dy = v1.y - v0.y;
     const float du = v1.u - v0.u;
     const float dv = v1.v - v0.v;
+    const float inv_dx = std::fabs(dx) > 1e-6f ? (1.0f / dx) : 0.0f;
+    const float inv_dy = std::fabs(dy) > 1e-6f ? (1.0f / dy) : 0.0f;
+    const float du_dx = du * inv_dx;
+    const float u_start = v0.u + (static_cast<float>(x0) + 0.5f - v0.x) * du_dx;
 
-    // Fast bulk clear path for RGBA8888 full color+alpha clears (like sceGuClear).
-    if (ge.clear_mode && ge.clear_color && (ge.clear_alpha || ge.fb_format == 0u)) {
+    if (ge.clear_mode || !fast_fb) {
         for (std::int32_t y = y0; y <= y1; ++y) {
-            for (std::int32_t x = x0; x <= x1; ++x) {
-                store_fb_pixel(mem, ge, x, y, flat_color);
-                if (ge.clear_depth && ge.zb_stride != 0u) {
-                    const std::uint32_t zaddr = ge.zb_address + (static_cast<std::uint32_t>(y) * ge.zb_stride +
-                                                                 static_cast<std::uint32_t>(x)) * 2u;
-                    if (mem.contains(zaddr, 2u)) mem.store16(zaddr, z16);
-                }
+            const float v = v0.v + (static_cast<float>(y) + 0.5f - v0.y) * (dv * inv_dy);
+            float u = u_start;
+            for (std::int32_t x = x0; x <= x1; ++x, u += du_dx) {
+                std::uint32_t rgba = flat_color;
+                if (sampler.pixels != nullptr) rgba = apply_tex_fast(flat_color, sampler.sample(u, v), ge.texture);
+                write_fragment_generic(mem, rt, ge, x, y, z16, rgba);
             }
-            ge.stats.pixels_written += static_cast<std::uint64_t>(x1 - x0 + 1);
         }
         ++ge.stats.sprites;
         return;
     }
 
-    const float inv_dx = std::fabs(dx) > 1e-6f ? (1.0f / dx) : 0.0f;
-    const float inv_dy = std::fabs(dy) > 1e-6f ? (1.0f / dy) : 0.0f;
+    const bool has_tex = sampler.pixels != nullptr;
+    const bool do_alpha = ge.alpha_test_enabled;
+    const bool do_depth = ge.depth_test_enabled && fast_zb;
+    const bool early_z = do_depth && !do_alpha;
+    const bool do_zwrite = ge.depth_write_enabled;
+    const bool do_blend = ge.blend_enabled;
+    const bool fast_src_alpha = do_blend && ge.blend_op == 0u && ge.blend_src == 2u && ge.blend_dst == 3u;
+    const bool fb_is_8888 = (rt.fb_format == 3u);
+    const std::uint32_t color_mask = ge.color_write_mask;
+    const std::uint32_t alpha_ref_masked = ge.alpha_ref & ge.alpha_mask;
+    std::uint64_t written = 0u;
 
     for (std::int32_t y = y0; y <= y1; ++y) {
-        const float ty = (static_cast<float>(y) + 0.5f - v0.y) * inv_dy;
-        const float v = v0.v + ty * dv;
-        for (std::int32_t x = x0; x <= x1; ++x) {
-            std::uint32_t rgba = flat_color;
-            if (tex != nullptr) {
-                const float tx = (static_cast<float>(x) + 0.5f - v0.x) * inv_dx;
-                const float u = v0.u + tx * du;
-                const std::uint32_t texel = sample_texture(*tex, ge.texture, u, v);
-                rgba = apply_texture_function(flat_color, texel, ge.texture);
+        const float v = v0.v + (static_cast<float>(y) + 0.5f - v0.y) * (dv * inv_dy);
+        float u = u_start;
+        auto *fb_row32 = fb_is_8888
+            ? (reinterpret_cast<std::uint32_t *>(rt.fb_base) + static_cast<std::size_t>(y) * rt.fb_stride)
+            : nullptr;
+        std::uint16_t *zb_row = do_depth ? (rt.zb_base + static_cast<std::size_t>(y) * rt.zb_stride) : nullptr;
+
+        for (std::int32_t x = x0; x <= x1; ++x, u += du_dx) {
+            if (early_z) {
+                if (!passes_compare(ge.depth_func, z16, zb_row[x])) continue;
             }
-            write_fragment(mem, ge, x, y, z16, rgba);
+            std::uint32_t rgba = flat_color;
+            if (has_tex) rgba = apply_tex_fast(flat_color, sampler.sample(u, v), ge.texture);
+            if (do_alpha) {
+                if (!passes_compare(ge.alpha_func, ((rgba >> 24u) & 0xFFu) & ge.alpha_mask, alpha_ref_masked))
+                    continue;
+                if (do_depth) {
+                    if (!passes_compare(ge.depth_func, z16, zb_row[x])) continue;
+                }
+            }
+            if (do_depth && do_zwrite) zb_row[x] = z16;
+
+            if (fb_is_8888) {
+                std::uint32_t out = rgba;
+                if (do_blend) {
+                    const std::uint32_t dst = fb_row32[x];
+                    out = fast_src_alpha ? blend_src_alpha_fast(rgba, dst) : blend_pixels(rgba, dst, ge);
+                }
+                if (color_mask != 0u) out = (fb_row32[x] & color_mask) | (out & ~color_mask);
+                fb_row32[x] = out;
+            } else {
+                std::uint32_t out = rgba;
+                if (do_blend) {
+                    const std::uint32_t dst = load_fb_fast(rt, x, y);
+                    out = fast_src_alpha ? blend_src_alpha_fast(rgba, dst) : blend_pixels(rgba, dst, ge);
+                }
+                store_fb_fast(rt, ge, x, y, out);
+            }
+            ++written;
         }
     }
+    ge.stats.pixels_written += written;
     ++ge.stats.sprites;
 }
 
-std::uint32_t interpolate_color(std::uint32_t c0, std::uint32_t c1, std::uint32_t c2,
-                                float w0, float w1, float w2) noexcept {
-    const auto interp = [&](unsigned shift) noexcept {
-        const float v = static_cast<float>((c0 >> shift) & 0xFFu) * w0 +
-                        static_cast<float>((c1 >> shift) & 0xFFu) * w1 +
-                        static_cast<float>((c2 >> shift) & 0xFFu) * w2;
-        return static_cast<std::uint32_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
-    };
-    return (interp(24u) << 24u) | (interp(16u) << 16u) | (interp(8u) << 8u) | interp(0u);
-}
-
-void rasterize_triangle(psprecomp::GuestMemory &mem, GeContext &ge, const DecodedTexture *tex,
-                        const ScreenVertex &a, const ScreenVertex &b, const ScreenVertex &c) noexcept {
+void rasterize_triangle(psprecomp::GuestMemory &mem, const RenderTargets &rt, GeContext &ge,
+                        const FastSampler &sampler, const ScreenVertex &a, const ScreenVertex &b,
+                        const ScreenVertex &c) noexcept {
     const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if (std::fabs(area) < 1e-5f) return;
     if (ge.cull_enabled && !ge.clear_mode) {
-        // PSP screen Y increases downward: positive area is CW, negative is CCW.
         if ((ge.cull_cw && area > 0.0f) || (!ge.cull_cw && area < 0.0f)) return;
     }
 
@@ -469,34 +777,229 @@ void rasterize_triangle(psprecomp::GuestMemory &mem, GeContext &ge, const Decode
     if (x0 > x1 || y0 > y1) return;
 
     const float inv_area = 1.0f / area;
-    for (std::int32_t y = y0; y <= y1; ++y) {
-        const float py = static_cast<float>(y) + 0.5f;
-        for (std::int32_t x = x0; x <= x1; ++x) {
-            const float px = static_cast<float>(x) + 0.5f;
-            const float w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv_area;
-            const float w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv_area;
-            const float w2 = 1.0f - w0 - w1;
-            if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
+    const float dw0_dx = (b.y - c.y) * inv_area;
+    const float dw0_dy = (c.x - b.x) * inv_area;
+    const float dw1_dx = (c.y - a.y) * inv_area;
+    const float dw1_dy = (a.x - c.x) * inv_area;
 
-            const float z = w0 * a.z + w1 * b.z + w2 * c.z;
-            const auto z16 = static_cast<std::uint16_t>(std::clamp(z, 0.0f, 65535.0f));
-            std::uint32_t rgba = ge.shade_gouraud ? interpolate_color(a.color, b.color, c.color, w0, w1, w2) : c.color;
-            if (tex != nullptr) {
-                const float denom = w0 * a.inv_w + w1 * b.inv_w + w2 * c.inv_w;
-                const float inv_d = std::fabs(denom) > 1e-7f ? (1.0f / denom) : 1.0f;
-                const float u = (w0 * a.u * a.inv_w + w1 * b.u * b.inv_w + w2 * c.u * c.inv_w) * inv_d;
-                const float v = (w0 * a.v * a.inv_w + w1 * b.v * b.inv_w + w2 * c.v * c.inv_w) * inv_d;
-                const std::uint32_t texel = sample_texture(*tex, ge.texture, u, v);
-                rgba = apply_texture_function(rgba, texel, ge.texture);
-            }
-            write_fragment(mem, ge, x, y, z16, rgba);
+    const float start_px = static_cast<float>(x0) + 0.5f;
+    const float start_py = static_cast<float>(y0) + 0.5f;
+    float w0_row = ((b.x - start_px) * (c.y - start_py) - (b.y - start_py) * (c.x - start_px)) * inv_area;
+    float w1_row = ((c.x - start_px) * (a.y - start_py) - (c.y - start_py) * (a.x - start_px)) * inv_area;
+
+    // Incremental Z
+    const float z_ac = a.z - c.z, z_bc = b.z - c.z;
+    const float dz_dx = dw0_dx * z_ac + dw1_dx * z_bc;
+    const float dz_dy = dw0_dy * z_ac + dw1_dy * z_bc;
+    float z_row = c.z + w0_row * z_ac + w1_row * z_bc;
+
+    // Incremental UV (affine vs perspective-correct)
+    const bool has_tex = sampler.pixels != nullptr;
+    const bool affine = !has_tex || (std::fabs(a.inv_w - b.inv_w) < 1e-6f && std::fabs(a.inv_w - c.inv_w) < 1e-6f);
+    float uw_row = 0.0f, duw_dx = 0.0f, duw_dy = 0.0f;
+    float vw_row = 0.0f, dvw_dx = 0.0f, dvw_dy = 0.0f;
+    float iw_row = 1.0f, diw_dx = 0.0f, diw_dy = 0.0f;
+    if (has_tex) {
+        if (affine) {
+            const float u_ac = a.u - c.u, u_bc = b.u - c.u;
+            const float v_ac = a.v - c.v, v_bc = b.v - c.v;
+            duw_dx = dw0_dx * u_ac + dw1_dx * u_bc;
+            duw_dy = dw0_dy * u_ac + dw1_dy * u_bc;
+            dvw_dx = dw0_dx * v_ac + dw1_dx * v_bc;
+            dvw_dy = dw0_dy * v_ac + dw1_dy * v_bc;
+            uw_row = c.u + w0_row * u_ac + w1_row * u_bc;
+            vw_row = c.v + w0_row * v_ac + w1_row * v_bc;
+        } else {
+            const float auw = a.u * a.inv_w, buw = b.u * b.inv_w, cuw = c.u * c.inv_w;
+            const float avw = a.v * a.inv_w, bvw = b.v * b.inv_w, cvw = c.v * c.inv_w;
+            const float uw_ac = auw - cuw, uw_bc = buw - cuw;
+            const float vw_ac = avw - cvw, vw_bc = bvw - cvw;
+            const float iw_ac = a.inv_w - c.inv_w, iw_bc = b.inv_w - c.inv_w;
+            duw_dx = dw0_dx * uw_ac + dw1_dx * uw_bc;
+            duw_dy = dw0_dy * uw_ac + dw1_dy * uw_bc;
+            dvw_dx = dw0_dx * vw_ac + dw1_dx * vw_bc;
+            dvw_dy = dw0_dy * vw_ac + dw1_dy * vw_bc;
+            diw_dx = dw0_dx * iw_ac + dw1_dx * iw_bc;
+            diw_dy = dw0_dy * iw_ac + dw1_dy * iw_bc;
+            uw_row = cuw + w0_row * uw_ac + w1_row * uw_bc;
+            vw_row = cvw + w0_row * vw_ac + w1_row * vw_bc;
+            iw_row = c.inv_w + w0_row * iw_ac + w1_row * iw_bc;
         }
     }
+
+    // Incremental Gouraud color (skip completely when flat or all 3 vertex colors match!)
+    const bool flat_color = !ge.shade_gouraud || (a.color == b.color && a.color == c.color);
+    float r_row = 0.0f, dr_dx = 0.0f, dr_dy = 0.0f;
+    float g_row = 0.0f, dg_dx = 0.0f, dg_dy = 0.0f;
+    float b_row = 0.0f, db_dx = 0.0f, db_dy = 0.0f;
+    float a_row = 0.0f, da_dx = 0.0f, da_dy = 0.0f;
+    if (!flat_color) {
+        const float ar = static_cast<float>(a.color & 0xFFu), br = static_cast<float>(b.color & 0xFFu), cr = static_cast<float>(c.color & 0xFFu);
+        const float ag = static_cast<float>((a.color >> 8u) & 0xFFu), bg = static_cast<float>((b.color >> 8u) & 0xFFu), cg = static_cast<float>((c.color >> 8u) & 0xFFu);
+        const float ab = static_cast<float>((a.color >> 16u) & 0xFFu), bb = static_cast<float>((b.color >> 16u) & 0xFFu), cb = static_cast<float>((c.color >> 16u) & 0xFFu);
+        const float aa = static_cast<float>((a.color >> 24u) & 0xFFu), ba = static_cast<float>((b.color >> 24u) & 0xFFu), ca = static_cast<float>((c.color >> 24u) & 0xFFu);
+        dr_dx = dw0_dx * (ar - cr) + dw1_dx * (br - cr); dr_dy = dw0_dy * (ar - cr) + dw1_dy * (br - cr);
+        dg_dx = dw0_dx * (ag - cg) + dw1_dx * (bg - cg); dg_dy = dw0_dy * (ag - cg) + dw1_dy * (bg - cg);
+        db_dx = dw0_dx * (ab - cb) + dw1_dx * (bb - cb); db_dy = dw0_dy * (ab - cb) + dw1_dy * (bb - cb);
+        da_dx = dw0_dx * (aa - ca) + dw1_dx * (ba - ca); da_dy = dw0_dy * (aa - ca) + dw1_dy * (ba - ca);
+        r_row = cr + 0.5f + w0_row * (ar - cr) + w1_row * (br - cr);
+        g_row = cg + 0.5f + w0_row * (ag - cg) + w1_row * (bg - cg);
+        b_row = cb + 0.5f + w0_row * (ab - cb) + w1_row * (bb - cb);
+        a_row = ca + 0.5f + w0_row * (aa - ca) + w1_row * (ba - ca);
+    }
+
+    const bool fast_fb = !ge.clear_mode && rt.fb_base != nullptr && y1 <= rt.fb_max_y && x0 >= 0 &&
+                         static_cast<std::uint32_t>(x1) < rt.fb_stride;
+    const bool fast_zb = rt.zb_base != nullptr && y1 <= rt.zb_max_y && x0 >= 0 &&
+                         static_cast<std::uint32_t>(x1) < rt.zb_stride;
+    const bool do_alpha = ge.alpha_test_enabled;
+    const bool do_depth = ge.depth_test_enabled && fast_zb;
+    const bool early_z = do_depth && !do_alpha;
+    const bool do_zwrite = ge.depth_write_enabled;
+    const bool do_blend = ge.blend_enabled;
+    const bool fast_src_alpha = do_blend && ge.blend_op == 0u && ge.blend_src == 2u && ge.blend_dst == 3u;
+    const bool fb_is_8888 = (rt.fb_format == 3u);
+    const std::uint32_t color_mask = ge.color_write_mask;
+    const std::uint32_t alpha_ref_masked = ge.alpha_ref & ge.alpha_mask;
+    std::uint64_t written = 0u;
+
+    for (std::int32_t y = y0; y <= y1; ++y) {
+        float w0 = w0_row, w1 = w1_row;
+        float z = z_row;
+        float uw = uw_row, vw = vw_row, iw = iw_row;
+        float cr = r_row, cg = g_row, cb = b_row, ca = a_row;
+        auto *fb_row32 = (fast_fb && fb_is_8888)
+            ? (reinterpret_cast<std::uint32_t *>(rt.fb_base) + static_cast<std::size_t>(y) * rt.fb_stride)
+            : nullptr;
+        std::uint16_t *zb_row = do_depth ? (rt.zb_base + static_cast<std::size_t>(y) * rt.zb_stride) : nullptr;
+        bool entered = false;
+
+        for (std::int32_t x = x0; x <= x1; ++x) {
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
+                entered = true;
+                const auto z16 = static_cast<std::uint16_t>(z <= 0.0f ? 0.0f : (z >= 65535.0f ? 65535.0f : z));
+
+                if (fast_fb) {
+                    if (early_z && !passes_compare(ge.depth_func, z16, zb_row[x])) {
+                        // Early-Z reject: skip perspective divide, texture sample, color interp, and blend!
+                    } else {
+                        std::uint32_t rgba = c.color;
+                        if (!flat_color) {
+                            const auto ir = static_cast<std::uint32_t>(std::clamp(cr, 0.0f, 255.0f));
+                            const auto ig = static_cast<std::uint32_t>(std::clamp(cg, 0.0f, 255.0f));
+                            const auto ib = static_cast<std::uint32_t>(std::clamp(cb, 0.0f, 255.0f));
+                            const auto ia = static_cast<std::uint32_t>(std::clamp(ca, 0.0f, 255.0f));
+                            rgba = (ia << 24u) | (ib << 16u) | (ig << 8u) | ir;
+                        }
+                        if (has_tex) {
+                            float u{}, v{};
+                            if (affine) {
+                                u = uw;
+                                v = vw;
+                            } else {
+                                const float inv_d = std::fabs(iw) > 1e-7f ? (1.0f / iw) : 1.0f;
+                                u = uw * inv_d;
+                                v = vw * inv_d;
+                            }
+                            rgba = apply_tex_fast(rgba, sampler.sample(u, v), ge.texture);
+                        }
+                        bool alive = true;
+                        if (do_alpha) {
+                            if (!passes_compare(ge.alpha_func, ((rgba >> 24u) & 0xFFu) & ge.alpha_mask, alpha_ref_masked)) {
+                                alive = false;
+                            } else if (do_depth && !passes_compare(ge.depth_func, z16, zb_row[x])) {
+                                alive = false;
+                            }
+                        }
+                        if (alive) {
+                            if (do_depth && do_zwrite) zb_row[x] = z16;
+                            if (fb_is_8888) {
+                                std::uint32_t out = rgba;
+                                if (do_blend) {
+                                    const std::uint32_t dst = fb_row32[x];
+                                    out = fast_src_alpha ? blend_src_alpha_fast(rgba, dst) : blend_pixels(rgba, dst, ge);
+                                }
+                                if (color_mask != 0u) out = (fb_row32[x] & color_mask) | (out & ~color_mask);
+                                fb_row32[x] = out;
+                            } else {
+                                std::uint32_t out = rgba;
+                                if (do_blend) {
+                                    const std::uint32_t dst = load_fb_fast(rt, x, y);
+                                    out = fast_src_alpha ? blend_src_alpha_fast(rgba, dst) : blend_pixels(rgba, dst, ge);
+                                }
+                                store_fb_fast(rt, ge, x, y, out);
+                            }
+                            ++written;
+                        }
+                    }
+                } else {
+                    std::uint32_t rgba = c.color;
+                    if (!flat_color) {
+                        const auto ir = static_cast<std::uint32_t>(std::clamp(cr, 0.0f, 255.0f));
+                        const auto ig = static_cast<std::uint32_t>(std::clamp(cg, 0.0f, 255.0f));
+                        const auto ib = static_cast<std::uint32_t>(std::clamp(cb, 0.0f, 255.0f));
+                        const auto ia = static_cast<std::uint32_t>(std::clamp(ca, 0.0f, 255.0f));
+                        rgba = (ia << 24u) | (ib << 16u) | (ig << 8u) | ir;
+                    }
+                    if (has_tex) {
+                        const float inv_d = affine ? 1.0f : (std::fabs(iw) > 1e-7f ? (1.0f / iw) : 1.0f);
+                        rgba = apply_tex_fast(rgba, sampler.sample(uw * inv_d, vw * inv_d), ge.texture);
+                    }
+                    write_fragment_generic(mem, rt, ge, x, y, z16, rgba);
+                }
+            } else if (entered) {
+                break; // Convex triangle: exited right edge on this scanline.
+            }
+
+            w0 += dw0_dx;
+            w1 += dw1_dx;
+            z += dz_dx;
+            if (has_tex) {
+                uw += duw_dx;
+                vw += dvw_dx;
+                if (!affine) iw += diw_dx;
+            }
+            if (!flat_color) {
+                cr += dr_dx;
+                cg += dg_dx;
+                cb += db_dx;
+                ca += da_dx;
+            }
+        }
+
+        w0_row += dw0_dy;
+        w1_row += dw1_dy;
+        z_row += dz_dy;
+        if (has_tex) {
+            uw_row += duw_dy;
+            vw_row += dvw_dy;
+            if (!affine) iw_row += diw_dy;
+        }
+        if (!flat_color) {
+            r_row += dr_dy;
+            g_row += dg_dy;
+            b_row += db_dy;
+            a_row += da_dy;
+        }
+    }
+
+    ge.stats.pixels_written += written;
     ++ge.stats.triangles;
 }
 
-void rasterize_line(psprecomp::GuestMemory &mem, GeContext &ge, const DecodedTexture *tex,
-                    const ScreenVertex &a, const ScreenVertex &b) noexcept {
+std::uint32_t interpolate_color_2(std::uint32_t c0, std::uint32_t c1, float t) noexcept {
+    const float w0 = 1.0f - t;
+    const auto interp = [&](unsigned shift) noexcept {
+        const float v = static_cast<float>((c0 >> shift) & 0xFFu) * w0 +
+                        static_cast<float>((c1 >> shift) & 0xFFu) * t;
+        return static_cast<std::uint32_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
+    };
+    return (interp(24u) << 24u) | (interp(16u) << 16u) | (interp(8u) << 8u) | interp(0u);
+}
+
+void rasterize_line(psprecomp::GuestMemory &mem, const RenderTargets &rt, GeContext &ge,
+                    const FastSampler &sampler, const ScreenVertex &a, const ScreenVertex &b) noexcept {
     const float dx = b.x - a.x;
     const float dy = b.y - a.y;
     const int steps = std::max(1, static_cast<int>(std::ceil(std::max(std::fabs(dx), std::fabs(dy)))));
@@ -505,13 +1008,13 @@ void rasterize_line(psprecomp::GuestMemory &mem, GeContext &ge, const DecodedTex
         const auto x = static_cast<std::int32_t>(std::floor(a.x + dx * t));
         const auto y = static_cast<std::int32_t>(std::floor(a.y + dy * t));
         const auto z16 = static_cast<std::uint16_t>(std::clamp(a.z + (b.z - a.z) * t, 0.0f, 65535.0f));
-        std::uint32_t rgba = ge.shade_gouraud ? interpolate_color(a.color, b.color, b.color, 1.0f - t, t, 0.0f) : b.color;
-        if (tex != nullptr) {
+        std::uint32_t rgba = ge.shade_gouraud ? interpolate_color_2(a.color, b.color, t) : b.color;
+        if (sampler.pixels != nullptr) {
             const float u = a.u + (b.u - a.u) * t;
             const float v = a.v + (b.v - a.v) * t;
-            rgba = apply_texture_function(rgba, sample_texture(*tex, ge.texture, u, v), ge.texture);
+            rgba = apply_tex_fast(rgba, sampler.sample(u, v), ge.texture);
         }
-        write_fragment(mem, ge, x, y, z16, rgba);
+        write_fragment_generic(mem, rt, ge, x, y, z16, rgba);
     }
     ++ge.stats.lines;
 }
@@ -526,68 +1029,102 @@ void rasterize_primitive(psprecomp::GuestMemory &memory, GeContext &ge, std::uin
     const VertexLayout layout = compute_vertex_layout(ge.vertex_type);
     if (layout.stride == 0u) return;
 
-    std::vector<ScreenVertex> verts;
+    float mvp[16]{};
+    if (!layout.through) build_mvp_matrix(ge, mvp);
+    const float inv_tex_w = 1.0f / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.width));
+    const float inv_tex_h = 1.0f / static_cast<float>(std::max<std::uint16_t>(1u, ge.texture.height));
+
+    thread_local std::vector<ScreenVertex> verts;
+    verts.clear();
     verts.reserve(count);
-    for (std::uint32_t i = 0u; i < count; ++i) {
-        std::uint32_t vindex = i;
-        if (layout.index_type == 1u) {
-            if (!memory.contains(ge.index_address + i, 1u)) break;
-            vindex = memory.load8(ge.index_address + i);
-        } else if (layout.index_type == 2u) {
-            if (!memory.contains(ge.index_address + i * 2u, 2u)) break;
-            vindex = memory.load16(ge.index_address + i * 2u);
+
+    if (layout.index_type == 0u) {
+        const std::size_t total_vbytes = static_cast<std::size_t>(count) * layout.stride;
+        const std::uint8_t *vbase = memory.raw_pointer(ge.vertex_address, total_vbytes);
+        if (vbase != nullptr) {
+            for (std::uint32_t i = 0u; i < count; ++i) {
+                verts.push_back(decode_and_transform_vertex_ptr(vbase + static_cast<std::size_t>(i) * layout.stride,
+                                                                ge, layout, mvp, inv_tex_w, inv_tex_h));
+            }
+        } else {
+            for (std::uint32_t i = 0u; i < count; ++i) {
+                const std::uint32_t vaddr = ge.vertex_address + i * layout.stride;
+                const std::uint8_t *vp = memory.raw_pointer(vaddr, layout.stride);
+                if (vp == nullptr) break;
+                verts.push_back(decode_and_transform_vertex_ptr(vp, ge, layout, mvp, inv_tex_w, inv_tex_h));
+            }
         }
-        const std::uint32_t vaddr = ge.vertex_address + vindex * layout.stride;
-        if (!memory.contains(vaddr, layout.stride)) break;
-        verts.push_back(decode_and_transform_vertex(memory, ge, layout, vaddr));
+        ge.vertex_address += count * layout.stride;
+    } else {
+        const std::uint32_t isize = layout.index_type == 1u ? 1u : 2u;
+        const std::uint8_t *ibase = memory.raw_pointer(ge.index_address, static_cast<std::size_t>(count) * isize);
+        for (std::uint32_t i = 0u; i < count; ++i) {
+            std::uint32_t vindex = 0u;
+            if (ibase != nullptr) {
+                if (isize == 1u) {
+                    vindex = ibase[i];
+                } else {
+                    std::uint16_t idx16{};
+                    std::memcpy(&idx16, ibase + static_cast<std::size_t>(i) * 2u, 2u);
+                    vindex = idx16;
+                }
+            } else {
+                const std::uint32_t iaddr = ge.index_address + i * isize;
+                if (!memory.contains(iaddr, isize)) break;
+                vindex = isize == 1u ? memory.load8(iaddr) : memory.load16(iaddr);
+            }
+            const std::uint32_t vaddr = ge.vertex_address + vindex * layout.stride;
+            const std::uint8_t *vp = memory.raw_pointer(vaddr, layout.stride);
+            if (vp == nullptr) break;
+            verts.push_back(decode_and_transform_vertex_ptr(vp, ge, layout, mvp, inv_tex_w, inv_tex_h));
+        }
+        ge.index_address += count * isize;
     }
 
-    // Advance consumed stream pointer exactly as PSP hardware does.
-    if (layout.index_type == 1u) ge.index_address += count;
-    else if (layout.index_type == 2u) ge.index_address += count * 2u;
-    else ge.vertex_address += count * layout.stride;
-
     const DecodedTexture *tex = get_bound_texture(memory, ge);
+    const FastSampler sampler(tex, ge.texture);
+    const RenderTargets rt = resolve_render_targets(memory, ge);
     ++ge.stats.primitives;
+    ge.vram_written_since_flush = true;
 
     switch (prim_type) {
     case 0u: // POINTS
         for (const ScreenVertex &v : verts) {
             std::uint32_t rgba = v.color;
-            if (tex != nullptr) rgba = apply_texture_function(rgba, sample_texture(*tex, ge.texture, v.u, v.v), ge.texture);
-            write_fragment(memory, ge, static_cast<std::int32_t>(std::floor(v.x)),
-                           static_cast<std::int32_t>(std::floor(v.y)),
-                           static_cast<std::uint16_t>(std::clamp(v.z, 0.0f, 65535.0f)), rgba);
+            if (sampler.pixels != nullptr) rgba = apply_tex_fast(rgba, sampler.sample(v.u, v.v), ge.texture);
+            write_fragment_generic(memory, rt, ge, static_cast<std::int32_t>(std::floor(v.x)),
+                                   static_cast<std::int32_t>(std::floor(v.y)),
+                                   static_cast<std::uint16_t>(std::clamp(v.z, 0.0f, 65535.0f)), rgba);
             ++ge.stats.points;
         }
         break;
     case 1u: // LINES
         for (std::size_t i = 0u; i + 1u < verts.size(); i += 2u)
-            rasterize_line(memory, ge, tex, verts[i], verts[i + 1u]);
+            rasterize_line(memory, rt, ge, sampler, verts[i], verts[i + 1u]);
         break;
     case 2u: // LINE_STRIP
         for (std::size_t i = 0u; i + 1u < verts.size(); ++i)
-            rasterize_line(memory, ge, tex, verts[i], verts[i + 1u]);
+            rasterize_line(memory, rt, ge, sampler, verts[i], verts[i + 1u]);
         break;
     case 3u: // TRIANGLES
         for (std::size_t i = 0u; i + 2u < verts.size(); i += 3u)
-            rasterize_triangle(memory, ge, tex, verts[i], verts[i + 1u], verts[i + 2u]);
+            rasterize_triangle(memory, rt, ge, sampler, verts[i], verts[i + 1u], verts[i + 2u]);
         break;
     case 4u: // TRIANGLE_STRIP
         for (std::size_t i = 0u; i + 2u < verts.size(); ++i) {
             if ((i & 1u) == 0u)
-                rasterize_triangle(memory, ge, tex, verts[i], verts[i + 1u], verts[i + 2u]);
+                rasterize_triangle(memory, rt, ge, sampler, verts[i], verts[i + 1u], verts[i + 2u]);
             else
-                rasterize_triangle(memory, ge, tex, verts[i + 1u], verts[i], verts[i + 2u]);
+                rasterize_triangle(memory, rt, ge, sampler, verts[i + 1u], verts[i], verts[i + 2u]);
         }
         break;
     case 5u: // TRIANGLE_FAN
         for (std::size_t i = 1u; i + 1u < verts.size(); ++i)
-            rasterize_triangle(memory, ge, tex, verts[0], verts[i], verts[i + 1u]);
+            rasterize_triangle(memory, rt, ge, sampler, verts[0], verts[i], verts[i + 1u]);
         break;
     case 6u: // SPRITES
         for (std::size_t i = 0u; i + 1u < verts.size(); i += 2u)
-            rasterize_sprite(memory, ge, tex, verts[i], verts[i + 1u]);
+            rasterize_sprite(memory, rt, ge, sampler, verts[i], verts[i + 1u]);
         break;
     default:
         break;
@@ -608,13 +1145,20 @@ void execute_block_transfer(psprecomp::GuestMemory &memory, GeContext &ge, std::
     const std::uint32_t bpp = (kick_data & 1u) != 0u ? 4u : 2u;
     const std::uint32_t row_bytes = width * bpp;
 
-    std::vector<std::uint8_t> scratch(row_bytes);
+    thread_local std::vector<std::uint8_t> scratch;
     for (std::uint32_t y = 0u; y < height; ++y) {
         const std::uint32_t src_addr = src_base + ((src_y + y) * src_stride + src_x) * bpp;
         const std::uint32_t dst_addr = dst_base + ((dst_y + y) * dst_stride + dst_x) * bpp;
-        if (!memory.contains(src_addr, row_bytes) || !memory.contains(dst_addr, row_bytes)) break;
-        memory.copy_out(src_addr, scratch);
-        memory.copy_in(dst_addr, scratch);
+        const std::uint8_t *sp = memory.raw_pointer(src_addr, row_bytes);
+        std::uint8_t *dp = memory.raw_pointer(dst_addr, row_bytes);
+        if (sp != nullptr && dp != nullptr) {
+            std::memmove(dp, sp, row_bytes);
+        } else {
+            if (!memory.contains(src_addr, row_bytes) || !memory.contains(dst_addr, row_bytes)) break;
+            scratch.resize(row_bytes);
+            memory.copy_out(src_addr, scratch);
+            memory.copy_in(dst_addr, scratch);
+        }
     }
     ge.invalidate_texture_cache();
     ++ge.stats.transfers;
@@ -628,7 +1172,6 @@ void evaluate_bounding_box(const psprecomp::GuestMemory &memory, GeContext &ge, 
         else ge.vertex_address += count * layout.stride;
     }
     (void)memory;
-    // Conservative visibility: never drop geometry on BBOX.
     ge.bbox_visible = true;
 }
 

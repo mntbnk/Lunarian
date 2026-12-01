@@ -142,6 +142,7 @@ void print_usage() {
         << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
         << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
         << "  --inject-input <v:b:d>   Inject PSP buttons at vblank <v> for <d> vblanks (e.g. 540:start:10)\n"
+        << "  --profile <start:end>    Print per-frame timing breakdown over frame range [start, end]\n"
         << "  --watch-pc <hex>         Log first entry to guest PC (repeatable)\n"
         << "  --stop-at-pc <hex>       Stop cleanly when entering guest PC\n"
         << "  --trace-hle              Log every HLE call\n"
@@ -183,6 +184,13 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.media.dump_every = parse_u32(need_value("--dump-every"), "--dump-every");
         } else if (arg == "--inject-input") {
             out.media.injected_inputs.push_back(parse_input_injection(need_value("--inject-input")));
+        } else if (arg == "--profile") {
+            const std::string spec(need_value("--profile"));
+            const std::size_t colon = spec.find(':');
+            if (colon == std::string::npos)
+                throw psprecomp::Error("Expected --profile <start>:<end>, got: " + spec);
+            out.media.profile_start_frame = parse_u64(spec.substr(0u, colon).c_str(), "--profile");
+            out.media.profile_end_frame = parse_u64(spec.substr(colon + 1u).c_str(), "--profile");
         } else if (arg == "--watch-pc") {
             out.watch_pcs.insert(parse_u32(need_value("--watch-pc"), "--watch-pc"));
         } else if (arg == "--stop-at-pc") {

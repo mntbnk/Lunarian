@@ -17,6 +17,17 @@
 #include <optional>
 #include <thread>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#endif
+
 namespace ff4_runner {
 namespace {
 
@@ -54,13 +65,30 @@ struct DisplayState {
     std::optional<DisplayFramebuffer> pending_fb;
     MediaOptions options{};
     platform::DisplayWindow window;
+    std::vector<std::uint32_t> rgba_scratch;
     std::uint64_t frames_presented{};
     std::uint64_t frames_dumped{};
     std::uint64_t first_non_black_frame{};
     std::uint32_t first_non_black_pixels{};
     bool pacing_started{false};
+    bool timer_period_active{false};
     std::chrono::steady_clock::time_point pace_real_base{};
     std::uint64_t pace_virtual_base{};
+
+    // Live FPS / frame-time readout for --window title bar
+    bool fps_started{false};
+    std::chrono::steady_clock::time_point fps_window_t0{};
+    std::chrono::steady_clock::time_point last_frame_end{};
+    std::uint64_t fps_frame_count{};
+    std::uint64_t fps_work_us_sum{};
+
+    // Frame profiling window (optional --profile <start>:<end>)
+    bool profile_active{false};
+    std::chrono::steady_clock::time_point profile_t0{};
+    std::uint64_t profile_frames{};
+    std::uint64_t profile_ge_us{};
+    std::uint64_t profile_present_us{};
+    gpu::GeStats profile_ge_start{};
 };
 
 struct GeCallbackDescriptor {
@@ -167,25 +195,28 @@ void present_current_framebuffer() {
     if (!d.current_fb) return;
 
     ++d.frames_presented;
+    const auto present_t0 = std::chrono::steady_clock::now();
     const gpu::FramebufferDesc desc{d.current_fb->address, d.current_fb->stride, d.current_fb->format,
                                     d.width, d.height};
-    const bool need_pixels = d.options.windowed || !d.options.dump_frame_dir.empty();
+    const bool dumping = !d.options.dump_frame_dir.empty();
+    const bool need_pixels = d.options.windowed || dumping;
     if (need_pixels) {
-        const auto rgba = gpu::decode_framebuffer_rgba(kernel().runtime().memory(), desc);
-        const auto sum = gpu::summarize_rgba(rgba);
-        if (sum.non_black_pixels > 0u && d.first_non_black_frame == 0u) {
-            d.first_non_black_frame = d.frames_presented;
-            d.first_non_black_pixels = sum.non_black_pixels;
-            std::cout << "[display] first non-black frame #" << d.frames_presented
-                      << " non_black_px=" << sum.non_black_pixels
-                      << " fb=" << psprecomp::hex32(desc.address)
-                      << " fmt=" << desc.format
-                      << " t=" << kernel().now_us() << "us\n";
-        }
+        gpu::decode_framebuffer_rgba_into(kernel().runtime().memory(), desc, d.rgba_scratch);
         if (d.options.windowed && d.window.active()) {
-            d.window.present_rgba(rgba, desc.width, desc.height);
+            d.window.present_rgba(d.rgba_scratch, desc.width, desc.height);
         }
-        if (!d.options.dump_frame_dir.empty()) {
+        // Only run FNV-1a/pixel summary when dumping frames (skip on live --window frames for speed).
+        if (dumping) {
+            const auto sum = gpu::summarize_rgba(d.rgba_scratch);
+            if (sum.non_black_pixels > 0u && d.first_non_black_frame == 0u) {
+                d.first_non_black_frame = d.frames_presented;
+                d.first_non_black_pixels = sum.non_black_pixels;
+                std::cout << "[display] first non-black frame #" << d.frames_presented
+                          << " non_black_px=" << sum.non_black_pixels
+                          << " fb=" << psprecomp::hex32(desc.address)
+                          << " fmt=" << desc.format
+                          << " t=" << kernel().now_us() << "us\n";
+            }
             const std::uint32_t every = std::max<std::uint32_t>(1u, d.options.dump_every);
             const bool is_first_non_black = (d.frames_presented == d.first_non_black_frame);
             if (is_first_non_black || (d.frames_presented % every) == 0u) {
@@ -193,7 +224,7 @@ void present_current_framebuffer() {
                 std::snprintf(filename, sizeof(filename), "frame_%05llu.png",
                               static_cast<unsigned long long>(d.frames_presented));
                 const auto path = d.options.dump_frame_dir / filename;
-                if (gpu::write_png_rgba(path, rgba, desc.width, desc.height)) {
+                if (gpu::write_png_rgba(path, d.rgba_scratch, desc.width, desc.height)) {
                     ++d.frames_dumped;
                     std::cout << "[capture] wrote " << path.string()
                               << " non_black_px=" << sum.non_black_pixels
@@ -202,20 +233,109 @@ void present_current_framebuffer() {
             }
         }
     }
+    const auto present_t1 = std::chrono::steady_clock::now();
+
+    if (d.options.windowed && d.window.active()) {
+        if (!d.fps_started) {
+            d.fps_started = true;
+            d.fps_window_t0 = present_t1;
+            d.last_frame_end = present_t1;
+            d.fps_frame_count = 0u;
+            d.fps_work_us_sum = 0u;
+        } else {
+            ++d.fps_frame_count;
+            d.fps_work_us_sum += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - d.last_frame_end).count());
+            const auto elapsed_us =
+                std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - d.fps_window_t0).count();
+            if (elapsed_us >= 500'000) {
+                const double fps = static_cast<double>(d.fps_frame_count) * 1'000'000.0 /
+                                   static_cast<double>(elapsed_us);
+                const double avg_ms = static_cast<double>(d.fps_work_us_sum) /
+                                      (static_cast<double>(d.fps_frame_count) * 1000.0);
+                char title[128];
+                std::snprintf(title, sizeof(title), "FF4-Recomp (ULUS10560) | %.1f FPS | %.2f ms/f", fps, avg_ms);
+                d.window.set_title(title);
+                d.fps_window_t0 = present_t1;
+                d.fps_frame_count = 0u;
+                d.fps_work_us_sum = 0u;
+            }
+        }
+    }
+    if (d.options.profile_end_frame > d.options.profile_start_frame) {
+        if (d.frames_presented == d.options.profile_start_frame) {
+            d.profile_active = true;
+            d.profile_t0 = present_t1;
+            d.profile_frames = 0u;
+            d.profile_ge_us = 0u;
+            d.profile_present_us = 0u;
+            d.profile_ge_start = ge().ctx.stats;
+        } else if (d.profile_active) {
+            ++d.profile_frames;
+            d.profile_present_us += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - present_t0).count());
+            if (d.frames_presented == d.options.profile_end_frame) {
+                d.profile_active = false;
+                const auto total_us = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - d.profile_t0).count());
+                const auto &s1 = ge().ctx.stats;
+                const auto &s0 = d.profile_ge_start;
+                const double nf = static_cast<double>(std::max<std::uint64_t>(1u, d.profile_frames));
+                const std::uint64_t tex_us = s1.tex_decode_us - s0.tex_decode_us;
+                const std::uint64_t ge_us = d.profile_ge_us;
+                const std::uint64_t raster_us = ge_us > tex_us ? ge_us - tex_us : 0u;
+                const std::uint64_t pres_us = d.profile_present_us;
+                const std::uint64_t aot_us = total_us > (ge_us + pres_us) ? (total_us - ge_us - pres_us) : 0u;
+                std::printf("[profile] frames %llu..%llu (%llu frames): total=%.2f ms/f (%.1f FPS) | "
+                            "AOT+HLE=%.2f ms/f | GE_raster=%.2f ms/f | GE_tex=%.2f ms/f | present=%.2f ms/f\n",
+                            static_cast<unsigned long long>(d.options.profile_start_frame),
+                            static_cast<unsigned long long>(d.options.profile_end_frame),
+                            static_cast<unsigned long long>(d.profile_frames),
+                            (total_us / 1000.0) / nf, nf / (total_us / 1'000'000.0),
+                            (aot_us / 1000.0) / nf, (raster_us / 1000.0) / nf,
+                            (tex_us / 1000.0) / nf, (pres_us / 1000.0) / nf);
+                std::printf("[profile] GE deltas: lists=%llu prims=%llu tris=%llu sprites=%llu px=%llu | "
+                            "tex_hits=%llu tex_misses=%llu tex_flushes=%llu clut_loads=%llu\n",
+                            static_cast<unsigned long long>(s1.lists_processed - s0.lists_processed),
+                            static_cast<unsigned long long>(s1.primitives - s0.primitives),
+                            static_cast<unsigned long long>(s1.triangles - s0.triangles),
+                            static_cast<unsigned long long>(s1.sprites - s0.sprites),
+                            static_cast<unsigned long long>(s1.pixels_written - s0.pixels_written),
+                            static_cast<unsigned long long>(s1.tex_cache_hits - s0.tex_cache_hits),
+                            static_cast<unsigned long long>(s1.tex_cache_misses - s0.tex_cache_misses),
+                            static_cast<unsigned long long>(s1.tex_flushes - s0.tex_flushes),
+                            static_cast<unsigned long long>(s1.clut_loads - s0.clut_loads));
+                std::fflush(stdout);
+            }
+        }
+    }
 
     if (d.options.pace_realtime) {
         using Clock = std::chrono::steady_clock;
         const auto now = Clock::now();
+        const std::uint64_t now_virt = kernel().now_us();
         if (!d.pacing_started) {
             d.pacing_started = true;
             d.pace_real_base = now;
-            d.pace_virtual_base = kernel().now_us();
+            d.pace_virtual_base = now_virt;
         } else {
-            const auto target = d.pace_real_base +
-                                std::chrono::microseconds(kernel().now_us() - d.pace_virtual_base);
-            if (target > now) std::this_thread::sleep_until(target);
+            const auto target = d.pace_real_base + std::chrono::microseconds(now_virt - d.pace_virtual_base);
+            if (now > target + std::chrono::milliseconds(33)) {
+                // Re-anchor after a load stall or slow frame so we never burst fast-forward.
+                d.pace_real_base = now;
+                d.pace_virtual_base = now_virt;
+            } else if (target > now) {
+                const auto remaining = target - now;
+                if (remaining > std::chrono::microseconds(2000)) {
+                    std::this_thread::sleep_for(remaining - std::chrono::microseconds(1500));
+                }
+                while (Clock::now() < target) {
+                    std::this_thread::yield();
+                }
+            }
         }
     }
+    if (d.fps_started) d.last_frame_end = std::chrono::steady_clock::now();
 
     if (d.options.max_frames != 0u && d.frames_presented >= d.options.max_frames) {
         kernel().runtime().stop("Reached --max-frames limit (" + std::to_string(d.frames_presented) + ")");
@@ -236,8 +356,15 @@ void run_ge_record(Runtime &rt, std::uint32_t list_id, GeListRecord &rec) {
         kernel().queue_interrupt(std::move(call));
     };
 
+    const auto ge_t0 = display().profile_active ? std::chrono::steady_clock::now()
+                                                : std::chrono::steady_clock::time_point{};
     if (!gpu::execute_ge_list(rt.memory(), ge().ctx, rec.exec, rec.stall, cb_sink)) {
         rt.stop(rec.exec.error);
+    }
+    if (display().profile_active) {
+        const auto ge_t1 = std::chrono::steady_clock::now();
+        display().profile_ge_us += static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(ge_t1 - ge_t0).count());
     }
 }
 
@@ -253,11 +380,19 @@ MediaSummary media_summary() noexcept {
     };
 }
 
-void shutdown_media() { display().window.shutdown(); }
+void shutdown_media() {
+#if defined(_WIN32)
+    if (display().timer_period_active) {
+        timeEndPeriod(1u);
+        display().timer_period_active = false;
+    }
+#endif
+    display().window.shutdown();
+}
 
 void register_media(HleRegistrar &hle, const MediaOptions &options) {
     ctrl() = CtrlState{};
-    display().window.shutdown();
+    shutdown_media();
     display().mode = 0u;
     display().width = 480u;
     display().height = 272u;
@@ -269,7 +404,15 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     display().first_non_black_frame = 0u;
     display().first_non_black_pixels = 0u;
     display().pacing_started = false;
+    display().fps_started = false;
+    display().profile_active = false;
     ge() = GeState{};
+
+#if defined(_WIN32)
+    if (options.pace_realtime && !display().timer_period_active) {
+        if (timeBeginPeriod(1u) == TIMERR_NOERROR) display().timer_period_active = true;
+    }
+#endif
 
     if (options.windowed) {
         if (!display().window.start(options.window_scale)) {

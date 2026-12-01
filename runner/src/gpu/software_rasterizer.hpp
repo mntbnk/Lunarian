@@ -23,6 +23,11 @@ struct GeStats {
     std::uint64_t points{};
     std::uint64_t transfers{};
     std::uint64_t pixels_written{};
+    std::uint64_t tex_cache_hits{};
+    std::uint64_t tex_cache_misses{};
+    std::uint64_t tex_flushes{};
+    std::uint64_t clut_loads{};
+    std::uint64_t tex_decode_us{};
 };
 
 struct GeContext {
@@ -91,7 +96,10 @@ struct GeContext {
     TextureState texture{};
     std::array<std::uint8_t, 2048> clut_ram{};
     std::uint32_t clut_ram_bytes{};
-    std::uint64_t texture_cache_epoch{1u};
+    std::uint64_t clut_ram_hash{0u};
+    std::uint64_t validation_epoch{1u};
+    std::uint64_t vram_validation_epoch{1u};
+    bool vram_written_since_flush{false};
 
     struct TexCacheKey {
         std::uint32_t address{};
@@ -100,21 +108,26 @@ struct GeContext {
         std::uint16_t height{};
         std::uint8_t format{};
         bool swizzled{};
-        std::uint32_t clut_address{};
+        std::uint64_t clut_hash{};
         std::uint32_t clut_format_word{};
-        std::uint64_t epoch{};
         bool operator==(const TexCacheKey &) const = default;
     };
     struct TexCacheHash {
         std::size_t operator()(const TexCacheKey &k) const noexcept {
             std::size_t h = k.address;
             h = h * 1315423911u ^ k.stride ^ (static_cast<std::size_t>(k.width) << 16u) ^ k.height;
-            h = h * 1315423911u ^ k.format ^ (k.swizzled ? 1u : 0u) ^ k.clut_address ^ k.clut_format_word;
-            h ^= static_cast<std::size_t>(k.epoch * 2654435761u);
+            h = h * 1315423911u ^ k.format ^ (k.swizzled ? 1u : 0u) ^ k.clut_format_word;
+            h ^= static_cast<std::size_t>(k.clut_hash * 2654435761u);
             return h;
         }
     };
-    std::unordered_map<TexCacheKey, DecodedTexture, TexCacheHash> texture_cache;
+    struct CachedTexture {
+        DecodedTexture decoded;
+        std::uint64_t raw_hash{};
+        std::uint64_t validated_epoch{};
+        std::uint64_t validated_vram_epoch{};
+    };
+    std::unordered_map<TexCacheKey, CachedTexture, TexCacheHash> texture_cache;
 
     GeStats stats{};
 
@@ -124,9 +137,24 @@ struct GeContext {
         return ((base_extended | (data & 0x00FFFFFFu)) + offset_address) & 0x0FFFFFFFu;
     }
 
+    void begin_list_validation() noexcept {
+        ++validation_epoch;
+        ++vram_validation_epoch;
+        vram_written_since_flush = false;
+    }
+
+    void on_texflush() noexcept {
+        if (vram_written_since_flush) {
+            ++vram_validation_epoch;
+            vram_written_since_flush = false;
+        }
+    }
+
     void invalidate_texture_cache() noexcept {
-        ++texture_cache_epoch;
-        if (texture_cache.size() > 256u) texture_cache.clear();
+        ++validation_epoch;
+        ++vram_validation_epoch;
+        vram_written_since_flush = false;
+        if (texture_cache.size() > 512u) texture_cache.clear();
     }
 };
 

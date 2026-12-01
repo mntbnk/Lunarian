@@ -47,11 +47,50 @@ void write_png_chunk(std::vector<std::uint8_t> &out, const char type[4],
 
 } // namespace
 
-std::vector<std::uint32_t> decode_framebuffer_rgba(const psprecomp::GuestMemory &memory,
-                                                   const FramebufferDesc &desc) {
-    std::vector<std::uint32_t> rgba(static_cast<std::size_t>(desc.width) * desc.height, 0xFF000000u);
-    if (desc.address == 0u || desc.stride == 0u) return rgba;
+void decode_framebuffer_rgba_into(const psprecomp::GuestMemory &memory, const FramebufferDesc &desc,
+                                  std::vector<std::uint32_t> &rgba) {
+    const std::size_t count = static_cast<std::size_t>(desc.width) * desc.height;
+    rgba.resize(count);
+    if (desc.address == 0u || desc.stride == 0u || count == 0u) {
+        std::fill(rgba.begin(), rgba.end(), 0xFF000000u);
+        return;
+    }
     const std::uint32_t bpp = desc.format == 3u ? 4u : 2u;
+    const std::size_t row_span = static_cast<std::size_t>(desc.stride) * bpp;
+    const std::size_t total_bytes =
+        static_cast<std::size_t>(desc.height - 1u) * row_span + static_cast<std::size_t>(desc.width) * bpp;
+    const std::uint8_t *raw_base = memory.raw_pointer(desc.address, total_bytes);
+
+    if (raw_base != nullptr) {
+        if (desc.format == 3u) {
+            for (std::uint32_t y = 0u; y < desc.height; ++y) {
+                const auto *src = reinterpret_cast<const std::uint32_t *>(raw_base + static_cast<std::size_t>(y) * row_span);
+                std::uint32_t *dst = rgba.data() + static_cast<std::size_t>(y) * desc.width;
+                for (std::uint32_t x = 0u; x < desc.width; ++x) dst[x] = src[x] | 0xFF000000u;
+            }
+        } else if (desc.format == 0u) {
+            for (std::uint32_t y = 0u; y < desc.height; ++y) {
+                const auto *src = reinterpret_cast<const std::uint16_t *>(raw_base + static_cast<std::size_t>(y) * row_span);
+                std::uint32_t *dst = rgba.data() + static_cast<std::size_t>(y) * desc.width;
+                for (std::uint32_t x = 0u; x < desc.width; ++x) dst[x] = expand_5650(src[x]);
+            }
+        } else if (desc.format == 1u) {
+            for (std::uint32_t y = 0u; y < desc.height; ++y) {
+                const auto *src = reinterpret_cast<const std::uint16_t *>(raw_base + static_cast<std::size_t>(y) * row_span);
+                std::uint32_t *dst = rgba.data() + static_cast<std::size_t>(y) * desc.width;
+                for (std::uint32_t x = 0u; x < desc.width; ++x) dst[x] = expand_5551(src[x]) | 0xFF000000u;
+            }
+        } else {
+            for (std::uint32_t y = 0u; y < desc.height; ++y) {
+                const auto *src = reinterpret_cast<const std::uint16_t *>(raw_base + static_cast<std::size_t>(y) * row_span);
+                std::uint32_t *dst = rgba.data() + static_cast<std::size_t>(y) * desc.width;
+                for (std::uint32_t x = 0u; x < desc.width; ++x) dst[x] = expand_4444(src[x]) | 0xFF000000u;
+            }
+        }
+        return;
+    }
+
+    std::fill(rgba.begin(), rgba.end(), 0xFF000000u);
     for (std::uint32_t y = 0u; y < desc.height; ++y) {
         const std::uint32_t row_addr = desc.address + y * desc.stride * bpp;
         if (!memory.contains(row_addr, static_cast<std::size_t>(desc.width) * bpp)) break;
@@ -67,6 +106,12 @@ std::vector<std::uint32_t> decode_framebuffer_rgba(const psprecomp::GuestMemory 
             }
         }
     }
+}
+
+std::vector<std::uint32_t> decode_framebuffer_rgba(const psprecomp::GuestMemory &memory,
+                                                   const FramebufferDesc &desc) {
+    std::vector<std::uint32_t> rgba;
+    decode_framebuffer_rgba_into(memory, desc, rgba);
     return rgba;
 }
 

@@ -64,12 +64,30 @@ struct DecodedTexture {
 [[nodiscard]] std::uint16_t pack_5551(std::uint32_t rgba) noexcept;
 [[nodiscard]] std::uint16_t pack_4444(std::uint32_t rgba) noexcept;
 
+[[nodiscard]] inline bool is_clut_format(TextureFormat format) noexcept {
+    return format == TextureFormat::Clut4 || format == TextureFormat::Clut8 ||
+           format == TextureFormat::Clut16 || format == TextureFormat::Clut32;
+}
+
+// Fast 64-bit content hash over arbitrary host bytes (for CLUT / texture cache validation).
+[[nodiscard]] std::uint64_t fast_hash_bytes(const std::uint8_t *data, std::size_t length) noexcept;
+
+// Computes a fast 64-bit content hash of the raw level-0 texture bytes in guest memory.
+// Returns 0 if the texture is out of bounds or has zero size.
+[[nodiscard]] std::uint64_t hash_texture_bytes(const psprecomp::GuestMemory &memory,
+                                               const TextureState &texture) noexcept;
+
 // Decodes level-0 PSP texture into RGBA8 (0xAABBGGRR). Uses `clut_ram` (loaded
 // by CLOAD) when non-empty, falling back to reading guest memory at clut_address.
 [[nodiscard]] DecodedTexture decode_texture(const psprecomp::GuestMemory &memory,
                                             const TextureState &texture,
                                             const std::array<std::uint8_t, 2048> &clut_ram,
                                             std::uint32_t clut_ram_bytes);
+
+// Decodes level-0 PSP texture directly into an existing DecodedTexture buffer to avoid reallocation.
+void decode_texture_into(const psprecomp::GuestMemory &memory, const TextureState &texture,
+                         const std::array<std::uint8_t, 2048> &clut_ram, std::uint32_t clut_ram_bytes,
+                         DecodedTexture &out);
 
 // Samples `decoded` using PSP wrap/filter rules at normalized [0,1] coords.
 [[nodiscard]] std::uint32_t sample_texture(const DecodedTexture &decoded,

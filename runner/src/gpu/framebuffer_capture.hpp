@@ -23,7 +23,10 @@ struct FrameSummary {
 };
 
 // Decodes a PSP framebuffer from guest VRAM into tightly packed top-down RGBA8
-// (0xAABBGGRR, width * height elements).
+// (0xAABBGGRR, width * height elements), reusing `rgba` storage.
+void decode_framebuffer_rgba_into(const psprecomp::GuestMemory &memory, const FramebufferDesc &desc,
+                                  std::vector<std::uint32_t> &rgba);
+
 [[nodiscard]] std::vector<std::uint32_t> decode_framebuffer_rgba(const psprecomp::GuestMemory &memory,
                                                                  const FramebufferDesc &desc);
 

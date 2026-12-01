@@ -320,6 +320,85 @@ void test_trxkick_and_png_capture() {
     std::filesystem::remove(tmp_png);
 }
 
+void test_texture_cache_coherency() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kTex = 0x08950000u;
+    constexpr std::uint32_t kClutA = 0x08951000u;
+    constexpr std::uint32_t kClutB = 0x08951100u;
+    constexpr std::uint32_t kVerts = 0x08952000u;
+    constexpr std::uint32_t kList1 = 0x08953000u;
+    constexpr std::uint32_t kList2 = 0x08953400u;
+
+    mem.store32(kClutA + 0u, 0xFF0000FFu); // Red
+    mem.store32(kClutA + 4u, 0xFF00FF00u); // Green
+    mem.store32(kClutB + 0u, 0xFFFF0000u); // Blue
+    mem.store32(kClutB + 4u, 0xFFFFFFFFu); // White
+    mem.store8(kTex + 0u, 0u);
+    mem.store8(kTex + 1u, 0u);
+    mem.store8(kTex + 2u, 0u);
+    mem.store8(kTex + 3u, 0u);
+
+    auto put_sprite = [&](std::uint32_t addr, std::uint16_t x0, std::uint16_t x1) {
+        mem.store16(addr + 0u, 0u);  mem.store16(addr + 2u, 0u);
+        mem.store32(addr + 4u, 0xFFFFFFFFu);
+        mem.store16(addr + 8u, x0);  mem.store16(addr + 10u, 0u); mem.store16(addr + 12u, 0u);
+        mem.store16(addr + 16u, 2u); mem.store16(addr + 18u, 2u);
+        mem.store32(addr + 20u, 0xFFFFFFFFu);
+        mem.store16(addr + 24u, x1); mem.store16(addr + 26u, 2u); mem.store16(addr + 28u, 0u);
+    };
+    put_sprite(kVerts + 0u, 0u, 2u);
+    put_sprite(kVerts + 32u, 2u, 4u);
+    put_sprite(kVerts + 64u, 4u, 6u);
+
+    write_words(mem, kList1, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 1u), ge_cmd(0xC2u, 0u), ge_cmd(0xC3u, 5u), // CLUT8
+        ge_cmd(0xA0u, kTex & 0x00FFFFFFu), ge_cmd(0xA8u, ((kTex >> 8u) & 0xFF0000u) | 2u),
+        ge_cmd(0xB8u, (1u << 8u) | 1u), ge_cmd(0xC9u, 0x100u),
+        ge_cmd(0xC5u, 0x00FF03u),
+        ge_cmd(0x12u, 0x80011Eu), ge_cmd(0x10u, 0x080000u), ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        // Draw 0: Palette A (Red)
+        ge_cmd(0xB0u, kClutA & 0x00FFFFFFu), ge_cmd(0xB1u, (kClutA >> 8u) & 0xFF0000u),
+        ge_cmd(0xC4u, 1u), ge_cmd(0xCBu, 0u), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Draw 1: Palette B (Blue)
+        ge_cmd(0xB0u, kClutB & 0x00FFFFFFu), ge_cmd(0xB1u, (kClutB >> 8u) & 0xFF0000u),
+        ge_cmd(0xC4u, 1u), ge_cmd(0xCBu, 0u), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Draw 2: Palette A again -> MUST HIT CACHE despite CLOAD + TEXFLUSH!
+        ge_cmd(0xB0u, kClutA & 0x00FFFFFFu), ge_cmd(0xB1u, (kClutA >> 8u) & 0xFF0000u),
+        ge_cmd(0xC4u, 1u), ge_cmd(0xCBu, 0u), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec1{};
+    exec1.next_pc = kList1;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec1, 0u), "tex cache list1 failed");
+    require(mem.load32(kFb + 0u * 4u) == 0xFF0000FFu, "cache draw0 expected Red");
+    require(mem.load32(kFb + 2u * 4u) == 0xFFFF0000u, "cache draw1 expected Blue");
+    require(mem.load32(kFb + 4u * 4u) == 0xFF0000FFu, "cache draw2 expected Red");
+    require(ge.stats.tex_cache_misses == 2u && ge.stats.tex_cache_hits == 1u,
+            "expected 2 misses and 1 cache hit across CLOAD+TEXFLUSH palette swap");
+
+    // Now mutate RAM texture bytes to index 1 (Green under Palette A) and run a second list.
+    mem.store8(kTex + 0u, 1u);
+    mem.store8(kTex + 1u, 1u);
+    mem.store8(kTex + 2u, 1u);
+    mem.store8(kTex + 3u, 1u);
+    write_words(mem, kList2, {
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+    ff4_runner::gpu::GeListExecution exec2{};
+    exec2.next_pc = kList2;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec2, 0u), "tex cache list2 failed");
+    require(mem.load32(kFb + 0u * 4u) == 0xFF00FF00u, "mutated RAM texture was not re-decoded");
+    require(ge.stats.tex_cache_misses == 3u, "mutated RAM texture should have recorded a cache miss");
+}
+
 } // namespace
 
 int main() {
@@ -329,6 +408,7 @@ int main() {
         test_3d_transformed_triangle();
         test_call_ret_origin_and_stall();
         test_trxkick_and_png_capture();
+        test_texture_cache_coherency();
         std::cout << "All Phase B GPU unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

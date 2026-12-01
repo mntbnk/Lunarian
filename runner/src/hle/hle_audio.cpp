@@ -115,7 +115,7 @@ void submit_channel_pcm(Runtime &rt, AllegrexContext &ctx, std::uint32_t ch_idx,
         static std::vector<std::int16_t> staging;
         if (stage_pcm_from_guest(rt.memory(), buf_addr, frames, mono, staging)) {
             platform::audio_output_submit(staging, frames, !mono, ch.left_vol, ch.right_vol, kAudioSampleRate,
-                                          ch_idx, start_us);
+                                          ch_idx, start_us, now);
         }
         ch.queued_until_us += dur_us;
         ++audio_state().summary.audio_buffers;
@@ -212,7 +212,7 @@ void register_sce_audio(HleRegistrar &hle) {
             out2.left_vol = vol;
             out2.right_vol = vol;
             platform::audio_output_submit(staging, frames, true, vol, vol, kAudioSampleRate, kOutput2ChannelSlot,
-                                          start_us);
+                                          start_us, now);
             out2.queued_until_us += frames_to_us(frames);
             ++audio_state().summary.output2_buffers;
             audio_state().summary.audio_frames += frames;

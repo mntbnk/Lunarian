@@ -4,11 +4,16 @@ param(
     [string]$BuildDir = "build\runner",
     [int]$Jobs = 6,
     [int]$GeneratedOptLevel = 1,
+    [switch]$ReleaseOpt,
     [switch]$Regenerate,
     [switch]$Run,
     [string]$IsoPath = "",
     [string[]]$RunnerArgs = @()
 )
+
+if ($ReleaseOpt -and $GeneratedOptLevel -lt 2) {
+    $GeneratedOptLevel = 2
+}
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
