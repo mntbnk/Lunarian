@@ -284,6 +284,44 @@ std::int64_t lseek_file_impl(std::uint32_t fd, std::int64_t offset, std::uint32_
 
 } // namespace
 
+GuestFileSlice resolve_guest_file_slice(const std::string &psp_path) {
+    GuestFileSlice slice{};
+    const SplitPath split = split_path(psp_path);
+    if (split.device == Device::Disc) {
+        if (!io().disc) return slice;
+        if (const auto lbn = parse_lbn_path(split.path)) {
+            slice.valid = true;
+            slice.is_disc = true;
+            slice.disc_offset = lbn->first * IsoImage::kSectorSize;
+            slice.size = lbn->second;
+            return slice;
+        }
+        if (const auto entry = io().disc->find(split.path); entry && !entry->directory) {
+            slice.valid = true;
+            slice.is_disc = true;
+            slice.disc_offset = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
+            slice.size = entry->size;
+            return slice;
+        }
+    } else if (split.device == Device::MemoryStick) {
+        const auto path = host_path(split.path);
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(path, ec)) {
+            slice.valid = true;
+            slice.is_disc = false;
+            slice.host_path = path;
+            slice.size = std::filesystem::file_size(path, ec);
+            return slice;
+        }
+    }
+    return slice;
+}
+
+std::size_t read_disc_slice(std::uint64_t offset, std::span<std::uint8_t> output) {
+    if (!io().disc) return 0u;
+    return io().disc->read(offset, output);
+}
+
 void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
                  const std::filesystem::path &memory_stick, bool trace_io) {
     io() = IoState{};

@@ -123,6 +123,30 @@ else()
     target_compile_options(test_utility PRIVATE -O2 -Wall -Wextra -Wpedantic)
 endif()
 
+add_library(ff4_recomp_movie STATIC
+    src/movie/psmf_demuxer.cpp
+    src/movie/h264_decoder.cpp
+    src/movie/psmf_player.cpp
+)
+target_include_directories(ff4_recomp_movie PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(ff4_recomp_movie PUBLIC at3_standalone)
+if(WIN32)
+    target_link_libraries(ff4_recomp_movie PUBLIC mfplat ole32)
+endif()
+if(MSVC)
+    target_compile_options(ff4_recomp_movie PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(ff4_recomp_movie PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(test_psmf tests/test_psmf.cpp)
+target_link_libraries(test_psmf PRIVATE ff4_recomp_movie)
+if(MSVC)
+    target_compile_options(test_psmf PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(test_psmf PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(ff4_recomp
     src/kernel/kernel.cpp
     src/kernel/iso_image.cpp
@@ -135,14 +159,15 @@ add_executable(ff4_recomp
     src/hle/hle_utility.cpp
     src/hle/hle_media.cpp
     src/hle/hle_audio.cpp
+    src/hle/hle_psmf.cpp
     src/platform/display_window.cpp
     src/profile.cpp
     src/main.cpp
 )
 target_include_directories(ff4_recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu ff4_recomp_audio psprecomp_core)
+target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu ff4_recomp_audio ff4_recomp_movie psprecomp_core)
 if(WIN32)
-    target_link_libraries(ff4_recomp PRIVATE user32 gdi32 winmm)
+    target_link_libraries(ff4_recomp PRIVATE user32 gdi32 winmm mfplat ole32)
 endif()
 
 if(MSVC)

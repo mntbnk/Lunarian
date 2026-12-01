@@ -4,7 +4,11 @@
 
 #include "psprecomp/common.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <ctime>
+#include <iostream>
+#include <map>
 
 namespace ff4_runner {
 namespace {
@@ -12,6 +16,8 @@ namespace {
 constexpr std::uint32_t kUtilityModuleAvcodec = 0x300u;
 constexpr std::uint32_t kUtilityModuleSascore = 0x301u;
 constexpr std::uint32_t kUtilityModuleAtrac3Plus = 0x302u;
+constexpr std::uint32_t kUtilityModuleMpegBase = 0x303u;
+constexpr std::uint32_t kUtilityModuleVaudio = 0x304u;
 constexpr std::uint32_t kUtilityAlreadyLoaded = 0x80111102u;
 constexpr std::uint64_t kUtilityLoadDelayUs = 25000u;
 
@@ -136,11 +142,11 @@ void register_system(HleRegistrar &hle) {
         kernel().finish(ctx, 0u);
     });
 
-    // sceUtility: verified module load contract (0x300, 0x301, 0x302).
-    // Decoder/audio APIs remain unbound and fail closed when called.
+    // sceUtility: verified module load contract (0x300-0x304).
     hle.add("sceUtility", 0x2A2B3DE0u, "sceUtilityLoadModule", [](Runtime &rt, AllegrexContext &ctx) {
         const std::uint32_t id = arg(ctx, 0);
-        if (id != kUtilityModuleAvcodec && id != kUtilityModuleSascore && id != kUtilityModuleAtrac3Plus) {
+        if (id != kUtilityModuleAvcodec && id != kUtilityModuleSascore && id != kUtilityModuleAtrac3Plus &&
+            id != kUtilityModuleMpegBase && id != kUtilityModuleVaudio) {
             rt.stop("Unsupported sceUtilityLoadModule id=" + psprecomp::hex32(id));
             return;
         }
@@ -167,6 +173,64 @@ void register_system(HleRegistrar &hle) {
         }
         loaded.insert(id);
         kernel().delay_current(ctx, kUtilityLoadDelayUs, 0u);
+    });
+
+    // ModuleMgrForUser: recognize only HLE-provided Sony media PRXs (e.g. libpsmfplayer.prx),
+    // and fail closed on any unknown game PRX/overlay so guest code is never silently skipped.
+    struct LoadedHleModule {
+        std::string path;
+        bool started{false};
+    };
+    static std::map<SceUID, LoadedHleModule> hle_modules;
+    hle_modules.clear();
+
+    hle.add("ModuleMgrForUser", 0x977DE386u, "sceKernelLoadModule", [](Runtime &rt, AllegrexContext &ctx) {
+        const std::string path = read_cstring(rt.memory(), arg(ctx, 0), 256u);
+        std::string lower = path;
+        for (char &c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool is_hle_media_prx =
+            lower.find("psmf.prx") != std::string::npos || lower.find("psmfplayer") != std::string::npos ||
+            lower.find("libpsmf") != std::string::npos || lower.find("mpeg") != std::string::npos ||
+            lower.find("libatrac") != std::string::npos;
+        if (!is_hle_media_prx) {
+            rt.stop("Unsupported game PRX in sceKernelLoadModule(\"" + path + "\")");
+            return;
+        }
+        const SceUID mod_id = kernel().allocate_uid();
+        hle_modules[mod_id] = LoadedHleModule{path, false};
+        std::cout << "[module] sceKernelLoadModule(\"" << path << "\") -> HLE-provided uid="
+                  << psprecomp::hex32(static_cast<std::uint32_t>(mod_id)) << "\n";
+        kernel().finish(ctx, static_cast<std::uint32_t>(mod_id));
+    });
+    hle.add("ModuleMgrForUser", 0x50F0C1ECu, "sceKernelStartModule", [](Runtime &rt, AllegrexContext &ctx) {
+        const SceUID mod_id = static_cast<SceUID>(arg(ctx, 0));
+        const std::uint32_t status_ptr = arg(ctx, 3);
+        auto it = hle_modules.find(mod_id);
+        if (it == hle_modules.end()) {
+            kernel().finish(ctx, 0x8002013Eu); // SCE_KERNEL_ERROR_UNKNOWN_MODULE
+            return;
+        }
+        it->second.started = true;
+        if (status_ptr != 0u && rt.memory().contains(status_ptr, 4u)) rt.memory().store32(status_ptr, 0u);
+        kernel().finish(ctx, static_cast<std::uint32_t>(mod_id));
+    });
+    hle.add("ModuleMgrForUser", 0xD1FF982Au, "sceKernelStopModule", [](Runtime &rt, AllegrexContext &ctx) {
+        const SceUID mod_id = static_cast<SceUID>(arg(ctx, 0));
+        const std::uint32_t status_ptr = arg(ctx, 3);
+        auto it = hle_modules.find(mod_id);
+        if (it == hle_modules.end()) {
+            kernel().finish(ctx, 0x8002013Eu);
+            return;
+        }
+        it->second.started = false;
+        if (status_ptr != 0u && rt.memory().contains(status_ptr, 4u)) rt.memory().store32(status_ptr, 0u);
+        kernel().finish(ctx, 0u);
+    });
+    hle.add("ModuleMgrForUser", 0x2E0911AAu, "sceKernelUnloadModule", [](Runtime &, AllegrexContext &ctx) {
+        const SceUID mod_id = static_cast<SceUID>(arg(ctx, 0));
+        const bool erased = hle_modules.erase(mod_id) != 0u;
+        // On PSP (and PPSSPP), sceKernelUnloadModule returns mod_id (> 0) on success.
+        kernel().finish(ctx, erased ? static_cast<std::uint32_t>(mod_id) : 0x8002013Eu);
     });
 }
 

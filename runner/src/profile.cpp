@@ -21,10 +21,12 @@ std::size_t install_profile(psprecomp::Runtime &runtime, std::uint32_t gp, std::
     register_utility(hle, options.memory_stick, options.media.windowed);
     register_media(hle, options.media);
     register_audio(hle, options.media.windowed);
+    register_psmf(hle);
     return hle.count();
 }
 
 void shutdown_profile() {
+    shutdown_psmf();
     shutdown_audio();
     shutdown_media();
 }

@@ -10,9 +10,11 @@
 #include <filesystem>
 #include <functional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ff4_runner {
 
@@ -69,6 +71,12 @@ struct SystemState {
 
 [[nodiscard]] SystemState &system_state();
 
+struct InputInjection {
+    std::uint64_t start_vblank{};
+    std::uint32_t buttons{};
+    std::uint32_t duration_vblanks{1u};
+};
+
 struct MediaOptions {
     std::filesystem::path dump_frame_dir;
     std::uint32_t dump_every{1u};
@@ -76,6 +84,7 @@ struct MediaOptions {
     std::uint32_t window_scale{2u};
     bool pace_realtime{false};
     std::uint64_t max_frames{0u}; // 0 = unlimited
+    std::vector<InputInjection> injected_inputs;
 };
 
 struct MediaSummary {
@@ -101,6 +110,23 @@ struct AudioSummary {
     std::uint64_t atrac_decodes{};
 };
 
+struct PsmfSummary {
+    std::uint64_t movies_opened{};
+    std::uint64_t video_frames{};
+    std::uint64_t audio_frames{};
+};
+
+struct GuestFileSlice {
+    bool valid{false};
+    bool is_disc{false};
+    std::uint64_t disc_offset{};
+    std::uint64_t size{};
+    std::filesystem::path host_path;
+};
+
+[[nodiscard]] GuestFileSlice resolve_guest_file_slice(const std::string &psp_path);
+[[nodiscard]] std::size_t read_disc_slice(std::uint64_t offset, std::span<std::uint8_t> output);
+
 void register_threadman(HleRegistrar &hle);
 void register_sysmem(HleRegistrar &hle);
 void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
@@ -113,6 +139,9 @@ void register_audio(HleRegistrar &hle, bool enable_host_output);
 void shutdown_audio();
 [[nodiscard]] AudioSummary audio_summary() noexcept;
 void register_utility(HleRegistrar &hle, const std::filesystem::path &memory_stick, bool windowed);
+void register_psmf(HleRegistrar &hle);
+void shutdown_psmf();
+[[nodiscard]] PsmfSummary psmf_summary() noexcept;
 void declare_known_unimplemented_nids(HleRegistrar &hle);
 
 } // namespace ff4_runner

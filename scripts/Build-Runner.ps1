@@ -43,9 +43,9 @@ Write-Host "[Build-Runner] Configuring CMake in $BuildFull (opt=-O$GeneratedOptL
     "-DFF4_GENERATED_OPT_LEVEL=$GeneratedOptLevel"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[Build-Runner] Building test_gpu, test_audio, test_utility, and ff4_recomp.exe ..."
+Write-Host "[Build-Runner] Building test_gpu, test_audio, test_utility, test_psmf, and ff4_recomp.exe ..."
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-& $Cmake --build $BuildFull --target test_gpu test_audio test_utility ff4_recomp --parallel $Jobs
+& $Cmake --build $BuildFull --target test_gpu test_audio test_utility test_psmf ff4_recomp --parallel $Jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $sw.Stop()
 Write-Host ("[Build-Runner] Build succeeded in {0:F1}s: {1}" -f $sw.Elapsed.TotalSeconds, (Join-Path $BuildFull "ff4_recomp.exe"))
@@ -54,6 +54,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $BuildFull "test_audio.exe")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $BuildFull "test_utility.exe")
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $BuildFull "test_psmf.exe")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Run) {

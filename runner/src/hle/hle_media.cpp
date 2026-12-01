@@ -126,6 +126,12 @@ void on_ctrl_sample_tick() {
         sample.lx = live.lx;
         sample.ly = live.ly;
     }
+    const std::uint64_t vb = kernel().vblank_count();
+    for (const auto &inj : display().options.injected_inputs) {
+        if (vb >= inj.start_vblank && vb < inj.start_vblank + inj.duration_vblanks) {
+            sample.buttons |= inj.buttons;
+        }
+    }
 
     auto &c = ctrl();
     if (c.ring.size() >= 64u) c.ring.pop_front();
