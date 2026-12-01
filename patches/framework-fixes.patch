@@ -1,8 +1,54 @@
 diff --git a/include/psprecomp/allegrex_context.hpp b/include/psprecomp/allegrex_context.hpp
-index ea481f2..2f2bd0d 100644
+index ea481f2..ac74ee1 100644
 --- a/include/psprecomp/allegrex_context.hpp
 +++ b/include/psprecomp/allegrex_context.hpp
-@@ -1176,6 +1176,24 @@ struct alignas(16) AllegrexContext {
+@@ -30,6 +30,45 @@ struct alignas(16) AllegrexContext {
+     std::array<float, 128> vfpu{};
+     std::array<std::uint32_t, 16> vfpu_ctrl{};
+ 
++    // Per-context Allegrex VFPU MT19937 PRNG state, copied automatically with
++    // AllegrexContext across PSP thread switches.
++    struct VfpuRng {
++        std::array<std::uint32_t, 624> mt{};
++        std::uint32_t index{625u}; // 625 = unseeded; auto-seeds with 0x3F800001u
++
++        void seed(std::uint32_t value) noexcept {
++            mt[0] = value;
++            for (std::uint32_t i = 1u; i < 624u; ++i) {
++                mt[i] = 1812433253u * (mt[i - 1u] ^ (mt[i - 1u] >> 30u)) + i;
++            }
++            index = 624u;
++        }
++
++        [[nodiscard]] std::uint32_t next() noexcept {
++            if (index > 624u) seed(0x3F800001u);
++            if (index == 624u) {
++                static constexpr std::uint32_t mag01[2]{0u, 0x9908B0DFu};
++                for (std::uint32_t kk = 0u; kk < 624u - 397u; ++kk) {
++                    const std::uint32_t y = (mt[kk] & 0x80000000u) | (mt[kk + 1u] & 0x7FFFFFFFu);
++                    mt[kk] = mt[kk + 397u] ^ (y >> 1u) ^ mag01[y & 1u];
++                }
++                for (std::uint32_t kk = 624u - 397u; kk < 623u; ++kk) {
++                    const std::uint32_t y = (mt[kk] & 0x80000000u) | (mt[kk + 1u] & 0x7FFFFFFFu);
++                    mt[kk] = mt[kk - (624u - 397u)] ^ (y >> 1u) ^ mag01[y & 1u];
++                }
++                const std::uint32_t y = (mt[623u] & 0x80000000u) | (mt[0u] & 0x7FFFFFFFu);
++                mt[623u] = mt[396u] ^ (y >> 1u) ^ mag01[y & 1u];
++                index = 0u;
++            }
++            std::uint32_t y = mt[index++];
++            y ^= (y >> 11u);
++            y ^= (y << 7u) & 0x9D2C5680u;
++            y ^= (y << 15u) & 0xEFC60000u;
++            y ^= (y >> 18u);
++            return y;
++        }
++    } vfpu_rng{};
++
+ 
+     [[nodiscard]] PSPRECOMP_CONTEXT_FORCEINLINE std::uint32_t fpr_bits(std::uint32_t index) const noexcept {
+         return index < fpr.size() ? std::bit_cast<std::uint32_t>(fpr[index]) : 0u;
+@@ -1176,6 +1215,24 @@ struct alignas(16) AllegrexContext {
          write_vfpu_vector_with_destination_prefix(value, destination_register, length);
      }
  
@@ -27,8 +73,49 @@ index ea481f2..2f2bd0d 100644
      void execute_vfpu_vocp(std::uint32_t destination_register, std::uint32_t source_register,
                             std::uint32_t length) noexcept {
          if (length == 0u || length > 4u) return;
+@@ -1407,6 +1464,40 @@ struct alignas(16) AllegrexContext {
+         eat_vfpu_prefixes();
+     }
+ 
++    void execute_vfpu_vrnds(std::uint32_t source_register) noexcept {
++        vfpu_rng.seed(vfpu_scalar_bits(source_register & 0x7Fu));
++        eat_vfpu_prefixes();
++    }
++
++    void execute_vfpu_vrndi(std::uint32_t destination_register, std::uint32_t length) noexcept {
++        if (length == 0u || length > 4u) return;
++        const std::uint32_t destination_prefix = vfpu_ctrl[2];
++        for (std::uint32_t i = 0u; i < length; ++i) {
++            const std::uint32_t raw = vfpu_rng.next();
++            if (((destination_prefix >> (8u + i)) & 1u) != 0u) continue;
++            vfpu[vfpu_vector_lane_index(destination_register, length, i)] = std::bit_cast<float>(raw);
++        }
++        eat_vfpu_prefixes();
++    }
++
++    void execute_vfpu_vrndf1(std::uint32_t destination_register, std::uint32_t length) noexcept {
++        if (length == 0u || length > 4u) return;
++        float values[4]{};
++        for (std::uint32_t i = 0u; i < length; ++i) {
++            values[i] = std::bit_cast<float>(0x3F800000u | (vfpu_rng.next() & 0x007FFFFFu));
++        }
++        write_vfpu_vector_with_destination_prefix(values, destination_register, length);
++    }
++
++    void execute_vfpu_vrndf2(std::uint32_t destination_register, std::uint32_t length) noexcept {
++        if (length == 0u || length > 4u) return;
++        float values[4]{};
++        for (std::uint32_t i = 0u; i < length; ++i) {
++            values[i] = std::bit_cast<float>(0x40000000u | (vfpu_rng.next() & 0x007FFFFFu));
++        }
++        write_vfpu_vector_with_destination_prefix(values, destination_register, length);
++    }
++
+     PSPRECOMP_CONTEXT_FORCEINLINE void eat_vfpu_prefixes() noexcept {
+         vfpu_ctrl[0] = 0xE4u;
+         vfpu_ctrl[1] = 0xE4u;
 diff --git a/include/psprecomp/decoder.hpp b/include/psprecomp/decoder.hpp
-index 2a896d0..7f39e6f 100644
+index 2a896d0..8d787d7 100644
 --- a/include/psprecomp/decoder.hpp
 +++ b/include/psprecomp/decoder.hpp
 @@ -18,7 +18,7 @@ enum class OpcodeKind {
@@ -36,15 +123,48 @@ index 2a896d0..7f39e6f 100644
      RoundWS, TruncWS, CeilWS, FloorWS, CvtWS, CvtSW, FpuCompare,
      Bc1f, Bc1t, Bc1fl, Bc1tl, Bvf, Bvt, Bvfl, Bvtl,
 -    Mfv, Mtv, Vpfx, Viim, Vfim, Vh2f, Vf2h, Vf2i, Vi2f, Vx2i, VmidT, Vmmov, VfpuMatrixInit, Vidt, Vcst, Vocp, VfpuHorizontal, Vrot, Vtfm, VfpuVectorInit, VfpuVec3, Vscl, Vdot, Vhdp, Vcmp, Vminmax, VfpuCompare3, Vcmov, VfpuUnary, Vmmul, Vmscl, VcrossQuat, Lvs, Svs, Lvq, Svq,
-+    Mfv, Mtv, Vpfx, Viim, Vfim, Vh2f, Vf2h, Vf2i, Vi2f, Vx2i, VmidT, Vmmov, VfpuMatrixInit, Vidt, Vcst, Vocp, Vbfy1, VfpuHorizontal, Vrot, Vtfm, VfpuVectorInit, VfpuVec3, Vscl, Vdot, Vhdp, Vcmp, Vminmax, VfpuCompare3, Vcmov, VfpuUnary, Vmmul, Vmscl, VcrossQuat, Lvs, Svs, Lvq, Svq,
++    Mfv, Mtv, Vpfx, Viim, Vfim, Vh2f, Vf2h, Vf2i, Vi2f, Vx2i, Vi2x, VmidT, Vmmov, VfpuMatrixInit, Vidt, Vcst, Vrnd, Vocp, Vbfy1, VfpuHorizontal, Vrot, Vtfm, VfpuVectorInit, VfpuVec3, Vscl, Vdot, Vhdp, Vcmp, Vminmax, VfpuCompare3, Vcmov, VfpuUnary, Vmmul, Vmscl, VcrossQuat, Lvs, Svs, Lvq, Svq,
      Syscall,
      Vflush,
      Vfpu,
 diff --git a/src/decoder.cpp b/src/decoder.cpp
-index 8a11aff..bab5f51 100644
+index 8a11aff..9817e53 100644
 --- a/src/decoder.cpp
 +++ b/src/decoder.cpp
-@@ -319,6 +319,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+@@ -299,6 +299,13 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+         if (group == 3u) {
+             d.kind = OpcodeKind::Vcst;
+             d.mnemonic = "vcst";
++        } else if (group == 1u && operation == 0u && (word & 0x000080FFu) == 0u) {
++            d.kind = OpcodeKind::Vrnd;
++            d.mnemonic = "vrnds";
++        } else if (group == 1u && operation >= 1u && operation <= 3u && (word & 0x00007F00u) == 0u) {
++            d.kind = OpcodeKind::Vrnd;
++            static constexpr const char *names[3]{"vrndi", "vrndf1", "vrndf2"};
++            d.mnemonic = names[operation - 1u];
+         } else if (group == 1u && operation == 18u) {
+             d.kind = OpcodeKind::Vf2h;
+             d.mnemonic = "vf2h";
+@@ -309,6 +316,18 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
+             d.kind = OpcodeKind::Vx2i;
+             static constexpr const char *names[4]{"vuc2i", "vc2i", "vus2i", "vs2i"};
+             d.mnemonic = names[operation - 24u];
++        } else if (group == 1u && operation >= 28u && operation <= 31u) {
++            const std::uint32_t size_bits = ((word >> 7u) & 1u) | (((word >> 15u) & 1u) << 1u);
++            // vi2uc/vi2c take quad (size_bits == 3); vi2us/vi2s take pair (1) or quad (3).
++            const bool valid = (operation <= 29u) ? (size_bits == 3u) : (size_bits == 1u || size_bits == 3u);
++            if (valid) {
++                d.kind = OpcodeKind::Vi2x;
++                static constexpr const char *names[4]{"vi2uc", "vi2c", "vi2us", "vi2s"};
++                d.mnemonic = names[operation - 28u];
++            } else {
++                d.kind = OpcodeKind::Vfpu;
++                d.mnemonic = "vfpu4";
++            }
+         } else if (group >= 16u && group <= 19u) {
+             d.kind = OpcodeKind::Vf2i;
+             static constexpr const char *names[4]{"vf2in", "vf2iz", "vf2iu", "vf2id"};
+@@ -319,6 +338,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
          } else if (group == 21u) {
              d.kind = OpcodeKind::Vcmov;
              d.mnemonic = ((word >> 19u) & 1u) == 0u ? "vcmovt" : "vcmovf";
@@ -107,10 +227,167 @@ index 92585ef..d86fc10 100644
  
      char name[28]{};
 diff --git a/tests/test_main.cpp b/tests/test_main.cpp
-index 79d190a..7c1f7d7 100644
+index 79d190a..56c096b 100644
 --- a/tests/test_main.cpp
 +++ b/tests/test_main.cpp
-@@ -963,6 +963,31 @@ int main() {
+@@ -16,6 +16,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <iostream>
++#include <random>
+ #include <sstream>
+ #include <stdexcept>
+ #include <string>
+@@ -799,6 +800,148 @@ static std::vector<std::uint8_t> make_relocation_test_prx() {
+     return bytes;
+ }
+ 
++static void test_vfpu_rng() {
++    // 1. Decode valid encodings and reject reserved non-zero bits.
++    const auto d_vrnds = psprecomp::decode_allegrex(0xD0200500u); // vrnds.s S101 (vs=5)
++    require(d_vrnds.kind == psprecomp::OpcodeKind::Vrnd && d_vrnds.mnemonic == "vrnds",
++            "vrnds.s failed to decode");
++    require(psprecomp::decode_allegrex(0xD0200501u).kind == psprecomp::OpcodeKind::Vfpu,
++            "vrnds with non-zero reserved bits should stay unsupported");
++    require(psprecomp::decode_allegrex(0xD0208500u).kind == psprecomp::OpcodeKind::Vfpu,
++            "vrnds with non-zero size bit 15 should stay unsupported");
++
++    const auto d_vrndi_s = psprecomp::decode_allegrex(0xD0210000u); // vrndi.s S000
++    const auto d_vrndi_p = psprecomp::decode_allegrex(0xD0210080u); // vrndi.p C000
++    const auto d_vrndi_t = psprecomp::decode_allegrex(0xD0218000u); // vrndi.t C000
++    const auto d_vrndi_q = psprecomp::decode_allegrex(0xD0218080u); // vrndi.q C000
++    require(d_vrndi_s.kind == psprecomp::OpcodeKind::Vrnd && d_vrndi_s.mnemonic == "vrndi", "vrndi.s decode failed");
++    require(d_vrndi_p.kind == psprecomp::OpcodeKind::Vrnd && d_vrndi_p.mnemonic == "vrndi", "vrndi.p decode failed");
++    require(d_vrndi_t.kind == psprecomp::OpcodeKind::Vrnd && d_vrndi_t.mnemonic == "vrndi", "vrndi.t decode failed");
++    require(d_vrndi_q.kind == psprecomp::OpcodeKind::Vrnd && d_vrndi_q.mnemonic == "vrndi", "vrndi.q decode failed");
++    require(psprecomp::decode_allegrex(0xD0210100u).kind == psprecomp::OpcodeKind::Vfpu,
++            "vrndi with non-zero reserved vs bits should stay unsupported");
++
++    require(psprecomp::decode_allegrex(0xD0220084u).mnemonic == "vrndf1", "vrndf1.p decode failed");
++    require(psprecomp::decode_allegrex(0xD023808Cu).mnemonic == "vrndf2", "vrndf2.q decode failed");
++    require(psprecomp::decode_allegrex(0xD03C8080u).kind == psprecomp::OpcodeKind::Vi2x &&
++            psprecomp::decode_allegrex(0xD03C8080u).mnemonic == "vi2uc", "vi2uc.q decode failed");
++    require(psprecomp::decode_allegrex(0xD03C0000u).kind == psprecomp::OpcodeKind::Vfpu,
++            "vi2uc.s should remain unsupported");
++    require(psprecomp::decode_allegrex(0xD03D8080u).mnemonic == "vi2c", "vi2c.q decode failed");
++    require(psprecomp::decode_allegrex(0xD03E0080u).mnemonic == "vi2us", "vi2us.p decode failed");
++    require(psprecomp::decode_allegrex(0xD03F8080u).mnemonic == "vi2s", "vi2s.q decode failed");
++
++    // 2. Exact MT19937 parity against std::mt19937 across .s/.p/.t/.q, vrndf1, vrndf2.
++    psprecomp::AllegrexContext ctx{};
++    ctx.eat_vfpu_prefixes();
++    constexpr std::uint32_t seed = 0x12345678u;
++    ctx.set_vfpu_scalar_bits(5u, seed);
++    ctx.execute_vfpu_vrnds(5u);
++
++    std::mt19937 oracle(seed);
++    ctx.execute_vfpu_vrndi(0u, 1u);
++    require(ctx.vfpu_scalar_bits(0u) == oracle(), "vrndi.s diverged from MT19937");
++
++    ctx.execute_vfpu_vrndi(0u, 4u);
++    float quad[4]{};
++    ctx.read_vfpu_vector(quad, 0u, 4u);
++    for (std::uint32_t i = 0u; i < 4u; ++i) {
++        require(std::bit_cast<std::uint32_t>(quad[i]) == oracle(), "vrndi.q lane diverged from MT19937");
++    }
++
++    // vrndf1: [1.0f, 2.0f) = 0x3F800000 | (r & 0x007FFFFF)
++    ctx.execute_vfpu_vrndf1(4u, 3u);
++    float triple[4]{};
++    ctx.read_vfpu_vector(triple, 4u, 3u);
++    for (std::uint32_t i = 0u; i < 3u; ++i) {
++        const std::uint32_t expected_bits = 0x3F800000u | (oracle() & 0x007FFFFFu);
++        require(std::bit_cast<std::uint32_t>(triple[i]) == expected_bits, "vrndf1.t bit pattern mismatch");
++        require(triple[i] >= 1.0f && triple[i] < 2.0f, "vrndf1.t out of [1.0, 2.0) range");
++    }
++
++    // vrndf2: [2.0f, 4.0f) = 0x40000000 | (r & 0x007FFFFF)
++    ctx.execute_vfpu_vrndf2(8u, 2u);
++    float pair[4]{};
++    ctx.read_vfpu_vector(pair, 8u, 2u);
++    for (std::uint32_t i = 0u; i < 2u; ++i) {
++        const std::uint32_t expected_bits = 0x40000000u | (oracle() & 0x007FFFFFu);
++        require(std::bit_cast<std::uint32_t>(pair[i]) == expected_bits, "vrndf2.p bit pattern mismatch");
++        require(pair[i] >= 2.0f && pair[i] < 4.0f, "vrndf2.p out of [2.0, 4.0) range");
++    }
++
++    // 3. Write mask on vrndi preserves masked lanes without applying float saturation;
++    //    vrndf1 applies destination saturation + write mask and consumes prefixes.
++    const float sentinel = std::bit_cast<float>(0xCAFEBABEu);
++    const float initial_quad[4]{sentinel, sentinel, sentinel, sentinel};
++    ctx.write_vfpu_vector(initial_quad, 12u, 4u);
++    ctx.vfpu_ctrl[2] = (1u << 9u) | (1u << 11u) | 0x55u; // mask lanes 1 & 3, sat [0,1] on all lanes
++    ctx.execute_vfpu_vrndi(12u, 4u);
++    ctx.read_vfpu_vector(quad, 12u, 4u);
++    const std::uint32_t r0 = oracle(), r1 = oracle(), r2 = oracle(), r3 = oracle();
++    (void)r1; (void)r3;
++    require(std::bit_cast<std::uint32_t>(quad[0]) == r0, "vrndi unmasked lane 0 mismatch or wrongly saturated");
++    require(std::bit_cast<std::uint32_t>(quad[1]) == 0xCAFEBABEu, "vrndi masked lane 1 was overwritten");
++    require(std::bit_cast<std::uint32_t>(quad[2]) == r2, "vrndi unmasked lane 2 mismatch or wrongly saturated");
++    require(std::bit_cast<std::uint32_t>(quad[3]) == 0xCAFEBABEu, "vrndi masked lane 3 was overwritten");
++    require(ctx.vfpu_ctrl[2] == 0u, "vrndi did not consume destination prefix");
++
++    ctx.write_vfpu_vector(initial_quad, 12u, 4u);
++    ctx.vfpu_ctrl[2] = (1u << 8u) | (1u << 2u); // mask lane 0, sat [0,1] on lane 1
++    ctx.execute_vfpu_vrndf1(12u, 2u);
++    ctx.read_vfpu_vector(pair, 12u, 2u);
++    (void)oracle(); (void)oracle();
++    require(std::bit_cast<std::uint32_t>(pair[0]) == 0xCAFEBABEu, "vrndf1 masked lane 0 was overwritten");
++    require(pair[1] == 1.0f, "vrndf1 destination [0,1] saturation did not clamp [1.0,2.0) to 1.0");
++    require(ctx.vfpu_ctrl[2] == 0u, "vrndf1 did not consume destination prefix");
++
++    // 4. Context copy preserves independent per-thread RNG state.
++    psprecomp::AllegrexContext saved = ctx;
++    ctx.execute_vfpu_vrndi(0u, 1u);
++    saved.execute_vfpu_vrndi(0u, 1u);
++    require(ctx.vfpu_scalar_bits(0u) == saved.vfpu_scalar_bits(0u),
++            "Copied AllegrexContext did not preserve VFPU RNG state");
++
++#if defined(PSPRECOMP_CODEGEN_PATH)
++    // 5. Codegen lowers vrnds/vrndi/vrndf1/vrndf2 without vfpu4 unsupported fallback.
++    std::vector<std::uint8_t> bytes(0xA0u, 0u);
++    bytes[0] = 0x7Fu; bytes[1] = 'E'; bytes[2] = 'L'; bytes[3] = 'F';
++    bytes[4] = 1u; bytes[5] = 1u; bytes[6] = 1u;
++    put16(bytes, 16u, 2u); put16(bytes, 18u, 8u); put32(bytes, 20u, 1u);
++    put32(bytes, 24u, 0x08804000u); put32(bytes, 28u, 52u);
++    put16(bytes, 40u, 52u); put16(bytes, 42u, 32u); put16(bytes, 44u, 1u); put16(bytes, 46u, 40u);
++    put32(bytes, 52u, 1u); put32(bytes, 56u, 0x80u); put32(bytes, 60u, 0x08804000u); put32(bytes, 64u, 0x08804000u);
++    put32(bytes, 68u, 0x1Cu); put32(bytes, 72u, 0x1Cu); put32(bytes, 76u, 5u); put32(bytes, 80u, 16u);
++    const std::uint32_t code[] = {
++        0xD0200500u, // vrnds.s S101
++        0xD0210000u, // vrndi.s S000
++        0xD0220084u, // vrndf1.p C100
++        0xD023808Cu, // vrndf2.q C300
++        0xD03C8080u, // vi2uc.q S000, C000
++        0x03E00008u, // jr ra
++        0x00000000u, // nop
++    };
++    for (std::size_t i = 0; i < std::size(code); ++i) put32(bytes, 0x80u + i * 4u, code[i]);
++    const auto root = std::filesystem::temp_directory_path() / "psprecomp_vrnd_test";
++    std::filesystem::remove_all(root);
++    std::filesystem::create_directories(root);
++    const auto elf_path = root / "vrnd.elf";
++    const auto csv_path = root / "vrnd.csv";
++    const auto cpp_path = root / "vrnd.cpp";
++    { std::ofstream out(elf_path, std::ios::binary); out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
++    { std::ofstream out(csv_path); out << "name,address,size\nvrnd_fn,0x08804000,28\n"; }
++    const std::string command = shell_quote(PSPRECOMP_CODEGEN_PATH) + " " + shell_quote(elf_path) + " " + shell_quote(csv_path) + " " + shell_quote(cpp_path);
++    require(std::system(shell_command(command).c_str()) == 0, "psp_recomp VRND fixture generation failed");
++    std::string text;
++    { std::ifstream generated(cpp_path); text.assign((std::istreambuf_iterator<char>(generated)), std::istreambuf_iterator<char>()); }
++    require(text.find("ctx.execute_vfpu_vrnds(5u);") != std::string::npos, "vrnds.s was not lowered");
++    require(text.find("ctx.execute_vfpu_vrndi(0u, 1u);") != std::string::npos, "vrndi.s was not lowered");
++    require(text.find("ctx.execute_vfpu_vrndf1(4u, 2u);") != std::string::npos, "vrndf1.p was not lowered");
++    require(text.find("ctx.execute_vfpu_vrndf2(12u, 4u);") != std::string::npos, "vrndf2.q was not lowered");
++    require(text.find("vfpu4 not lowered yet") == std::string::npos, "VRND codegen retained vfpu4 fallback");
++    std::filesystem::remove_all(root);
++#endif
++}
++
+ int main() {
+     try {
+         test_import_return_context_guard();
+@@ -963,6 +1106,31 @@ int main() {
                  "VONE.Q classification failed");
          const auto vcst = psprecomp::decode_allegrex(0xD0650020u);
          require(vcst.kind == psprecomp::OpcodeKind::Vcst && vcst.mnemonic == "vcst", "VCST classification failed");
@@ -142,11 +419,68 @@ index 79d190a..7c1f7d7 100644
          const auto vocp = psprecomp::decode_allegrex(0xD0440020u);
          require(vocp.kind == psprecomp::OpcodeKind::Vocp && vocp.mnemonic == "vocp",
                  "VOCP.S classification failed");
+@@ -1773,6 +1941,7 @@ int main() {
+                 "SHA-256 failed");
+         std::filesystem::remove(temp);
+ 
++        test_vfpu_rng();
+         std::cout << "All PSPRecomp automatic-pipeline tests passed.\n";
+         return 0;
+     } catch (const std::exception &e) {
 diff --git a/tools/codegen_main.cpp b/tools/codegen_main.cpp
-index ed94229..f812480 100644
+index ed94229..c241b15 100644
 --- a/tools/codegen_main.cpp
 +++ b/tools/codegen_main.cpp
-@@ -555,6 +555,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+@@ -433,6 +433,48 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+             << source_length << "u, " << operation << "u);\n";
+         break;
+     }
++    case psprecomp::OpcodeKind::Vi2x: {
++        const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
++        const std::uint32_t source_length = size_code + 1u;
++        const std::uint32_t mode = ((d.word >> 16u) & 31u) - 28u;
++        const std::uint32_t source = (d.word >> 8u) & 0x7Fu;
++        const std::uint32_t destination = d.word & 0x7Fu;
++        const std::uint32_t dest_length = (mode <= 1u) ? 1u : (source_length / 2u);
++        out << "    { float vfpu_s[4]{}; ctx.read_vfpu_vector(vfpu_s, " << source << "u, " << source_length << "u);\n"
++            << "      std::uint32_t vfpu_out[2]{};\n";
++        if (mode == 0u) {
++            out << "      for (std::uint32_t vfpu_i = 0u; vfpu_i < 4u; ++vfpu_i) {\n"
++                << "        const std::int32_t vfpu_v = static_cast<std::int32_t>(std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i]));\n"
++                << "        const std::uint32_t vfpu_b = vfpu_v < 0 ? 0u : ((static_cast<std::uint32_t>(vfpu_v) >> 23u) & 0xFFu);\n"
++                << "        vfpu_out[0] |= vfpu_b << (vfpu_i * 8u);\n"
++                << "      }\n";
++        } else if (mode == 1u) {
++            out << "      for (std::uint32_t vfpu_i = 0u; vfpu_i < 4u; ++vfpu_i) {\n"
++                << "        vfpu_out[0] |= (std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i]) >> 24u) << (vfpu_i * 8u);\n"
++                << "      }\n";
++        } else if (mode == 2u) {
++            out << "      for (std::uint32_t vfpu_i = 0u; vfpu_i < " << dest_length << "u; ++vfpu_i) {\n"
++                << "        const std::int32_t vfpu_lo = static_cast<std::int32_t>(std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i * 2u]));\n"
++                << "        const std::int32_t vfpu_hi = static_cast<std::int32_t>(std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i * 2u + 1u]));\n"
++                << "        const std::uint32_t vfpu_ulo = vfpu_lo < 0 ? 0u : ((static_cast<std::uint32_t>(vfpu_lo) >> 15u) & 0xFFFFu);\n"
++                << "        const std::uint32_t vfpu_uhi = vfpu_hi < 0 ? 0u : ((static_cast<std::uint32_t>(vfpu_hi) >> 15u) & 0xFFFFu);\n"
++                << "        vfpu_out[vfpu_i] = vfpu_ulo | (vfpu_uhi << 16u);\n"
++                << "      }\n";
++        } else {
++            out << "      for (std::uint32_t vfpu_i = 0u; vfpu_i < " << dest_length << "u; ++vfpu_i) {\n"
++                << "        const std::uint32_t vfpu_ulo = std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i * 2u]) >> 16u;\n"
++                << "        const std::uint32_t vfpu_uhi = std::bit_cast<std::uint32_t>(vfpu_s[vfpu_i * 2u + 1u]) >> 16u;\n"
++                << "        vfpu_out[vfpu_i] = vfpu_ulo | (vfpu_uhi << 16u);\n"
++                << "      }\n";
++        }
++        out << "      const std::uint32_t vfpu_dpfx = ctx.vfpu_ctrl[2];\n"
++            << "      for (std::uint32_t vfpu_i = 0u; vfpu_i < " << dest_length << "u; ++vfpu_i) {\n"
++            << "        if (((vfpu_dpfx >> (8u + vfpu_i)) & 1u) == 0u)\n"
++            << "          ctx.vfpu[psprecomp::AllegrexContext::vfpu_vector_lane_index(" << destination << "u, " << dest_length << "u, vfpu_i)] = std::bit_cast<float>(vfpu_out[vfpu_i]);\n"
++            << "      }\n"
++            << "      ctx.eat_vfpu_prefixes(); }\n";
++        break;
++    }
+     case psprecomp::OpcodeKind::Mtv:
+         out << "    ctx.set_vfpu_scalar_bits(" << (d.word & 0xFFu) << "u, " << reg(d.rt) << ");\n";
+         break;
+@@ -555,6 +597,12 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
              << length << "u, " << immediate << "u);\n";
          break;
      }
@@ -159,7 +493,32 @@ index ed94229..f812480 100644
      case psprecomp::OpcodeKind::Vocp: {
          const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
          const std::uint32_t length = size_code + 1u;
-@@ -876,7 +882,8 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
+@@ -728,6 +776,24 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
+             << "u, " << length << "u); }\n";
+         break;
+     }
++    case psprecomp::OpcodeKind::Vrnd: {
++        const std::uint32_t operation = (d.word >> 16u) & 31u;
++        if (operation == 0u) {
++            const std::uint32_t source = (d.word >> 8u) & 0x7Fu;
++            out << "    ctx.execute_vfpu_vrnds(" << source << "u);\n";
++        } else {
++            const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
++            const std::uint32_t length = size_code + 1u;
++            const std::uint32_t destination = d.word & 0x7Fu;
++            if (operation == 1u)
++                out << "    ctx.execute_vfpu_vrndi(" << destination << "u, " << length << "u);\n";
++            else if (operation == 2u)
++                out << "    ctx.execute_vfpu_vrndf1(" << destination << "u, " << length << "u);\n";
++            else
++                out << "    ctx.execute_vfpu_vrndf2(" << destination << "u, " << length << "u);\n";
++        }
++        break;
++    }
+     case psprecomp::OpcodeKind::Lvs: {
+         const std::int32_t offset = static_cast<std::int16_t>(d.word & 0xFFFCu);
+         const std::uint32_t scalar_register = ((d.word >> 16u) & 0x1Fu) | ((d.word & 3u) << 5u);
+@@ -876,7 +942,8 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
      // chain table and indexes the tiny unit table instead. A bucket containing
      // an import/HLE/host replacement is marked overridden at registration time
      // and invoke_chained_unit() falls back to the exact per-PC lookup there.
@@ -169,7 +528,7 @@ index ed94229..f812480 100644
          const std::uint32_t unit = (target - executable_base) / unit_span_bytes;
          body << indent << "(void)" << direct_unit_chain_expression(unit, target, direct_entry_ids)
               << "; return;\n";
-@@ -1056,12 +1063,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
+@@ -1056,12 +1123,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                          if (target_is_import) {
                              body << "    ctx.pc = " << psprecomp::hex32(target) << "u;\n"
                                   << "    return;\n";
@@ -186,7 +545,7 @@ index ed94229..f812480 100644
                          const std::uint32_t target_unit = direct_unit
                              ? (target - function.executable_base) / function.unit_span_bytes : 0u;
                          if (!direct_unit)
-@@ -1405,15 +1414,34 @@ std::string lower_constant_vfpu_accesses(std::string text) {
+@@ -1405,15 +1474,34 @@ std::string lower_constant_vfpu_accesses(std::string text) {
      text = std::regex_replace(text, vscl,
          "ctx.execute_vfpu_vscl_ct<$1u, $2u, $3u, $4u>();");
  

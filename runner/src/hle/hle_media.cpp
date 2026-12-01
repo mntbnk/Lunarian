@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <deque>
+#include <iostream>
 #include <map>
 #include <optional>
 
@@ -323,6 +325,29 @@ bool process_ge_list(Runtime &rt, GeList &list, std::uint32_t list_id, std::stri
         default:
             error = "GE draw/control/transfer command requires Phase B renderer: cmd=" +
                     psprecomp::hex32(word) + " at " + psprecomp::hex32(pc - 4u);
+            if (std::getenv("FF4_DUMP_GE_STOP") != nullptr) {
+                std::cerr << "[ge-dump] list_start=" << psprecomp::hex32(list.start)
+                          << " stop_pc=" << psprecomp::hex32(pc - 4u)
+                          << " base=" << psprecomp::hex32(candidate.commands[0x10u].value_or(0u))
+                          << " offset=" << psprecomp::hex32(candidate.offset) << "\n";
+                for (std::uint32_t i = 0; i < 16u; ++i) {
+                    const std::uint32_t addr = list.start + i * 4u;
+                    if (!memory.contains(addr, 4u)) break;
+                    std::cerr << "  [" << psprecomp::hex32(addr) << "] " << psprecomp::hex32(memory.load32(addr)) << "\n";
+                }
+                if (command == 0x08u || command == 0x0Au) {
+                    const std::uint32_t base = candidate.commands[0x10u].value_or(0u);
+                    const std::uint32_t target = (((base & 0x000F0000u) << 8u) | data) + candidate.offset;
+                    std::cerr << "[ge-dump] jump/call target=" << psprecomp::hex32(target) << "\n";
+                    for (std::uint32_t i = 0; i < 48u; ++i) {
+                        const std::uint32_t addr = target + i * 4u;
+                        if (!memory.contains(addr, 4u)) break;
+                        const std::uint32_t w = memory.load32(addr);
+                        std::cerr << "  [" << psprecomp::hex32(addr) << "] " << psprecomp::hex32(w) << "\n";
+                        if ((w >> 24u) == 0x0Cu) break;
+                    }
+                }
+            }
             return false;
         }
     }
