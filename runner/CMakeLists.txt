@@ -44,6 +44,28 @@ else()
     )
 endif()
 
+add_library(ff4_recomp_gpu STATIC
+    src/gpu/texture_decode.cpp
+    src/gpu/software_rasterizer.cpp
+    src/gpu/ge_processor.cpp
+    src/gpu/framebuffer_capture.cpp
+)
+target_include_directories(ff4_recomp_gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(ff4_recomp_gpu PUBLIC psprecomp_core)
+if(MSVC)
+    target_compile_options(ff4_recomp_gpu PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(ff4_recomp_gpu PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(test_gpu tests/test_gpu.cpp)
+target_link_libraries(test_gpu PRIVATE ff4_recomp_gpu)
+if(MSVC)
+    target_compile_options(test_gpu PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(test_gpu PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(ff4_recomp
     src/kernel/kernel.cpp
     src/kernel/iso_image.cpp
@@ -53,11 +75,15 @@ add_executable(ff4_recomp
     src/hle/hle_io.cpp
     src/hle/hle_system.cpp
     src/hle/hle_media.cpp
+    src/platform/display_window.cpp
     src/profile.cpp
     src/main.cpp
 )
 target_include_directories(ff4_recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated psprecomp_core)
+target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu psprecomp_core)
+if(WIN32)
+    target_link_libraries(ff4_recomp PRIVATE user32 gdi32)
+endif()
 
 if(MSVC)
     target_compile_options(ff4_recomp PRIVATE /W4 /permissive- /EHsc)

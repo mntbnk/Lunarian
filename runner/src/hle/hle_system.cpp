@@ -122,6 +122,20 @@ void register_system(HleRegistrar &hle) {
         kernel().finish(ctx, 0u);
     });
 
+    // sceOpenPSID
+    hle.add("sceOpenPSID", 0xC69BEBCEu, "sceOpenPSIDGetOpenPSID", [](Runtime &rt, AllegrexContext &ctx) {
+        const std::uint32_t out = arg(ctx, 0);
+        if (out == 0u || !rt.memory().contains(out, 16u)) {
+            kernel().finish(ctx, error::kIllegalAddr);
+            return;
+        }
+        // Deterministic 16-byte console OpenPSID (adapted from Yakumo/PPSSPP contract).
+        for (std::uint32_t i = 0u; i < 16u; ++i) {
+            rt.memory().store8(out + i, static_cast<std::uint8_t>(0x10u + i));
+        }
+        kernel().finish(ctx, 0u);
+    });
+
     // sceUtility: verified module load contract (0x300, 0x301, 0x302).
     // Decoder/audio APIs remain unbound and fail closed when called.
     hle.add("sceUtility", 0x2A2B3DE0u, "sceUtilityLoadModule", [](Runtime &rt, AllegrexContext &ctx) {

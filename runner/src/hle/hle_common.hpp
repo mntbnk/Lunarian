@@ -69,12 +69,36 @@ struct SystemState {
 
 [[nodiscard]] SystemState &system_state();
 
+struct MediaOptions {
+    std::filesystem::path dump_frame_dir;
+    std::uint32_t dump_every{1u};
+    bool windowed{false};
+    std::uint32_t window_scale{2u};
+    bool pace_realtime{false};
+    std::uint64_t max_frames{0u}; // 0 = unlimited
+};
+
+struct MediaSummary {
+    std::uint64_t frames_presented{};
+    std::uint64_t frames_dumped{};
+    std::uint64_t first_non_black_frame{};
+    std::uint32_t first_non_black_pixels{};
+    std::uint64_t ge_lists{};
+    std::uint64_t ge_primitives{};
+    std::uint64_t ge_sprites{};
+    std::uint64_t ge_triangles{};
+    std::uint64_t ge_transfers{};
+    std::uint64_t ge_pixels_written{};
+};
+
 void register_threadman(HleRegistrar &hle);
 void register_sysmem(HleRegistrar &hle);
 void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
                  const std::filesystem::path &memory_stick, bool trace_io);
 void register_system(HleRegistrar &hle);
-void register_media(HleRegistrar &hle);
+void register_media(HleRegistrar &hle, const MediaOptions &options);
+void shutdown_media();
+[[nodiscard]] MediaSummary media_summary() noexcept;
 void declare_known_unimplemented_nids(HleRegistrar &hle);
 
 } // namespace ff4_runner

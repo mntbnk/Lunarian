@@ -33,6 +33,7 @@ struct CliOptions {
     bool trace_kernel{false};
     bool trace_io{false};
     bool hle_histogram{false};
+    ff4_runner::MediaOptions media{};
     std::optional<std::uint32_t> stop_at_pc;
     std::set<std::uint32_t> watch_pcs;
 };
@@ -93,6 +94,12 @@ void print_usage() {
         << "  --iso <path>             Read-only FF4 PSP ISO image (mounts disc0:)\n"
         << "  --ms0 <path>             Writable Memory Stick directory (default: local/runner-ms0)\n"
         << "  --max-dispatches <N>     Outer dispatch limit (default: 50000000)\n"
+        << "  --max-frames <N>         Stop cleanly after presenting N display frames (0 = unlimited)\n"
+        << "  --window                 Open native Win32 display window (default: headless)\n"
+        << "  --scale <N>              Window integer scale factor (default: 2 -> 960x544)\n"
+        << "  --pace                   Pace VBlanks to real time 60000/1001 Hz (enabled automatically with --window)\n"
+        << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
+        << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
         << "  --watch-pc <hex>         Log first entry to guest PC (repeatable)\n"
         << "  --stop-at-pc <hex>       Stop cleanly when entering guest PC\n"
         << "  --trace-hle              Log every HLE call\n"
@@ -119,6 +126,19 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.ms0_path = need_value("--ms0");
         } else if (arg == "--max-dispatches") {
             out.max_dispatches = parse_u64(need_value("--max-dispatches"), "--max-dispatches");
+        } else if (arg == "--max-frames") {
+            out.media.max_frames = parse_u64(need_value("--max-frames"), "--max-frames");
+        } else if (arg == "--window") {
+            out.media.windowed = true;
+            out.media.pace_realtime = true;
+        } else if (arg == "--scale") {
+            out.media.window_scale = parse_u32(need_value("--scale"), "--scale");
+        } else if (arg == "--pace") {
+            out.media.pace_realtime = true;
+        } else if (arg == "--dump-frame") {
+            out.media.dump_frame_dir = need_value("--dump-frame");
+        } else if (arg == "--dump-every") {
+            out.media.dump_every = parse_u32(need_value("--dump-every"), "--dump-every");
         } else if (arg == "--watch-pc") {
             out.watch_pcs.insert(parse_u32(need_value("--watch-pc"), "--watch-pc"));
         } else if (arg == "--stop-at-pc") {
@@ -182,6 +202,7 @@ int main(int argc, char **argv) {
         profile_opts.trace_hle = cli.trace_hle;
         profile_opts.trace_kernel = cli.trace_kernel;
         profile_opts.trace_io = cli.trace_io;
+        profile_opts.media = cli.media;
         const std::size_t bound_count =
             ff4_runner::install_profile(runtime, module->gp, static_cast<std::uint32_t>(image_end), profile_opts);
 
@@ -224,11 +245,24 @@ int main(int argc, char **argv) {
                   << " v0=" << psprecomp::hex32(cpu.gpr[2]) << "\n"
                   << "[ff4_recomp] " << ff4_runner::kernel().describe_threads() << "\n";
 
+        const auto ms = ff4_runner::media_summary();
+        std::cout << "[ff4_recomp] gpu: lists=" << ms.ge_lists
+                  << " prims=" << ms.ge_primitives
+                  << " sprites=" << ms.ge_sprites
+                  << " tris=" << ms.ge_triangles
+                  << " transfers=" << ms.ge_transfers
+                  << " px_written=" << ms.ge_pixels_written << "\n"
+                  << "[ff4_recomp] display: presented=" << ms.frames_presented
+                  << " dumped=" << ms.frames_dumped
+                  << " first_non_black_frame=" << ms.first_non_black_frame
+                  << " (" << ms.first_non_black_pixels << " px)\n";
+
         if (!cli.watch_pcs.empty()) {
             std::cout << "[ff4_recomp] watched PCs hit: " << g_observer.hit_watch_pcs.size()
                       << " / " << cli.watch_pcs.size() << "\n";
         }
         if (cli.hle_histogram) runtime.report_hle_histogram(30u);
+        ff4_runner::shutdown_profile();
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "[ff4_recomp] FATAL: " << ex.what() << "\n";

@@ -1,24 +1,27 @@
-// sceCtrl, sceDisplay, and state-only sceGe_user HLE bindings for Phase A
-// of the standalone FF4 runner. Fail-closed on GE draw/transfer commands
-// until Phase B adds a renderer.
+// sceCtrl, sceDisplay, and Phase B software-VRAM sceGe_user HLE bindings
+// for the standalone FF4 runner.
 #include "hle_common.hpp"
+#include "gpu/framebuffer_capture.hpp"
+#include "gpu/ge_processor.hpp"
+#include "platform/display_window.hpp"
 
 #include "psprecomp/common.hpp"
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cstdlib>
+#include <chrono>
+#include <cstdio>
 #include <deque>
 #include <iostream>
 #include <map>
 #include <optional>
+#include <thread>
 
 namespace ff4_runner {
 namespace {
 
 // ---------------------------------------------------------------------------
-// sceCtrl (neutral samples paced at VBlank + 818 us)
+// sceCtrl (neutral samples headless, live keyboard/XInput when --window)
 
 struct CtrlSample {
     std::uint32_t timestamp{};
@@ -28,7 +31,7 @@ struct CtrlSample {
 };
 
 struct CtrlState {
-    std::uint32_t mode{0u};  // 0 = digital, 1 = analog
+    std::uint32_t mode{0u};
     std::uint32_t cycle{0u};
     std::int32_t idle_reset{-1};
     std::int32_t idle_back{-1};
@@ -37,8 +40,64 @@ struct CtrlState {
     bool clock_armed{false};
 };
 
+struct DisplayFramebuffer {
+    std::uint32_t address{};
+    std::uint32_t stride{};
+    std::uint32_t format{};
+};
+
+struct DisplayState {
+    std::uint32_t mode{0u};
+    std::uint32_t width{480u};
+    std::uint32_t height{272u};
+    std::optional<DisplayFramebuffer> current_fb;
+    std::optional<DisplayFramebuffer> pending_fb;
+    MediaOptions options{};
+    platform::DisplayWindow window;
+    std::uint64_t frames_presented{};
+    std::uint64_t frames_dumped{};
+    std::uint64_t first_non_black_frame{};
+    std::uint32_t first_non_black_pixels{};
+    bool pacing_started{false};
+    std::chrono::steady_clock::time_point pace_real_base{};
+    std::uint64_t pace_virtual_base{};
+};
+
+struct GeCallbackDescriptor {
+    std::uint32_t signal{};
+    std::uint32_t signal_arg{};
+    std::uint32_t finish{};
+    std::uint32_t finish_arg{};
+    std::uint32_t gp{};
+};
+
+struct GeListRecord {
+    std::uint32_t start{};
+    std::uint32_t stall{};
+    std::int32_t callback_id{-1};
+    gpu::GeListExecution exec{};
+    bool retired{false};
+};
+
+struct GeState {
+    gpu::GeContext ctx{};
+    std::array<std::optional<GeCallbackDescriptor>, 16> callbacks{};
+    std::map<std::uint32_t, GeListRecord> lists;
+    std::uint32_t next_list_id{0x35000000u};
+};
+
 CtrlState &ctrl() {
     static CtrlState state;
+    return state;
+}
+
+DisplayState &display() {
+    static DisplayState state;
+    return state;
+}
+
+GeState &ge() {
+    static GeState state;
     return state;
 }
 
@@ -61,9 +120,12 @@ void schedule_next_ctrl_sample();
 void on_ctrl_sample_tick() {
     CtrlSample sample{};
     sample.timestamp = static_cast<std::uint32_t>(kernel().now_us());
-    sample.buttons = 0u;
-    sample.lx = 0x80u;
-    sample.ly = 0x80u;
+    if (display().options.windowed && display().window.active()) {
+        const auto live = display().window.poll_input();
+        sample.buttons = live.buttons;
+        sample.lx = live.lx;
+        sample.ly = live.ly;
+    }
 
     auto &c = ctrl();
     if (c.ring.size() >= 64u) c.ring.pop_front();
@@ -90,288 +152,134 @@ void schedule_next_ctrl_sample() {
     kernel().schedule_event(next, &on_ctrl_sample_tick);
 }
 
-// ---------------------------------------------------------------------------
-// sceDisplay
-
-struct DisplayFramebuffer {
-    std::uint32_t address{};
-    std::uint32_t stride{};
-    std::uint32_t format{};
-};
-
-struct DisplayState {
-    std::uint32_t mode{0u};
-    std::uint32_t width{480u};
-    std::uint32_t height{272u};
-    std::optional<DisplayFramebuffer> current_fb;
-    std::optional<DisplayFramebuffer> pending_fb;
-};
-
-DisplayState &display() {
-    static DisplayState state;
-    return state;
-}
-
-// ---------------------------------------------------------------------------
-// State-only sceGe_user (reusing FF4's verified register/matrix model,
-// fail-closed on draw/control/transfer commands until Phase B renderer)
-
-struct GeCallbackDescriptor {
-    std::uint32_t signal{};
-    std::uint32_t signal_arg{};
-    std::uint32_t finish{};
-    std::uint32_t finish_arg{};
-    std::uint32_t gp{};
-};
-
-template <unsigned Size>
-struct GeMatrix {
-    std::optional<unsigned> cursor;
-    std::array<std::optional<std::uint32_t>, Size> bits{};
-};
-
-struct GeRegisters {
-    std::array<std::optional<std::uint32_t>, 256> commands{};
-    GeMatrix<96> bone;
-    GeMatrix<12> world;
-    GeMatrix<12> view;
-    GeMatrix<12> texture;
-    GeMatrix<16> projection;
-    std::uint32_t vertex{};
-    std::uint32_t index{};
-    std::uint32_t offset{};
-    unsigned texture_flushes{};
-    unsigned texture_syncs{};
-    unsigned empty_palette_loads{};
-
-    GeRegisters() { commands[0x10] = 0x10000000u; }
-};
-
-struct GeList {
-    std::uint32_t start{};
-    std::uint32_t next_pc{};
-    std::uint32_t stall{};
-    std::int32_t callback_id{-1};
-    unsigned words{};
-    bool finish{};
-    bool completed{};
-    bool retired{};
-};
-
-struct GeState {
-    GeRegisters registers;
-    std::array<std::optional<GeCallbackDescriptor>, 16> callbacks{};
-    std::map<std::uint32_t, GeList> lists;
-    std::uint32_t next_list_id{0x35000000u};
-};
-
-GeState &ge() {
-    static GeState state;
-    return state;
-}
-
-bool ge_plain_register(unsigned command) noexcept {
-    return command == 0x12u || (command >= 0x15u && command <= 0x28u) ||
-           (command >= 0x2Cu && command <= 0x33u) || (command >= 0x36u && command <= 0x38u) ||
-           (command >= 0x42u && command <= 0x4Du) || command == 0x50u || command == 0x51u ||
-           (command >= 0x53u && command <= 0x58u) || (command >= 0x5Bu && command <= 0xB5u) ||
-           (command >= 0xB8u && command <= 0xC3u) || (command >= 0xC5u && command <= 0xCAu) ||
-           (command >= 0xCDu && command <= 0xD0u) || (command >= 0xD2u && command <= 0xE9u) ||
-           command == 0xEBu || command == 0xECu || command == 0xEEu;
-}
-
-template <unsigned Size>
-bool ge_matrix_write(GeMatrix<Size> &matrix, GeRegisters &regs, unsigned command,
-                     unsigned number_cmd, unsigned data) {
-    if (command == number_cmd) {
-        matrix.cursor = data & (Size == 96u ? 0x7Fu : 0xFu);
-        regs.commands[command] = (command << 24u) | *matrix.cursor;
-        return true;
+void present_current_framebuffer() {
+    auto &d = display();
+    if (d.options.windowed && d.window.close_requested()) {
+        kernel().runtime().stop("Display window closed by user");
+        return;
     }
-    if (!matrix.cursor || *matrix.cursor >= Size) return false;
-    matrix.bits[*matrix.cursor] = data << 8u;
-    ++(*matrix.cursor);
-    regs.commands[number_cmd] = (number_cmd << 24u) | *matrix.cursor;
-    regs.commands[command] = command << 24u;
-    return true;
-}
+    if (!d.current_fb) return;
 
-// Processes a GE command list starting at list.next_pc up to exclusive_stall (if set)
-// or FINISH+END. Stops fail-closed on draw/transfer/control commands.
-bool process_ge_list(Runtime &rt, GeList &list, std::uint32_t list_id, std::string &error) {
-    const auto &memory = rt.memory();
-    auto candidate = ge().registers;
-    std::uint32_t pc = list.next_pc;
-    const std::uint32_t stall = list.stall;
-    bool saw_finish = list.finish;
-    std::uint32_t finish_token = 0u;
-    unsigned processed_words = 0u;
-
-    for (unsigned step = 0; step < 65536u; ++step) {
-        if (stall != 0u && (pc & 0x0FFFFFFFu) == (stall & 0x0FFFFFFFu)) {
-            ge().registers = std::move(candidate);
-            list.next_pc = pc;
-            list.words += processed_words;
-            list.finish = saw_finish;
-            return true;
+    ++d.frames_presented;
+    const gpu::FramebufferDesc desc{d.current_fb->address, d.current_fb->stride, d.current_fb->format,
+                                    d.width, d.height};
+    const bool need_pixels = d.options.windowed || !d.options.dump_frame_dir.empty();
+    if (need_pixels) {
+        const auto rgba = gpu::decode_framebuffer_rgba(kernel().runtime().memory(), desc);
+        const auto sum = gpu::summarize_rgba(rgba);
+        if (sum.non_black_pixels > 0u && d.first_non_black_frame == 0u) {
+            d.first_non_black_frame = d.frames_presented;
+            d.first_non_black_pixels = sum.non_black_pixels;
+            std::cout << "[display] first non-black frame #" << d.frames_presented
+                      << " non_black_px=" << sum.non_black_pixels
+                      << " fb=" << psprecomp::hex32(desc.address)
+                      << " fmt=" << desc.format
+                      << " t=" << kernel().now_us() << "us\n";
         }
-        if ((pc & 3u) != 0u || !memory.contains(pc, 4u)) {
-            error = "GE list PC out of bounds: " + psprecomp::hex32(pc);
-            return false;
+        if (d.options.windowed && d.window.active()) {
+            d.window.present_rgba(rgba, desc.width, desc.height);
         }
-        const std::uint32_t word = memory.load32(pc);
-        const unsigned command = word >> 24u;
-        const unsigned data = word & 0x00FFFFFFu;
-        pc += 4u;
-        ++processed_words;
-
-        candidate.commands[command] = word;
-        if (ge_plain_register(command)) continue;
-
-        switch (command) {
-        case 0x00u:
-        case 0xFFu:
-            break;
-        case 0x10u: // BASE
-            break;
-        case 0x13u: // OFFSET_ADDR
-            candidate.offset = data << 8u;
-            break;
-        case 0x01u: // VADDR
-        case 0x02u: { // IADDR
-            if (!candidate.commands[0x10u]) {
-                error = "GE VADDR/IADDR requires BASE";
-                return false;
-            }
-            const std::uint32_t value =
-                (((((*candidate.commands[0x10u]) & 0xF0000u) << 8u) | data) + candidate.offset) & 0x0FFFFFFFu;
-            (command == 0x01u ? candidate.vertex : candidate.index) = value;
-            break;
-        }
-        case 0x2Au:
-        case 0x2Bu:
-            if (!ge_matrix_write(candidate.bone, candidate, command, 0x2Au, data)) {
-                error = "GE bone matrix index out of range";
-                return false;
-            }
-            break;
-        case 0x3Au:
-        case 0x3Bu:
-            if (!ge_matrix_write(candidate.world, candidate, command, 0x3Au, data)) {
-                error = "GE world matrix index out of range";
-                return false;
-            }
-            break;
-        case 0x3Cu:
-        case 0x3Du:
-            if (!ge_matrix_write(candidate.view, candidate, command, 0x3Cu, data)) {
-                error = "GE view matrix index out of range";
-                return false;
-            }
-            break;
-        case 0x3Eu:
-        case 0x3Fu:
-            if (!ge_matrix_write(candidate.projection, candidate, command, 0x3Eu, data)) {
-                error = "GE projection matrix index out of range";
-                return false;
-            }
-            break;
-        case 0x40u:
-        case 0x41u:
-            if (!ge_matrix_write(candidate.texture, candidate, command, 0x40u, data)) {
-                error = "GE texture matrix index out of range";
-                return false;
-            }
-            break;
-        case 0xC4u: // CLOAD
-            if (data != 0u) {
-                error = "GE nonempty CLOAD requires Phase B renderer (cmd=" + psprecomp::hex32(word) +
-                        " at " + psprecomp::hex32(pc - 4u) + ")";
-                return false;
-            }
-            ++candidate.empty_palette_loads;
-            break;
-        case 0xCBu: // TEXFLUSH
-            ++candidate.texture_flushes;
-            break;
-        case 0xCCu: // TEXSYNC
-            ++candidate.texture_syncs;
-            break;
-        case 0x0Fu: // FINISH
-            saw_finish = true;
-            finish_token = data & 0xFFFFu;
-            break;
-        case 0x0Cu: { // END
-            ge().registers = std::move(candidate);
-            list.next_pc = pc;
-            list.words += processed_words;
-            list.finish = saw_finish;
-            list.completed = true;
-            rt.memory().memory_barrier();
-            if (saw_finish && list.callback_id >= 0 &&
-                static_cast<std::size_t>(list.callback_id) < ge().callbacks.size() &&
-                ge().callbacks[static_cast<std::size_t>(list.callback_id)].has_value()) {
-                const auto desc = *ge().callbacks[static_cast<std::size_t>(list.callback_id)];
-                if (desc.finish != 0u) {
-                    InterruptCall call{};
-                    call.function = desc.finish;
-                    call.arguments = {finish_token, desc.finish_arg, list_id, 0u};
-                    call.gp = desc.gp;
-                    kernel().queue_interrupt(std::move(call));
+        if (!d.options.dump_frame_dir.empty()) {
+            const std::uint32_t every = std::max<std::uint32_t>(1u, d.options.dump_every);
+            const bool is_first_non_black = (d.frames_presented == d.first_non_black_frame);
+            if (is_first_non_black || (d.frames_presented % every) == 0u) {
+                char filename[64];
+                std::snprintf(filename, sizeof(filename), "frame_%05llu.png",
+                              static_cast<unsigned long long>(d.frames_presented));
+                const auto path = d.options.dump_frame_dir / filename;
+                if (gpu::write_png_rgba(path, rgba, desc.width, desc.height)) {
+                    ++d.frames_dumped;
+                    std::cout << "[capture] wrote " << path.string()
+                              << " non_black_px=" << sum.non_black_pixels
+                              << " hash=0x" << std::hex << sum.fnv1a_hash << std::dec << "\n";
                 }
             }
-            return true;
-        }
-        default:
-            error = "GE draw/control/transfer command requires Phase B renderer: cmd=" +
-                    psprecomp::hex32(word) + " at " + psprecomp::hex32(pc - 4u);
-            if (std::getenv("FF4_DUMP_GE_STOP") != nullptr) {
-                std::cerr << "[ge-dump] list_start=" << psprecomp::hex32(list.start)
-                          << " stop_pc=" << psprecomp::hex32(pc - 4u)
-                          << " base=" << psprecomp::hex32(candidate.commands[0x10u].value_or(0u))
-                          << " offset=" << psprecomp::hex32(candidate.offset) << "\n";
-                for (std::uint32_t i = 0; i < 16u; ++i) {
-                    const std::uint32_t addr = list.start + i * 4u;
-                    if (!memory.contains(addr, 4u)) break;
-                    std::cerr << "  [" << psprecomp::hex32(addr) << "] " << psprecomp::hex32(memory.load32(addr)) << "\n";
-                }
-                if (command == 0x08u || command == 0x0Au) {
-                    const std::uint32_t base = candidate.commands[0x10u].value_or(0u);
-                    const std::uint32_t target = (((base & 0x000F0000u) << 8u) | data) + candidate.offset;
-                    std::cerr << "[ge-dump] jump/call target=" << psprecomp::hex32(target) << "\n";
-                    for (std::uint32_t i = 0; i < 48u; ++i) {
-                        const std::uint32_t addr = target + i * 4u;
-                        if (!memory.contains(addr, 4u)) break;
-                        const std::uint32_t w = memory.load32(addr);
-                        std::cerr << "  [" << psprecomp::hex32(addr) << "] " << psprecomp::hex32(w) << "\n";
-                        if ((w >> 24u) == 0x0Cu) break;
-                    }
-                }
-            }
-            return false;
         }
     }
-    error = "GE command list exceeded per-submission word budget";
-    return false;
+
+    if (d.options.pace_realtime) {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        if (!d.pacing_started) {
+            d.pacing_started = true;
+            d.pace_real_base = now;
+            d.pace_virtual_base = kernel().now_us();
+        } else {
+            const auto target = d.pace_real_base +
+                                std::chrono::microseconds(kernel().now_us() - d.pace_virtual_base);
+            if (target > now) std::this_thread::sleep_until(target);
+        }
+    }
+
+    if (d.options.max_frames != 0u && d.frames_presented >= d.options.max_frames) {
+        kernel().runtime().stop("Reached --max-frames limit (" + std::to_string(d.frames_presented) + ")");
+    }
+}
+
+void run_ge_record(Runtime &rt, std::uint32_t list_id, GeListRecord &rec) {
+    const auto cb_sink = [list_id, cb_id = rec.callback_id](bool is_finish, std::uint32_t token) {
+        if (cb_id < 0 || static_cast<std::size_t>(cb_id) >= ge().callbacks.size()) return;
+        const auto &slot = ge().callbacks[static_cast<std::size_t>(cb_id)];
+        if (!slot) return;
+        const std::uint32_t fn = is_finish ? slot->finish : slot->signal;
+        if (fn == 0u) return;
+        InterruptCall call{};
+        call.function = fn;
+        call.arguments = {token, is_finish ? slot->finish_arg : slot->signal_arg, list_id, 0u};
+        call.gp = slot->gp;
+        kernel().queue_interrupt(std::move(call));
+    };
+
+    if (!gpu::execute_ge_list(rt.memory(), ge().ctx, rec.exec, rec.stall, cb_sink)) {
+        rt.stop(rec.exec.error);
+    }
 }
 
 } // namespace
 
-void register_media(HleRegistrar &hle) {
+MediaSummary media_summary() noexcept {
+    const auto &d = display();
+    const auto &s = ge().ctx.stats;
+    return MediaSummary{
+        d.frames_presented, d.frames_dumped, d.first_non_black_frame, d.first_non_black_pixels,
+        s.lists_processed,  s.primitives,    s.sprites,               s.triangles,
+        s.transfers,        s.pixels_written,
+    };
+}
+
+void shutdown_media() { display().window.shutdown(); }
+
+void register_media(HleRegistrar &hle, const MediaOptions &options) {
     ctrl() = CtrlState{};
-    display() = DisplayState{};
+    display().window.shutdown();
+    display().mode = 0u;
+    display().width = 480u;
+    display().height = 272u;
+    display().current_fb.reset();
+    display().pending_fb.reset();
+    display().options = options;
+    display().frames_presented = 0u;
+    display().frames_dumped = 0u;
+    display().first_non_black_frame = 0u;
+    display().first_non_black_pixels = 0u;
+    display().pacing_started = false;
     ge() = GeState{};
 
-    // Latch deferred framebuffer on every VBlank.
+    if (options.windowed) {
+        if (!display().window.start(options.window_scale)) {
+            std::cerr << "[display] warning: failed to create Win32 display window\n";
+        }
+    }
+
     kernel().add_vblank_hook([]() {
         auto &d = display();
         if (d.pending_fb) {
             d.current_fb = d.pending_fb;
             d.pending_fb.reset();
         }
+        present_current_framebuffer();
     });
 
-    // Arm the controller sampling clock (first tick at first VBlank + 818 us).
     ctrl().clock_armed = true;
     schedule_next_ctrl_sample();
 
@@ -492,6 +400,7 @@ void register_media(HleRegistrar &hle) {
         if (sync == 0u) {
             display().current_fb = fb;
             display().pending_fb.reset();
+            present_current_framebuffer();
         } else {
             display().pending_fb = fb;
         }
@@ -533,13 +442,12 @@ void register_media(HleRegistrar &hle) {
         kernel().block(ctx, wait, 0u);
     });
     hle.add("sceDisplay", 0x210EAB3Au, "sceDisplayGetAccumulatedHcount", [](Runtime &, AllegrexContext &ctx) {
-        // PSP has 286 scanlines per vertical refresh (~58.33 us/scanline).
         const std::uint64_t hcount = (kernel().now_us() * 286ull * 3ull) / 50050ull;
         kernel().finish(ctx, static_cast<std::uint32_t>(hcount));
     });
 
     // -----------------------------------------------------------------------
-    // sceGe_user
+    // sceGe_user (Phase B software-to-VRAM processor & rasterizer)
     hle.add("sceGe_user", 0xE47E40E4u, "sceGeEdramGetAddr", [](Runtime &, AllegrexContext &ctx) {
         kernel().finish(ctx, psprecomp::GuestMemory::kVramPhysicalBase);
     });
@@ -581,19 +489,16 @@ void register_media(HleRegistrar &hle) {
             return;
         }
         const std::uint32_t id = ge().next_list_id++;
-        GeList list{};
-        list.start = start;
-        list.next_pc = start;
-        list.stall = stall;
-        list.callback_id = cb_id;
-        auto [it, inserted] = ge().lists.emplace(id, list);
-        (void)inserted;
+        GeListRecord rec{};
+        rec.start = start;
+        rec.stall = stall;
+        rec.callback_id = cb_id;
+        rec.exec.next_pc = start;
+        auto [it, ok] = ge().lists.emplace(id, std::move(rec));
+        (void)ok;
         if (stall == 0u || stall != start) {
-            std::string error;
-            if (!process_ge_list(rt, it->second, id, error)) {
-                rt.stop(error);
-                return;
-            }
+            run_ge_record(rt, id, it->second);
+            if (rt.stopped()) return;
         }
         kernel().finish(ctx, id);
     };
@@ -608,12 +513,9 @@ void register_media(HleRegistrar &hle) {
             return;
         }
         found->second.stall = stall;
-        if (!found->second.completed) {
-            std::string error;
-            if (!process_ge_list(rt, found->second, id, error)) {
-                rt.stop(error);
-                return;
-            }
+        if (!found->second.exec.finished) {
+            run_ge_record(rt, id, found->second);
+            if (rt.stopped()) return;
         }
         kernel().finish(ctx, 0u);
     });
@@ -629,8 +531,8 @@ void register_media(HleRegistrar &hle) {
             rt.stop("sceGeListSync unsupported mode=" + std::to_string(mode));
             return;
         }
-        if (!found->second.completed) {
-            kernel().finish(ctx, mode == 1u ? 3u : 0u); // 3 = stalled/queued
+        if (!found->second.exec.finished) {
+            kernel().finish(ctx, mode == 1u ? 3u : 0u);
             return;
         }
         kernel().finish(ctx, 0u);
@@ -641,13 +543,20 @@ void register_media(HleRegistrar &hle) {
             rt.stop("sceGeDrawSync unsupported mode=" + std::to_string(mode));
             return;
         }
-        for (auto &[id, list] : ge().lists) {
+        for (auto &[id, rec] : ge().lists) {
             (void)id;
-            if (!list.completed && mode == 1u) {
-                kernel().finish(ctx, 1u); // drawing/queued
+            if (!rec.exec.finished && mode == 1u) {
+                kernel().finish(ctx, 1u);
                 return;
             }
-            if (mode == 0u && list.completed) list.retired = true;
+            if (mode == 0u && rec.exec.finished) rec.retired = true;
+        }
+        // Prune retired lists so long sessions don't grow the list map unboundedly.
+        if (mode == 0u && ge().lists.size() > 64u) {
+            for (auto it = ge().lists.begin(); it != ge().lists.end();) {
+                if (it->second.retired) it = ge().lists.erase(it);
+                else ++it;
+            }
         }
         kernel().finish(ctx, 0u);
     });

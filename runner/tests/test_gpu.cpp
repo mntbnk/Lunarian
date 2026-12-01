@@ -1,0 +1,338 @@
+// Unit tests for FF4-Recomp Phase B GE processor, software VRAM rasterizer,
+// CLUT texture decoder, CALL/RET+ORIGIN stack, stall resumption, TRXKICK,
+// and headless PNG framebuffer capture.
+#include "gpu/framebuffer_capture.hpp"
+#include "gpu/ge_processor.hpp"
+#include "psprecomp/guest_memory.hpp"
+
+#include <bit>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+void require(bool cond, const char *msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+std::uint32_t ge_cmd(std::uint32_t op, std::uint32_t data) {
+    return (op << 24u) | (data & 0x00FFFFFFu);
+}
+
+std::uint32_t ge_float24(std::uint32_t op, float value) {
+    return ge_cmd(op, std::bit_cast<std::uint32_t>(value) >> 8u);
+}
+
+void write_words(psprecomp::GuestMemory &mem, std::uint32_t addr,
+                 const std::vector<std::uint32_t> &words) {
+    for (std::size_t i = 0; i < words.size(); ++i)
+        mem.store32(addr + static_cast<std::uint32_t>(i * 4u), words[i]);
+}
+
+void test_clearmode_and_scissor() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kZb = 0x04110000u;
+    constexpr std::uint32_t kVerts = 0x08900000u;
+    constexpr std::uint32_t kList = 0x08901000u;
+
+    // Seed framebuffer & depth with sentinels.
+    for (std::uint32_t y = 0; y < 16u; ++y) {
+        for (std::uint32_t x = 0; x < 16u; ++x) {
+            mem.store32(kFb + (y * 512u + x) * 4u, 0x11223344u);
+            mem.store16(kZb + (y * 512u + x) * 2u, 0x5555u);
+        }
+    }
+
+    // VTYPE = THROUGH (1<<23) | POS_16BIT (2<<7) | COLOR_8888 (7<<2) = 0x80011C
+    // Vertex layout: color(4B @ 0), x(2B @ 4), y(2B @ 6), z(2B @ 8), pad(2B) -> stride 12B.
+    auto put_v = [&](std::uint32_t base, std::uint32_t color, std::uint16_t x, std::uint16_t y, std::uint16_t z) {
+        mem.store32(base + 0u, color);
+        mem.store16(base + 4u, x);
+        mem.store16(base + 6u, y);
+        mem.store16(base + 8u, z);
+        mem.store16(base + 10u, 0u);
+    };
+    // Pair 0: full clear (color+alpha+depth), v0 color ignored, v1 color = 0xAABBCCDD, z=0x1234
+    put_v(kVerts + 0u, 0xDEAD0000u, 0u, 0u, 0x9999u);
+    put_v(kVerts + 12u, 0xAABBCCDDu, 16u, 16u, 0x1234u);
+    // Pair 1: color-only clear (preserve alpha 0xAA and depth 0x1234)
+    put_v(kVerts + 24u, 0u, 4u, 4u, 0u);
+    put_v(kVerts + 36u, 0x00102030u, 8u, 8u, 0x7777u);
+    // Pair 2: alpha-only clear (preserve RGB 0x102030 and depth 0x1234)
+    put_v(kVerts + 48u, 0u, 4u, 4u, 0u);
+    put_v(kVerts + 60u, 0xEE000000u, 6u, 6u, 0x8888u);
+    // Pair 3: depth-only clear (preserve RGBA 0xEE102030)
+    put_v(kVerts + 72u, 0u, 4u, 4u, 0u);
+    put_v(kVerts + 84u, 0x00000000u, 6u, 6u, 0x4321u);
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u),                      // PSM = 8888
+        ge_cmd(0x9Cu, 0x000000u),               // FBP = 0x04000000
+        ge_cmd(0x9Du, 0x040200u),               // FBW = 512
+        ge_cmd(0x9Eu, 0x110000u),               // ZBP = 0x04110000
+        ge_cmd(0x9Fu, 0x040200u),               // ZBW = 512
+        ge_cmd(0xD4u, (4u << 10u) | 4u),        // SCISSOR1 = (4, 4)
+        ge_cmd(0xD5u, (11u << 10u) | 11u),      // SCISSOR2 = (11, 11)
+        ge_cmd(0x12u, 0x80011Cu),               // VTYPE
+        ge_cmd(0x10u, 0x080000u),               // BASE = 0x08000000
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),    // VADDR
+        ge_cmd(0xD3u, 0x701u),                  // CLEARMODE color+alpha+depth
+        ge_cmd(0x04u, (6u << 16u) | 2u),        // PRIM SPRITES count=2 (auto-advances VADDR!)
+        ge_cmd(0xD3u, 0x101u),                  // CLEARMODE color only
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0xD3u, 0x201u),                  // CLEARMODE alpha only
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0xD3u, 0x401u),                  // CLEARMODE depth only
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0xD3u, 0x000u),
+        ge_cmd(0x0Fu, 0u),
+        ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "clearmode list failed");
+    require(exec.finished, "clearmode list did not finish");
+    require(ge.vertex_address == kVerts + 96u, "VADDR did not advance across 4 sprite clears");
+
+    // Outside scissor (2,2): untouched sentinel
+    require(mem.load32(kFb + (2u * 512u + 2u) * 4u) == 0x11223344u, "scissor failed on clear");
+    require(mem.load16(kZb + (2u * 512u + 2u) * 2u) == 0x5555u, "scissor failed on depth clear");
+    // Inside scissor (10,10): full clear only (v1 color + z)
+    require(mem.load32(kFb + (10u * 512u + 10u) * 4u) == 0xAABBCCDDu, "full clear color mismatch");
+    require(mem.load16(kZb + (10u * 512u + 10u) * 2u) == 0x1234u, "full clear depth mismatch");
+    // Inside color-only (7,7): RGB updated, alpha + depth preserved
+    require(mem.load32(kFb + (7u * 512u + 7u) * 4u) == 0xAA102030u, "color-only clear failed to preserve alpha");
+    require(mem.load16(kZb + (7u * 512u + 7u) * 2u) == 0x1234u, "color-only clear modified depth");
+    // Inside alpha+depth clear (5,5): RGB preserved, alpha=0xEE, depth=0x4321
+    require(mem.load32(kFb + (5u * 512u + 5u) * 4u) == 0xEE102030u, "alpha-only/depth-only clear mismatch");
+    require(mem.load16(kZb + (5u * 512u + 5u) * 2u) == 0x4321u, "depth-only clear failed");
+}
+
+void test_mirrored_clut8_sprite() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kTex = 0x08910000u;
+    constexpr std::uint32_t kClut = 0x08911000u;
+    constexpr std::uint32_t kVerts = 0x08912000u;
+    constexpr std::uint32_t kList = 0x08913000u;
+
+    // 4-entry CLUT8 (RGBA8888): 0=Red, 1=Green, 2=Blue, 3=White
+    mem.store32(kClut + 0u, 0xFF0000FFu);
+    mem.store32(kClut + 4u, 0xFF00FF00u);
+    mem.store32(kClut + 8u, 0xFFFF0000u);
+    mem.store32(kClut + 12u, 0xFFFFFFFFu);
+
+    // 2x2 CLUT8 texture: (0,0)=Red, (1,0)=Green, (0,1)=Blue, (1,1)=White
+    mem.store8(kTex + 0u, 0u); mem.store8(kTex + 1u, 1u);
+    mem.store8(kTex + 2u, 2u); mem.store8(kTex + 3u, 3u);
+
+    // VTYPE = THROUGH | POS_16BIT (2<<7) | COLOR_8888 (7<<2) | UV_16BIT (2) = 0x80011E
+    // Layout: u(2), v(2), color(4), x(2), y(2), z(2), pad(2) -> stride 16B
+    // Draw mirrored in X (v0.x=2 -> v1.x=0, u: 0 -> 2) so screen x=0 gets u~1.5 (col 1) and x=1 gets u~0.5 (col 0)!
+    // Also set v0.color = 0xFF000000 (black) and v1.color = 0xFFFFFFFF (white) to prove v1 color is used!
+    mem.store16(kVerts + 0u, 0u);  mem.store16(kVerts + 2u, 0u);  // v0 uv=(0,0)
+    mem.store32(kVerts + 4u, 0xFF000000u);                        // v0 color (must be ignored!)
+    mem.store16(kVerts + 8u, 2u);  mem.store16(kVerts + 10u, 0u); mem.store16(kVerts + 12u, 0u); // v0 pos=(2,0)
+
+    mem.store16(kVerts + 16u, 2u); mem.store16(kVerts + 18u, 2u); // v1 uv=(2,2)
+    mem.store32(kVerts + 20u, 0xFFFFFFFFu);                       // v1 color = white
+    mem.store16(kVerts + 24u, 0u); mem.store16(kVerts + 26u, 2u); mem.store16(kVerts + 28u, 0u); // v1 pos=(0,2)
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u),
+        ge_cmd(0x9Cu, 0u),
+        ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u),
+        ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 1u),                        // TEXTURE_ENABLE
+        ge_cmd(0xC2u, 0u),                        // linear
+        ge_cmd(0xC3u, 5u),                        // CLUT8
+        ge_cmd(0xB0u, kClut & 0x00FFFFFFu),
+        ge_cmd(0xB1u, (kClut >> 8u) & 0xFF0000u),
+        ge_cmd(0xC5u, 0x00FF03u),                 // CLUTFMT: RGBA8888, shift=0, mask=0xFF
+        ge_cmd(0xC4u, 1u),                        // CLOAD 1 block (32B)
+        ge_cmd(0xA0u, kTex & 0x00FFFFFFu),
+        ge_cmd(0xA8u, ((kTex >> 8u) & 0xFF0000u) | 2u), // stride=2
+        ge_cmd(0xB8u, (1u << 8u) | 1u),           // size 2x2 (1<<1 x 1<<1)
+        ge_cmd(0xC9u, 0x100u),                    // TFX=MODULATE, TCC=1
+        ge_cmd(0x12u, 0x80011Eu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x04u, (6u << 16u) | 2u),          // GU_SPRITES count=2
+        ge_cmd(0x0Fu, 0u),
+        ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "mirrored CLUT8 sprite failed");
+    // Horizontally flipped: x=0 gets col 1 (Green/White), x=1 gets col 0 (Red/Blue)!
+    require(mem.load32(kFb + (0u * 512u + 0u) * 4u) == 0xFF00FF00u, "mirrored (0,0) expected Green");
+    require(mem.load32(kFb + (0u * 512u + 1u) * 4u) == 0xFF0000FFu, "mirrored (1,0) expected Red");
+    require(mem.load32(kFb + (1u * 512u + 0u) * 4u) == 0xFFFFFFFFu, "mirrored (0,1) expected White");
+    require(mem.load32(kFb + (1u * 512u + 1u) * 4u) == 0xFFFF0000u, "mirrored (1,1) expected Blue");
+}
+
+void test_3d_transformed_triangle() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kVerts = 0x08920000u;
+    constexpr std::uint32_t kList = 0x08921000u;
+
+    // VTYPE = transformed (THROUGH=0) | POS_FLOAT (3<<7) | COLOR_8888 (7<<2) = 0x00019C
+    // Layout: color(4B), x(4B), y(4B), z(4B) -> stride 16B
+    auto put_v = [&](std::uint32_t addr, std::uint32_t color, float x, float y, float z) {
+        mem.store32(addr + 0u, color);
+        mem.store32(addr + 4u, std::bit_cast<std::uint32_t>(x));
+        mem.store32(addr + 8u, std::bit_cast<std::uint32_t>(y));
+        mem.store32(addr + 12u, std::bit_cast<std::uint32_t>(z));
+    };
+    // NDC triangle covering center pixel (240, 136)
+    put_v(kVerts + 0u, 0xFF00FFFFu, -0.5f, -0.5f, 0.0f);
+    put_v(kVerts + 16u, 0xFF00FFFFu, 0.5f, -0.5f, 0.0f);
+    put_v(kVerts + 32u, 0xFF00FFFFu, 0.0f, 0.5f, 0.0f);
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u),
+        ge_cmd(0x9Cu, 0u),
+        ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u),
+        ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_float24(0x42u, 240.0f),
+        ge_float24(0x43u, -136.0f),
+        ge_float24(0x44u, 32767.0f),
+        ge_float24(0x45u, 2048.0f),
+        ge_float24(0x46u, 2048.0f),
+        ge_float24(0x47u, 32767.0f),
+        ge_cmd(0x4Cu, 1808u << 4u),
+        ge_cmd(0x4Du, 1912u << 4u),
+        ge_cmd(0x12u, 0x00019Cu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x04u, (3u << 16u) | 3u), // GU_TRIANGLES count=3
+        ge_cmd(0x0Fu, 0u),
+        ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "3D triangle failed");
+    require(mem.load32(kFb + (136u * 512u + 240u) * 4u) == 0xFF00FFFFu, "3D triangle center pixel mismatch");
+    require(mem.load32(kFb + (0u * 512u + 0u) * 4u) == 0u, "3D triangle bled to (0,0)");
+}
+
+void test_call_ret_origin_and_stall() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kMain = 0x08930000u;
+    constexpr std::uint32_t kSub = 0x08930400u;
+
+    // Sublist uses ORIGIN (sets OFFSETADDR = kSub) and changes BASE to 0x09000000, then RET.
+    // On RET, OFFSETADDR MUST revert to caller's 0x00010000, while BASE stays 0x09000000!
+    write_words(mem, kSub, {
+        ge_cmd(0x14u, 0u),        // ORIGIN -> offset_address = kSub
+        ge_cmd(0x10u, 0x090000u), // BASE -> 0x09000000 (not stacked by CALL/RET)
+        ge_cmd(0x0Bu, 0u),        // RET
+    });
+
+    write_words(mem, kMain, {
+        ge_cmd(0x13u, 0x000100u), // OFFSETADDR = 0x00010000
+        ge_cmd(0x10u, 0x080000u), // BASE = 0x08000000
+        ge_cmd(0x0Au, (kSub - 0x00010000u) & 0x00FFFFFFu), // CALL kSub
+        ge_cmd(0x01u, 0x000020u), // VADDR = BASE(0x09000000) | 0x20 + restored OFFSET(0x00010000) = 0x09010020
+        // Stall point here (kMain + 16)
+        ge_cmd(0x0Fu, 0x42u),     // FINISH token 0x42
+        ge_cmd(0x0Cu, 0u),        // END
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kMain;
+    bool cb_called = false;
+    std::uint32_t cb_token = 0u;
+    auto sink = [&](bool is_finish, std::uint32_t token) {
+        if (is_finish) { cb_called = true; cb_token = token; }
+    };
+
+    // Execute up to stall at kMain + 16: must stop BEFORE FINISH/END.
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, kMain + 16u, sink), "stalled list failed");
+    require(!exec.finished && !cb_called, "stalled list executed past stall address");
+    require(exec.next_pc == kMain + 16u, "stalled list next_pc mismatch");
+    require(ge.offset_address == 0x00010000u, "RET did not restore caller OFFSETADDR");
+    require(ge.base_extended == 0x09000000u, "RET wrongly overwrote BASE");
+    require(ge.vertex_address == 0x09010020u, "post-RET VADDR did not combine preserved BASE + restored OFFSETADDR");
+
+    // Advance stall to 0 (unstalled) and resume: must complete and invoke finish callback.
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u, sink), "unstalled resume failed");
+    require(exec.finished && cb_called && cb_token == 0x42u, "unstalled finish callback did not fire");
+}
+
+void test_trxkick_and_png_capture() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kSrc = 0x08940000u;
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kList = 0x08941000u;
+
+    // Source 16px-stride RGBA image with a bright pixel at (src_x=2, src_y=1)
+    mem.store32(kSrc + (1u * 16u + 2u) * 4u, 0xFF336699u);
+    mem.store32(kSrc + (1u * 16u + 3u) * 4u, 0xFFCC8844u);
+
+    write_words(mem, kList, {
+        ge_cmd(0xB2u, kSrc & 0x00FFFFFFu),
+        ge_cmd(0xB3u, ((kSrc >> 8u) & 0xFF0000u) | 16u),
+        ge_cmd(0xB4u, 0x000000u),
+        ge_cmd(0xB5u, 0x040200u),                // VRAM 0x04000000 stride=512
+        ge_cmd(0xEBu, (1u << 10u) | 2u),         // src (2,1)
+        ge_cmd(0xECu, (5u << 10u) | 10u),        // dst (10,5)
+        ge_cmd(0xEEu, (0u << 10u) | 1u),         // size 2x1
+        ge_cmd(0xEAu, 1u),                       // TRXKICK 32-bit
+        ge_cmd(0x0Fu, 0u),
+        ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "TRXKICK list failed");
+    require(mem.load32(kFb + (5u * 512u + 10u) * 4u) == 0xFF336699u, "TRXKICK pixel 0 mismatch");
+    require(mem.load32(kFb + (5u * 512u + 11u) * 4u) == 0xFFCC8844u, "TRXKICK pixel 1 mismatch");
+
+    const auto rgba = ff4_runner::gpu::decode_framebuffer_rgba(mem, {kFb, 512u, 3u, 480u, 272u});
+    const auto sum = ff4_runner::gpu::summarize_rgba(rgba);
+    require(sum.non_black_pixels == 2u, "framebuffer summary expected 2 non-black pixels");
+
+    const auto tmp_png = std::filesystem::temp_directory_path() / "ff4_recomp_test_gpu.png";
+    require(ff4_runner::gpu::write_png_rgba(tmp_png, rgba, 480u, 272u), "PNG write failed");
+    require(std::filesystem::file_size(tmp_png) > 100u, "PNG file unexpectedly small");
+    std::filesystem::remove(tmp_png);
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_clearmode_and_scissor();
+        test_mirrored_clut8_sprite();
+        test_3d_transformed_triangle();
+        test_call_ret_origin_and_stall();
+        test_trxkick_and_png_capture();
+        std::cout << "All Phase B GPU unit tests passed.\n";
+        return 0;
+    } catch (const std::exception &ex) {
+        std::cerr << "GPU test failed: " << ex.what() << "\n";
+        return 1;
+    }
+}
