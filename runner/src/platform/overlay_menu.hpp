@@ -40,6 +40,7 @@ struct OverlayStepResult {
     bool fullscreen_changed{false};
     bool scale_changed{false};
     bool request_screenshot{false};
+    bool request_open_saves{false};
     bool request_quit{false};
     std::string toast_message;
 };

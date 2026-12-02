@@ -97,17 +97,23 @@ void test_layout_detection() {
     std::error_code ec;
     std::filesystem::remove_all(tmp, ec);
 
-    // Simulate PackagedRelease layout
+    // Simulate PackagedRelease layout (including automatic toolchain bootstrap script)
     std::filesystem::create_directories(tmp / "runtime", ec);
     std::filesystem::create_directories(tmp / "tools", ec);
+    std::filesystem::create_directories(tmp / "toolchain", ec);
     {
         std::ofstream(tmp / "tools/psp_recomp.exe") << "stub";
         std::ofstream(tmp / "tools/decrypt-prx.exe") << "stub";
+        std::ofstream(tmp / "runtime/libff4_recomp_host.a") << "stub";
+        std::ofstream(tmp / "runtime/libpsprecomp_core.a") << "stub";
+        std::ofstream(tmp / "toolchain/Setup-Toolchain.ps1") << "# stub";
     }
     const auto pkg = ff4_launcher::detect_launcher_paths(tmp);
     require(pkg.mode == ff4_launcher::LayoutMode::PackagedRelease, "expected PackagedRelease layout");
     require(pkg.ini_path == (tmp / "data/ms0/lunarian.ini"), "packaged ini_path mismatch");
     require(pkg.runner_exe == (tmp / "lunarian_runtime.exe"), "packaged runner_exe mismatch");
+    require(pkg.toolchain_script == (tmp / "toolchain/Setup-Toolchain.ps1"), "toolchain_script mismatch");
+    require(pkg.tools_ready(), "tools_ready should succeed when Setup-Toolchain.ps1 is present");
     require(!pkg.runner_ready(), "runner should not be ready before build");
 
     std::filesystem::remove_all(tmp, ec);

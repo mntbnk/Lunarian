@@ -208,10 +208,10 @@ bool LauncherPaths::tools_ready(std::string *missing_out) const {
         return false;
     }
 #if defined(_WIN32)
-    if (find_gpp_exe(devkit_bin).empty()) {
+    if (find_gpp_exe(devkit_bin).empty() && !file_exists(toolchain_script)) {
         if (missing_out) {
             *missing_out =
-                "C++ compiler (g++.exe / w64devkit) not found. Place w64devkit in toolchain/w64devkit or add MinGW g++ to PATH.";
+                "Build tools (g++.exe / toolchain/Setup-Toolchain.ps1) not found. Re-extract the release zip.";
         }
         return false;
     }
@@ -249,8 +249,11 @@ LauncherPaths detect_launcher_paths(const std::filesystem::path &exe_dir,
         p.decrypt_exe = exe_dir / "tools/decrypt-prx.exe";
         p.psp_recomp_exe = exe_dir / "tools/psp_recomp.exe";
         p.runtime_dir = exe_dir / "runtime";
+        p.toolchain_script = exe_dir / "toolchain/Setup-Toolchain.ps1";
         if (dir_exists(exe_dir / "toolchain/w64devkit/bin")) {
             p.devkit_bin = exe_dir / "toolchain/w64devkit/bin";
+        } else if (dir_exists(exe_dir / "tools/w64devkit/bin")) {
+            p.devkit_bin = exe_dir / "tools/w64devkit/bin";
         }
         return p;
     }
@@ -294,6 +297,7 @@ LauncherPaths detect_launcher_paths(const std::filesystem::path &exe_dir,
     p.decrypt_exe = exe_dir / "tools/decrypt-prx.exe";
     p.psp_recomp_exe = exe_dir / "tools/psp_recomp.exe";
     p.runtime_dir = exe_dir / "runtime";
+    p.toolchain_script = exe_dir / "toolchain/Setup-Toolchain.ps1";
     return p;
 }
 
@@ -357,8 +361,32 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         return;
     }
 
-    // Step 1: Extract EBOOT.BIN directly from the user's ISO
-    set_progress(0, 5, "Step 1/4: Extracting EBOOT.BIN", "Reading PSP_GAME/SYSDIR/EBOOT.BIN from your ISO...");
+    std::string tail;
+    DWORD exit_code = 0u;
+
+    // Step 1: Ensure portable build tools are available (auto-download w64devkit if needed)
+    if (find_gpp_exe(paths.devkit_bin).empty()) {
+        set_progress(0, 3, "Downloading portable build tools",
+                     "Fetching verified portable C++ compiler (one-time)...");
+        if (!run_subprocess_sync({L"powershell.exe", L"-NoProfile", L"-ExecutionPolicy", L"Bypass",
+                                  L"-File", paths.toolchain_script.wstring()},
+                                 paths.root_dir, {}, cancel_req_, tail, exit_code)) {
+            fail("Automatic build-tool download failed (exit " + std::to_string(exit_code) + "): " + tail);
+            return;
+        }
+        if (dir_exists(paths.root_dir / "toolchain/w64devkit/bin")) {
+            paths.devkit_bin = paths.root_dir / "toolchain/w64devkit/bin";
+        } else if (dir_exists(paths.root_dir / "tools/w64devkit/bin")) {
+            paths.devkit_bin = paths.root_dir / "tools/w64devkit/bin";
+        }
+        if (find_gpp_exe(paths.devkit_bin).empty()) {
+            fail("Build-tool setup finished, but g++.exe was not found in toolchain/w64devkit/bin.");
+            return;
+        }
+    }
+
+    // Step 2: Extract EBOOT.BIN directly from the user's ISO
+    set_progress(1, 10, "Step 2/5: Extracting EBOOT.BIN", "Reading PSP_GAME/SYSDIR/EBOOT.BIN from your ISO...");
     std::string err;
     if (!extract_iso_file_to_disk(iso_path, "PSP_GAME/SYSDIR/EBOOT.BIN", paths.eboot_path, &err)) {
         fail("ISO extraction failed: " + err);
@@ -369,14 +397,12 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         return;
     }
 
-    // Step 2: Decrypt EBOOT.BIN -> main.elf
-    set_progress(1, 12, "Step 2/4: Decrypting PSP executable", "Running decrypt-prx.exe on local EBOOT.BIN...");
+    // Step 3: Decrypt EBOOT.BIN -> main.elf
+    set_progress(2, 16, "Step 3/5: Decrypting PSP executable", "Running decrypt-prx.exe on local EBOOT.BIN...");
     std::error_code ec;
     if (paths.elf_path.has_parent_path()) {
         std::filesystem::create_directories(paths.elf_path.parent_path(), ec);
     }
-    std::string tail;
-    DWORD exit_code = 0u;
     if (!run_subprocess_sync(
             {paths.decrypt_exe.wstring(), paths.eboot_path.wstring(), paths.elf_path.wstring()},
             paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
@@ -384,8 +410,8 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         return;
     }
 
-    // Step 3: Static recompilation (main.elf -> C++ units)
-    set_progress(2, 18, "Step 3/4: Static recompilation", "Generating C++ translation units with psp_recomp.exe...");
+    // Step 4: Static recompilation (main.elf -> C++ units)
+    set_progress(3, 22, "Step 4/5: Static recompilation", "Generating C++ translation units with psp_recomp.exe...");
     std::filesystem::create_directories(paths.generated_dir, ec);
     if (!run_subprocess_sync({paths.psp_recomp_exe.wstring(), paths.elf_path.wstring(), L"--auto",
                               paths.generated_dir.wstring(), L"0x08804000", L"0x4000"},
@@ -394,7 +420,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         return;
     }
 
-    // Step 4: Compile & Link local ff4_recomp.exe
+    // Step 5: Compile & Link local lunarian_runtime.exe
     if (paths.mode == LayoutMode::PackagedRelease) {
         const auto gpp = find_gpp_exe(paths.devkit_bin);
         if (gpp.empty()) {
@@ -426,7 +452,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
         const unsigned workers = std::min(6u, hw);
         const std::size_t total = sources.size();
-        set_progress(3, 22, "Step 4/4: Compiling recompiled units",
+        set_progress(4, 24, "Step 5/5: Compiling recompiled units",
                      "Compiling 0 / " + std::to_string(total) + " units (" + std::to_string(workers) +
                          " threads)...");
 
@@ -465,8 +491,8 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                         return;
                     }
                     const std::size_t done = done_cnt.fetch_add(1u) + 1u;
-                    const int pct = 22 + static_cast<int>((done * 70u) / total);
-                    set_progress(3, pct, "Step 4/4: Compiling recompiled units",
+                    const int pct = 24 + static_cast<int>((done * 68u) / total);
+                    set_progress(4, pct, "Step 5/5: Compiling recompiled units",
                                  "Compiled " + std::to_string(done) + " / " + std::to_string(total) +
                                      " units...");
                 }
@@ -483,7 +509,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         }
 
         // Write linker response file so we never exceed Windows command-line length limits.
-        set_progress(3, 94, "Step 4/4: Linking lunarian_runtime.exe", "Linking with prebuilt runtime libraries...");
+        set_progress(4, 94, "Step 5/5: Linking lunarian_runtime.exe", "Linking with prebuilt runtime libraries...");
         const auto rsp_path = paths.obj_dir / "link_args.rsp";
         {
             std::ofstream rsp(rsp_path, std::ios::binary | std::ios::trunc);
@@ -504,14 +530,14 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         if (!run_subprocess_sync(
                 {gpp.wstring(), L"-O2", L"-o", paths.runner_exe.wstring(),
                  L"@" + rsp_path.wstring(), L"-Wl,--stack,67108864", L"-luser32", L"-lgdi32",
-                 L"-lwinmm", L"-lmfplat", L"-lole32"},
+                 L"-lshell32", L"-lwinmm", L"-lmfplat", L"-lole32"},
                 paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
             fail("Link failed (exit " + std::to_string(exit_code) + "): " + tail);
             return;
         }
     } else {
         // DevRepo mode: configure + build via CMake
-        set_progress(3, 28, "Step 4/4: Configuring build", "Running CMake configure...");
+        set_progress(4, 30, "Step 5/5: Configuring build", "Running CMake configure...");
         if (!run_subprocess_sync({paths.cmake_exe.wstring(), L"-S", paths.runner_src.wstring(), L"-B",
                                   paths.obj_dir.wstring(), L"-G", L"MinGW Makefiles",
                                   L"-DCMAKE_BUILD_TYPE=Release",
@@ -522,7 +548,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
             return;
         }
         const unsigned jobs = std::min(6u, std::max(1u, std::thread::hardware_concurrency()));
-        set_progress(3, 55, "Step 4/4: Building lunarian_runtime.exe",
+        set_progress(4, 55, "Step 5/5: Building lunarian_runtime.exe",
                      "Compiling and linking runtime (" + std::to_string(jobs) + " threads)...");
         if (!run_subprocess_sync({paths.cmake_exe.wstring(), L"--build", paths.obj_dir.wstring(),
                                   L"--target", L"lunarian_runtime", L"--parallel", std::to_wstring(jobs)},
@@ -539,7 +565,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        progress_.stage_index = 4;
+        progress_.stage_index = 5;
         progress_.percent = 100;
         progress_.stage_title = "Setup complete!";
         progress_.detail = "Launching Final Fantasy IV...";

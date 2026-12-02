@@ -41,6 +41,7 @@ public:
 
     [[nodiscard]] bool consume_persistent_dirty() noexcept;
     [[nodiscard]] bool consume_screenshot_request() noexcept;
+    [[nodiscard]] bool consume_open_saves_request() noexcept;
     [[nodiscard]] bool consume_ge_capture_request() noexcept;
     [[nodiscard]] bool consume_overlay_toggle_request() noexcept;
     [[nodiscard]] bool consume_overlay_cancel_request() noexcept;

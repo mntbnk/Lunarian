@@ -78,17 +78,18 @@ Copy-Item (Join-Path $RepoRoot "external\framework-4\third_party\at3_standalone\
 Copy-Item (Join-Path $RepoRoot "external\pspdecrypt\LICENSE.TXT") `
     (Join-Path $StageDir "licenses\pspdecrypt-GPLv3.txt")
 
-# 4. Optional portable toolchain bootstrap script for players without MinGW g++
+# 4. Portable build-tools setup script (invoked automatically by Lunarian.exe on first run if needed)
 $ToolchainScript = @'
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $url = 'https://github.com/skeeto/w64devkit/releases/download/v2.5.0/w64devkit-x64-2.5.0.7z.exe'
 $expectedSha = '7ac8f55befb93720f048f2c788704543fbc632c0164a8239ecbdefc9559481c5'
 $archive = Join-Path $PSScriptRoot 'w64devkit-x64-2.5.0.7z.exe'
 
 if (-not (Test-Path -LiteralPath $archive)) {
-    Write-Host 'Downloading portable w64devkit (MinGW-w64 C++20 compiler) ...'
-    Invoke-WebRequest -Uri $url -OutFile $archive
+    Write-Host 'Downloading portable build tools (w64devkit v2.5.0) ...'
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
 }
 $actualSha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actualSha -ne $expectedSha) {
@@ -98,7 +99,7 @@ Write-Host 'Extracting w64devkit into toolchain\w64devkit ...'
 & $archive "-o$PSScriptRoot" -y
 if ($LASTEXITCODE -ne 0) { throw 'Self-extraction failed' }
 Remove-Item -Force $archive -ErrorAction SilentlyContinue
-Write-Host 'Toolchain ready! You can now run Lunarian.exe.'
+Write-Host 'Portable build tools ready!'
 '@
 Set-Content -Path (Join-Path $StageDir "toolchain\Setup-Toolchain.ps1") -Value $ToolchainScript -Encoding UTF8
 
@@ -116,24 +117,24 @@ of Final Fantasy IV: The Complete Collection (USA, ULUS-10560).
 
 Quick Start
 -----------
-1. One-time compiler setup (if you do not already have MinGW-w64 g++ on PATH):
-   Right-click toolchain\Setup-Toolchain.ps1 -> "Run with PowerShell"
-   (downloads verified portable w64devkit v2.5.0 into toolchain\w64devkit).
-
+1. Extract this zip anywhere on your PC.
 2. Double-click Lunarian.exe.
-
-3. Click "SELECT ISO & PLAY" and choose your ULUS-10560 .iso file.
-   Lunarian validates your ISO, runs the one-time local recompilation and
-   build (creating your local lunarian_runtime.exe), and launches the game.
-   Every launch after that starts immediately.
+3. Click "SELECT ISO & PLAY" and choose your own ULUS-10560 .iso file.
+   First-time setup automatically downloads portable build tools if needed and
+   builds your game locally; every launch after that is instant.
 
 In-Game Controls
 ----------------
-- R3 (Right Stick Click) / F10 : Open translucent PSP System Menu (Display, Audio, Boosts)
+- R3 (Right Stick Click) / F10 : Open translucent PSP System Menu (Display, Audio, Boosts, Saves)
 - F11 / Alt+Enter              : Toggle Borderless Fullscreen
 - F3                           : Toggle Fast-Forward (2x / 4x / Uncapped)
 - F12                          : Save Screenshot
 - Supports XInput controllers and keyboard (Arrows/WASD, Z/Enter, X/Backspace)
+
+Saves & Config
+--------------
+- Saves : data\ms0\PSP\SAVEDATA\ (also accessible via "Open Saves Folder" in the launcher or R3 menu)
+- Config: data\ms0\lunarian.ini
 
 Licenses
 --------

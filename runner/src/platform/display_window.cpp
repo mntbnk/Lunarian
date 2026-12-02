@@ -85,6 +85,7 @@ enum MenuCommand : UINT {
     kCmdEmuFastToggle = 1215,
     kCmdEmuScreenshot = 1220,
     kCmdEmuCaptureGe = 1221,
+    kCmdEmuOpenSaves = 1222,
     kCmdEmuExit = 1299,
 };
 
@@ -173,6 +174,7 @@ HMENU create_menu_bar() {
     AppendMenuA(emu, MF_STRING, kCmdEmuFastToggle, "Toggle &Fast-Forward\tF3");
     AppendMenuA(emu, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(emu, MF_STRING, kCmdEmuScreenshot, "Save &Screenshot\tF12");
+    AppendMenuA(emu, MF_STRING, kCmdEmuOpenSaves, "Open &Saves Folder");
     AppendMenuA(emu, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(emu, MF_STRING, kCmdEmuExit, "E&xit\tEsc");
     AppendMenuA(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(emu), "&Emulation");
@@ -207,6 +209,7 @@ struct DisplayWindow::Impl {
     std::atomic<std::uint64_t> opts_version{1u};
     std::atomic<bool> persistent_dirty{false};
     std::atomic<std::uint32_t> screenshot_requests{0u};
+    std::atomic<std::uint32_t> open_saves_requests{0u};
     std::atomic<std::uint32_t> ge_capture_requests{0u};
     std::atomic<std::uint32_t> overlay_toggle_requests{0u};
     std::atomic<std::uint32_t> overlay_cancel_requests{0u};
@@ -439,6 +442,9 @@ struct DisplayWindow::Impl {
                 break;
             case kCmdEmuScreenshot:
                 screenshot_requests.fetch_add(1u, std::memory_order_relaxed);
+                break;
+            case kCmdEmuOpenSaves:
+                open_saves_requests.fetch_add(1u, std::memory_order_relaxed);
                 break;
             case kCmdEmuCaptureGe:
                 ge_capture_requests.fetch_add(1u, std::memory_order_relaxed);
@@ -846,6 +852,17 @@ bool DisplayWindow::consume_screenshot_request() noexcept {
     return false;
 }
 
+bool DisplayWindow::consume_open_saves_request() noexcept {
+    if (!impl_) return false;
+    std::uint32_t cur = impl_->open_saves_requests.load(std::memory_order_acquire);
+    while (cur > 0u) {
+        if (impl_->open_saves_requests.compare_exchange_weak(cur, cur - 1u, std::memory_order_acq_rel)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool DisplayWindow::consume_ge_capture_request() noexcept {
     if (!impl_) return false;
     std::uint32_t cur = impl_->ge_capture_requests.load(std::memory_order_acquire);
@@ -1012,6 +1029,7 @@ void DisplayWindow::set_ge_capture_enabled(bool) noexcept {}
 void DisplayWindow::request_close() {}
 bool DisplayWindow::consume_persistent_dirty() noexcept { return false; }
 bool DisplayWindow::consume_screenshot_request() noexcept { return false; }
+bool DisplayWindow::consume_open_saves_request() noexcept { return false; }
 bool DisplayWindow::consume_ge_capture_request() noexcept { return false; }
 bool DisplayWindow::consume_overlay_toggle_request() noexcept { return false; }
 bool DisplayWindow::consume_overlay_cancel_request() noexcept { return false; }

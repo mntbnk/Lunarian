@@ -359,6 +359,7 @@ int ff4_runner_main(int argc, char **argv) {
         profile_opts.trace_kernel = cli.trace_kernel;
         profile_opts.trace_io = cli.trace_io;
         profile_opts.media = cli.media;
+        profile_opts.media.ms0_dir = cli.ms0_path;
         if (profile_opts.media.windowed && profile_opts.media.options_ini_path.empty()) {
             profile_opts.media.options_ini_path = cli.ms0_path / "lunarian.ini";
         }

@@ -345,7 +345,7 @@ std::uint32_t OverlayMenu::item_count(OverlayTab tab) const noexcept {
     case OverlayTab::Boosts:
         return 4u; // Fast-Forward, Random Encounters, EXP Multiplier, Gil Multiplier
     case OverlayTab::System:
-        return 4u; // Resume, Screenshot, Reset Defaults, Quit
+        return 5u; // Resume, Screenshot, Open Saves Folder, Reset Defaults, Quit
     default:
         return 0u;
     }
@@ -508,7 +508,11 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.request_screenshot = true;
             res.toast_message = "Screenshot saved";
             break;
-        case 2u: { // Reset to Authentic PSP Defaults
+        case 2u: // Open Saves Folder
+            res.request_open_saves = true;
+            res.toast_message = "Opened saves folder";
+            break;
+        case 3u: { // Reset to Authentic PSP Defaults
             const bool prev_fs = opts.fullscreen;
             const std::uint32_t prev_scale = opts.scale;
             opts.reset_authentic_defaults();
@@ -519,7 +523,7 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.toast_message = "Restored authentic PSP defaults";
             break;
         }
-        case 3u: // Quit
+        case 4u: // Quit
             open_ = false;
             res.close_overlay = true;
             res.request_quit = true;
@@ -750,8 +754,9 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
     case OverlayTab::System: {
         draw_row_shell(0, "Resume Game", "[A / Enter]", false, false, 0);
         draw_row_shell(1, "Take Screenshot", "[F12]", false, false, 0);
-        draw_row_shell(2, "Reset to Authentic PSP", "[Defaults]", false, false, 0);
-        draw_row_shell(3, "Quit Lunarian", "[Exit]", false, false, 0);
+        draw_row_shell(2, "Open Saves Folder", "[Explorer]", false, false, 0);
+        draw_row_shell(3, "Reset to Authentic PSP", "[Defaults]", false, false, 0);
+        draw_row_shell(4, "Quit Lunarian", "[Exit]", false, false, 0);
         break;
     }
     default:

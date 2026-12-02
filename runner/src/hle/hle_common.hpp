@@ -94,6 +94,7 @@ struct MediaOptions {
     bool gil_mult_set{false};
     platform::RewardMultiplier gil_mult{platform::RewardMultiplier::Normal};
     std::filesystem::path options_ini_path; // loaded/saved ONLY when windowed == true
+    std::filesystem::path ms0_dir;          // Memory Stick root (for Open Saves Folder)
     std::filesystem::path screenshot_dir{"local/screenshots"};
     std::filesystem::path dump_overlay_preview_path; // optional headless PNG preview of R3 overlay
     bool enable_ge_capture{false}; // dev-only F9 GE trace capture (disabled in normal player UI)

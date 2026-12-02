@@ -27,10 +27,11 @@ struct LauncherPaths {
     std::filesystem::path runner_exe;
     std::filesystem::path decrypt_exe;
     std::filesystem::path psp_recomp_exe;
-    std::filesystem::path runtime_dir;  // packaged prebuilt libs + headers
-    std::filesystem::path devkit_bin;   // w64devkit/bin (or empty if g++ is on PATH)
-    std::filesystem::path cmake_exe;    // used in DevRepo mode
-    std::filesystem::path runner_src;   // used in DevRepo mode
+    std::filesystem::path runtime_dir;      // packaged prebuilt libs + headers
+    std::filesystem::path devkit_bin;       // w64devkit/bin (or empty if g++ is on PATH)
+    std::filesystem::path toolchain_script; // toolchain/Setup-Toolchain.ps1 (PackagedRelease)
+    std::filesystem::path cmake_exe;        // used in DevRepo mode
+    std::filesystem::path runner_src;       // used in DevRepo mode
 
     [[nodiscard]] bool runner_ready() const;
     [[nodiscard]] bool tools_ready(std::string *missing_out = nullptr) const;
@@ -43,7 +44,7 @@ struct SetupProgress {
     bool running{false};
     bool finished{false};
     bool succeeded{false};
-    int stage_index{0}; // 0=Extract, 1=Decrypt, 2=Recompile, 3=Compile&Link
+    int stage_index{0}; // 0=Tools, 1=Extract, 2=Decrypt, 3=Recompile, 4=Compile&Link
     int percent{0};     // 0..100
     std::string stage_title;
     std::string detail;

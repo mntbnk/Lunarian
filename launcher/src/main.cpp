@@ -92,9 +92,9 @@ int main(int argc, char **argv) {
         } else if (preview_screen == "setup") {
             model.screen = ff4_launcher::LauncherScreen::Setup;
             model.setup_progress.running = true;
-            model.setup_progress.stage_index = 3;
+            model.setup_progress.stage_index = 4;
             model.setup_progress.percent = 64;
-            model.setup_progress.stage_title = "Step 4/4: Compiling recompiled units";
+            model.setup_progress.stage_title = "Step 5/5: Compiling recompiled units";
             model.setup_progress.detail = "Compiled 120 / 189 units...";
         } else {
             model.screen = ff4_launcher::LauncherScreen::Home;

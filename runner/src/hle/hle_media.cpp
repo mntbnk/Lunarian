@@ -31,6 +31,7 @@
 #endif
 #include <windows.h>
 #include <mmsystem.h>
+#include <shellapi.h>
 #endif
 
 namespace ff4_runner {
@@ -318,6 +319,28 @@ void save_live_screenshot(DisplayState &d, std::uint32_t width, std::uint32_t he
     }
 }
 
+void open_live_saves_folder(DisplayState &d) {
+#if defined(_WIN32)
+    // Exit borderless fullscreen transiently so Explorer opens visibly in front.
+    if (d.options.windowed && d.window.active() && d.live_opts.fullscreen) {
+        d.live_opts.fullscreen = false;
+        d.window.apply_options(d.live_opts, false, true, false);
+        d.live_opts_version = d.window.options_version();
+    }
+    const std::filesystem::path ms0_root =
+        !d.options.ms0_dir.empty()
+            ? d.options.ms0_dir
+            : (!d.options.options_ini_path.empty() ? d.options.options_ini_path.parent_path()
+                                                   : std::filesystem::path("local/runner-ms0"));
+    const std::filesystem::path save_dir = ms0_root / "PSP/SAVEDATA";
+    std::error_code ec;
+    std::filesystem::create_directories(save_dir, ec);
+    ShellExecuteW(nullptr, L"open", save_dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    (void)d;
+#endif
+}
+
 void sync_live_options(DisplayState &d) {
     if (!d.options.windowed || !d.window.active()) return;
     const std::uint64_t ver = d.window.options_version();
@@ -380,6 +403,12 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
             toast_until = now + std::chrono::seconds(2);
             needs_redraw = true;
         }
+        while (d.window.consume_open_saves_request()) {
+            open_live_saves_folder(d);
+            toast = "Opened saves folder";
+            toast_until = now + std::chrono::seconds(2);
+            needs_redraw = true;
+        }
 
         if (!toast.empty() && now >= toast_until) {
             toast.clear();
@@ -437,6 +466,9 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
             }
             if (res.request_screenshot) {
                 save_live_screenshot(d, width, height);
+            }
+            if (res.request_open_saves) {
+                open_live_saves_folder(d);
             }
             if (!res.toast_message.empty()) {
                 toast = res.toast_message;
@@ -530,6 +562,9 @@ void present_current_framebuffer() {
             d.window.present_rgba(d.rgba_scratch, desc.width, desc.height);
             while (d.window.consume_screenshot_request()) {
                 save_live_screenshot(d, desc.width, desc.height);
+            }
+            while (d.window.consume_open_saves_request()) {
+                open_live_saves_folder(d);
             }
         }
         // Only run FNV-1a/pixel summary when dumping frames (skip on live --window frames for speed).
@@ -717,6 +752,9 @@ void present_current_framebuffer() {
             sync_live_options(d);
             while (d.window.consume_screenshot_request()) {
                 save_live_screenshot(d, desc.width, desc.height);
+            }
+            while (d.window.consume_open_saves_request()) {
+                open_live_saves_folder(d);
             }
         }
         platform::audio_output_set_paused(false);

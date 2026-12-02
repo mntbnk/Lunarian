@@ -190,7 +190,7 @@ endif()
 add_executable(lunarian_runtime src/runner_entry_stub.cpp)
 target_link_libraries(lunarian_runtime PRIVATE ff4_recomp_host ff4_recomp_generated)
 if(WIN32)
-    target_link_libraries(lunarian_runtime PRIVATE user32 gdi32 winmm mfplat ole32)
+    target_link_libraries(lunarian_runtime PRIVATE user32 gdi32 shell32 winmm mfplat ole32)
 endif()
 
 if(MSVC)

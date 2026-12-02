@@ -181,8 +181,8 @@ constexpr RectI kSettingsResetBtn{68, 428, 286, 40};
 constexpr RectI kSettingsBackBtn{712, 428, 180, 40};
 constexpr RectI kVolumeBarRect{590, 189, 210, 24};
 
-constexpr RectI kSetupModal{150, 114, 660, 318};
-constexpr RectI kSetupActionBtn{380, 376, 200, 38};
+constexpr RectI kSetupModal{150, 98, 660, 350};
+constexpr RectI kSetupActionBtn{380, 394, 200, 38};
 
 constexpr EmulationSpeed step_speed(EmulationSpeed cur, int dir) noexcept {
     constexpr std::array<EmulationSpeed, 4> kOrder = {
@@ -519,7 +519,7 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
         cv.draw_glass_panel(kSetupModal, bgra(16, 38, 92, 244), bgra(7, 18, 48, 246), col_silver,
                             col_inner);
         // Progress bar track
-        const RectI bar{kSetupModal.x + 36, kSetupModal.y + 206, kSetupModal.w - 72, 20};
+        const RectI bar{kSetupModal.x + 36, kSetupModal.y + 230, kSetupModal.w - 72, 20};
         cv.fill_rect(bar.x, bar.y, bar.w, bar.h, bgra(10, 22, 54, 240));
         cv.stroke_rect(bar.x, bar.y, bar.w, bar.h, col_inner);
         const int fill_w = (bar.w - 4) * std::clamp(model.setup_progress.percent, 0, 100) / 100;
@@ -693,19 +693,20 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
     }
 
     if (model.screen == LauncherScreen::Setup) {
-        draw_text_gdi(hdc, fonts.heading, {kSetupModal.x + 28, kSetupModal.y + 20, 600, 26},
+        draw_text_gdi(hdc, fonts.heading, {kSetupModal.x + 28, kSetupModal.y + 18, 600, 26},
                       "ONE-TIME LOCAL SETUP", rgb_cyan);
-        const std::array<const char *, 4> steps = {
-            "1. Extract EBOOT.BIN from your ISO",
-            "2. Decrypt PSP executable (decrypt-prx.exe)",
-            "3. Static recompilation (psp_recomp.exe)",
-            "4. Compile and link local lunarian_runtime.exe",
+        const std::array<const char *, 5> steps = {
+            "1. Prepare portable build tools",
+            "2. Extract EBOOT.BIN from your ISO",
+            "3. Decrypt PSP executable (decrypt-prx.exe)",
+            "4. Static recompilation (psp_recomp.exe)",
+            "5. Compile and link local lunarian_runtime.exe",
         };
-        for (int s = 0; s < 4; ++s) {
+        for (int s = 0; s < 5; ++s) {
             const bool done = model.setup_progress.stage_index > s || model.setup_progress.succeeded;
             const bool cur = model.setup_progress.running && model.setup_progress.stage_index == s;
             const std::string prefix = done ? "[OK]  " : (cur ? "[>>]  " : "[  ]  ");
-            draw_text_gdi(hdc, fonts.body, {kSetupModal.x + 38, kSetupModal.y + 62 + s * 30, 580, 24},
+            draw_text_gdi(hdc, fonts.body, {kSetupModal.x + 38, kSetupModal.y + 54 + s * 28, 580, 24},
                           prefix + steps[static_cast<std::size_t>(s)],
                           done ? rgb_green : (cur ? rgb_gold : rgb_muted));
         }
@@ -714,13 +715,13 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
                                        ? model.setup_progress.error
                                        : (model.setup_progress.stage_title + "  —  " +
                                           model.setup_progress.detail);
-        draw_text_gdi(hdc, fonts.small, {kSetupModal.x + 36, kSetupModal.y + 236, kSetupModal.w - 72, 22},
+        draw_text_gdi(hdc, fonts.small, {kSetupModal.x + 36, kSetupModal.y + 258, kSetupModal.w - 72, 22},
                       shorten_middle(detail, 86u),
                       model.setup_progress.error.empty() ? rgb_white : rgb_error);
 
         char pct_buf[16];
         std::snprintf(pct_buf, sizeof(pct_buf), "%d%%", model.setup_progress.percent);
-        draw_text_gdi(hdc, fonts.small, {kSetupModal.x + 36, kSetupModal.y + 184, kSetupModal.w - 72, 20},
+        draw_text_gdi(hdc, fonts.small, {kSetupModal.x + 36, kSetupModal.y + 206, kSetupModal.w - 72, 20},
                       pct_buf, rgb_cyan, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
         draw_text_gdi(hdc, fonts.button, kSetupActionBtn,

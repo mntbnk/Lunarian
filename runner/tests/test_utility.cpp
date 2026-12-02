@@ -239,14 +239,17 @@ void test_overlay_menu_navigation_and_render() {
     const std::uint8_t center_r = static_cast<std::uint8_t>(center & 0xFFu);
     require(center_b > center_r, "overlay panel midnight-blue tone missing");
 
-    // System tab: Resume, Screenshot, Reset Defaults, Quit
+    // System tab: Resume, Screenshot, Open Saves Folder, Reset Defaults, Quit
     (void)menu.handle_input(OverlayInput::kNextTab, opts);
-    require(menu.active_tab() == OverlayTab::System && menu.current_item_count() == 4u,
+    require(menu.active_tab() == OverlayTab::System && menu.current_item_count() == 5u,
             "RB tab switch to System failed");
     (void)menu.handle_input(OverlayInput::kDown, opts); // 1: Screenshot
     res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(res.request_screenshot && menu.is_open(), "System Screenshot action failed");
-    (void)menu.handle_input(OverlayInput::kDown, opts); // 2: Reset Defaults
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 2: Open Saves Folder
+    res = menu.handle_input(OverlayInput::kConfirm, opts);
+    require(res.request_open_saves && menu.is_open(), "System Open Saves Folder action failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 3: Reset Defaults
     res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(!opts.has_active_boosts() && opts.volume == 100 && !opts.fullscreen && res.persistent_changed,
             "System Reset Defaults failed");

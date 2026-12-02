@@ -18,12 +18,10 @@ All settings default to **100% authentic PSP behavior** with zero gameplay modif
 
 ## Quick Start (Players)
 
-1. Download and extract a Windows release zip (`Lunarian-v*-win64.zip`).
-2. If you do not already have MinGW-w64 `g++` on your `PATH`, right-click `toolchain\Setup-Toolchain.ps1` and choose **Run with PowerShell** (downloads the verified portable `w64devkit` compiler into `toolchain\w64devkit`).
-3. Double-click **`Lunarian.exe`**.
-4. Click **Select ISO & Play** and choose your own `ULUS-10560` `.iso` file.
-   - Lunarian verifies the ISO, loads `PSP_GAME/PIC1.PNG` directly from your ISO as its backdrop, runs the one-time local decryption, static recompilation, and link step to build your local `lunarian_runtime.exe`, and starts the game.
-   - Every launch after that opens the game immediately.
+1. Download and extract `Lunarian-v*-win64.zip`.
+2. Double-click **`Lunarian.exe`**.
+3. Click **Select ISO & Play** and choose your own `ULUS-10560` `.iso` file.
+   - First-time setup automatically downloads portable build tools if needed, verifies your ISO (loading `PIC1.PNG` directly from it as the launcher backdrop), and builds your local game executable. Every launch after that opens the game immediately.
 
 ## Quick Start (Developers)
 
