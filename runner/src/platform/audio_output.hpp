@@ -90,6 +90,21 @@ private:
     std::uint64_t next_output_position_{};
 };
 
+// Transparent C1 soft-limiter for the final host DAC mix: bit-exact passthrough
+// within [-28672, +28672] (87.5% full scale), smoothly saturating peaks above that
+// into [-32767, +32767] so concurrent BGM + loud SAS SFX never hard-clip crackle.
+[[nodiscard]] inline std::int16_t soft_limit_s16(std::int32_t value) noexcept {
+    constexpr std::int64_t kKnee = 28672;
+    constexpr std::int64_t kHead = 4095;
+    if (value >= -kKnee && value <= kKnee) return static_cast<std::int16_t>(value);
+    if (value > kKnee) {
+        const std::int64_t over = static_cast<std::int64_t>(value) - kKnee;
+        return static_cast<std::int16_t>(kKnee + (over * kHead) / (over + kHead));
+    }
+    const std::int64_t over = -kKnee - static_cast<std::int64_t>(value);
+    return static_cast<std::int16_t>(-kKnee - (over * kHead) / (over + kHead));
+}
+
 // Enable or disable real host WinMM audio playback (enabled when --window is active;
 // silent/no-op when headless).
 void audio_output_set_enabled(bool enabled);

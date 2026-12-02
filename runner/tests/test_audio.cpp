@@ -237,6 +237,115 @@ void test_audio_volume_and_mute_state() {
     audio_output_set_volume(100);
 }
 
+void test_sas_spu_noise_clock_and_pitch_independence() {
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kOutA = 0x08930000u;
+    constexpr std::uint32_t kOutB = 0x08931000u;
+
+    // Two SAS instances configured with identical noise clock (48) but vastly different pitch
+    // (0x0400 vs 0x4000) must produce bit-identical output because PSP SPU noise ignores pitch.
+    ff4_runner::audio::SasEngine sas_a;
+    ff4_runner::audio::SasEngine sas_b;
+    require(sas_a.init(128u, 32u, 0u, 44100u) == 0u, "sas_a init failed");
+    require(sas_b.init(128u, 32u, 0u, 44100u) == 0u, "sas_b init failed");
+    require(sas_a.set_voice_noise(0u, 48u) == 0u && sas_b.set_voice_noise(0u, 48u) == 0u, "set_voice_noise failed");
+    require(sas_a.set_pitch(0u, 0x0400u) == 0u && sas_b.set_pitch(0u, 0x4000u) == 0u, "set_pitch failed");
+    require(sas_a.key_on(0u) == 0u && sas_b.key_on(0u) == 0u, "noise key_on failed");
+    require(sas_a.render(mem, kOutA, false, 0, 0) == 0u, "sas_a noise render failed");
+    require(sas_b.render(mem, kOutB, false, 0, 0) == 0u, "sas_b noise render failed");
+
+    std::size_t changes_hi = 0u;
+    std::int16_t prev = 0;
+    for (std::uint32_t f = 33u; f < 128u; ++f) {
+        const auto a = std::bit_cast<std::int16_t>(mem.load16(kOutA + f * 4u));
+        const auto b = std::bit_cast<std::int16_t>(mem.load16(kOutB + f * 4u));
+        require(a == b, "PSP SAS noise output should be independent of voice pitch");
+        if (f > 33u && a != prev) ++changes_hi;
+        prev = a;
+    }
+    require(changes_hi > 10u, "high-clock SPU noise should vary across grain");
+
+    // Low noise clock (0) has reload=0x20000, step=4 -> stays steady across a 128-frame grain.
+    ff4_runner::audio::SasEngine sas_lo;
+    require(sas_lo.init(128u, 32u, 0u, 44100u) == 0u, "sas_lo init failed");
+    require(sas_lo.set_voice_noise(0u, 0u) == 0u && sas_lo.key_on(0u) == 0u, "low-clock noise setup failed");
+    require(sas_lo.render(mem, kOutA, false, 0, 0) == 0u, "low-clock noise render failed");
+    std::size_t changes_lo = 0u;
+    const auto first_lo = std::bit_cast<std::int16_t>(mem.load16(kOutA + 33u * 4u));
+    for (std::uint32_t f = 34u; f < 128u; ++f) {
+        const auto s = std::bit_cast<std::int16_t>(mem.load16(kOutA + f * 4u));
+        if (s != first_lo) ++changes_lo;
+    }
+    require(changes_lo <= 1u, "low-clock SPU noise should update much more slowly than high-clock");
+}
+
+void test_sas_pitch_sweep_continuity_and_last_sample() {
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kRamp = 0x08932000u;
+    constexpr std::uint32_t kShort = 0x08933000u;
+    constexpr std::uint32_t kOut = 0x08934000u;
+
+    // Linearly rising PCM ramp: sweeping pitch across 0x1000 must stay monotonically non-decreasing.
+    for (std::uint32_t i = 0u; i < 512u; ++i) {
+        mem.store16(kRamp + i * 2u, std::bit_cast<std::uint16_t>(static_cast<std::int16_t>(i * 40u)));
+    }
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+    require(sas.set_voice_pcm(0u, kRamp, 512u, -1) == 0u, "set_voice_pcm ramp failed");
+    require(sas.set_pitch(0u, 0x0FFCu) == 0u, "set_pitch 0x0FFC failed");
+    require(sas.key_on(0u) == 0u, "ramp key_on failed");
+
+    std::int16_t prev = -32768;
+    const std::uint32_t pitches[3] = {0x0FFCu, 0x1000u, 0x1004u};
+    for (int g = 0; g < 3; ++g) {
+        require(sas.set_pitch(0u, pitches[g]) == 0u, "pitch sweep set_pitch failed");
+        require(sas.render(mem, kOut, false, 0, 0) == 0u, "pitch sweep render failed");
+        const std::uint32_t start_f = (g == 0) ? 33u : 0u;
+        for (std::uint32_t f = start_f; f < 64u; ++f) {
+            const auto cur = std::bit_cast<std::int16_t>(mem.load16(kOut + f * 4u));
+            require(cur >= prev, "pitch sweep across 0x1000 produced backward sample discontinuity");
+            prev = cur;
+        }
+    }
+
+    // 2-sample PCM clip [1000, 2000] at half speed (pitch = 0x0800):
+    // frame 33 = 1000 (attack reaches max at end of frame 32 -> 1000 at frame 33 after 1 step? Let's test after delay!)
+    // Actually: frame 32 has env=0, emits 0 and advances phase to 0x800; frame 33 has env=max and frac=0x800 -> 1500;
+    // frame 34 advances to sample 1 (2000) -> 2000; frame 35 -> 2000; frame 36 -> voice ended (0)!
+    mem.store16(kShort + 0u, std::bit_cast<std::uint16_t>(std::int16_t{1000}));
+    mem.store16(kShort + 2u, std::bit_cast<std::uint16_t>(std::int16_t{2000}));
+    ff4_runner::audio::SasEngine sas2;
+    require(sas2.init(64u, 32u, 0u, 44100u) == 0u, "sas2 init failed");
+    require(sas2.set_voice_pcm(0u, kShort, 2u, -1) == 0u, "set_voice_pcm short failed");
+    require(sas2.set_pitch(0u, 0x0800u) == 0u, "set_pitch 0x0800 failed");
+    require(sas2.key_on(0u) == 0u, "short key_on failed");
+    require(sas2.render(mem, kOut, false, 0, 0) == 0u, "short render failed");
+
+    const auto s33 = std::bit_cast<std::int16_t>(mem.load16(kOut + 33u * 4u));
+    const auto s34 = std::bit_cast<std::int16_t>(mem.load16(kOut + 34u * 4u));
+    const auto s35 = std::bit_cast<std::int16_t>(mem.load16(kOut + 35u * 4u));
+    const auto s36 = std::bit_cast<std::int16_t>(mem.load16(kOut + 36u * 4u));
+    require(s33 == 1500 && s34 == 2000 && s35 == 2000 && s36 == 0,
+            "half-speed 2-sample PCM interpolation or end-of-stream mismatch");
+    require((sas2.end_flag() & 1u) != 0u, "finite 2-sample PCM voice should end after final sample");
+}
+
+void test_audio_soft_limiter_passthrough_and_headroom() {
+    using ff4_runner::platform::soft_limit_s16;
+    for (std::int32_t v = -28672; v <= 28672; v += 257) {
+        require(soft_limit_s16(v) == v, "soft_limit_s16 must be bit-exact within [-28672, +28672]");
+    }
+    require(soft_limit_s16(28672) == 28672 && soft_limit_s16(-28672) == -28672,
+            "soft_limit_s16 knee boundary mismatch");
+    const std::int32_t p1 = soft_limit_s16(32767);
+    const std::int32_t p2 = soft_limit_s16(48000);
+    const std::int32_t p3 = soft_limit_s16(200000);
+    require(p1 > 28672 && p1 < p2 && p2 < p3 && p3 <= 32767,
+            "soft_limit_s16 must saturate smoothly and monotonically above knee");
+    require(soft_limit_s16(-48000) == -p2 && soft_limit_s16(-200000) == -p3,
+            "soft_limit_s16 must be odd-symmetric");
+}
+
 } // namespace
 
 int main() {
@@ -246,6 +355,9 @@ int main() {
         test_atrac3plus_riff_and_standalone_decoder();
         test_streaming_resampler_continuity();
         test_audio_volume_and_mute_state();
+        test_sas_spu_noise_clock_and_pitch_independence();
+        test_sas_pitch_sweep_continuity_and_last_sample();
+        test_audio_soft_limiter_passthrough_and_headroom();
         std::cout << "All Phase C/H audio unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

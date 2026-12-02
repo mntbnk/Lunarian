@@ -56,6 +56,13 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
     case 0x02u: // IADDR
         ge.index_address = ge.relative_address(data);
         break;
+    case 0x17u: ge.lighting_enabled = (data & 1u) != 0u; break;
+    case 0x18u:
+    case 0x19u:
+    case 0x1Au:
+    case 0x1Bu:
+        ge.light_enabled[cmd - 0x18u] = (data & 1u) != 0u;
+        break;
     case 0x1Du: ge.cull_enabled = (data & 1u) != 0u; break;
     case 0x1Eu: ge.texture.enabled = (data & 1u) != 0u; break;
     case 0x1Fu: ge.fog_enabled = (data & 1u) != 0u; break;
@@ -64,9 +71,13 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
     case 0x22u: ge.alpha_test_enabled = (data & 1u) != 0u; break;
     case 0x23u: ge.depth_test_enabled = (data & 1u) != 0u; break;
     case 0x24u: ge.stencil_test_enabled = (data & 1u) != 0u; break;
+    case 0x25u: ge.antialias_enabled = (data & 1u) != 0u; break;
     case 0x27u: ge.color_test_enabled = (data & 1u) != 0u; break;
     case 0x28u: ge.logic_op_enabled = (data & 1u) != 0u; break;
     case 0x50u: ge.shade_gouraud = (data & 1u) != 0u; break;
+    case 0x51u: ge.reverse_normal = (data & 1u) != 0u; break;
+    case 0x53u: ge.material_update = data & 7u; break;
+    case 0x54u: ge.material_emissive = data & 0x00FFFFFFu; break;
     case 0x2Au: ge.bone_cursor = data & 0x7Fu; break;
     case 0x2Bu:
         if (ge.bone_cursor < ge.bones.size()) ge.bones[ge.bone_cursor] = decode_float24(data);
@@ -105,7 +116,61 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
     case 0x4Cu: ge.offset_x = static_cast<float>(data & 0xFFFFu) / 16.0f; break;
     case 0x4Du: ge.offset_y = static_cast<float>(data & 0xFFFFu) / 16.0f; break;
     case 0x55u: ge.material_ambient = (ge.material_ambient & 0xFF000000u) | (data & 0x00FFFFFFu); break;
+    case 0x56u: ge.material_diffuse = data & 0x00FFFFFFu; break;
+    case 0x57u: ge.material_specular = data & 0x00FFFFFFu; break;
     case 0x58u: ge.material_ambient = (ge.material_ambient & 0x00FFFFFFu) | ((data & 0xFFu) << 24u); break;
+    case 0x5Bu: ge.material_specular_coef = decode_float24(data); break;
+    case 0x5Cu: ge.ambient_color = data & 0x00FFFFFFu; break;
+    case 0x5Du: ge.ambient_alpha = data & 0xFFu; break;
+    case 0x5Eu: ge.light_separate_specular = (data & 1u) != 0u; break;
+    case 0x5Fu:
+    case 0x60u:
+    case 0x61u:
+    case 0x62u:
+        ge.light_type[cmd - 0x5Fu] = data;
+        break;
+    case 0x63u: case 0x64u: case 0x65u:
+    case 0x66u: case 0x67u: case 0x68u:
+    case 0x69u: case 0x6Au: case 0x6Bu:
+    case 0x6Cu: case 0x6Du: case 0x6Eu: {
+        const std::uint32_t idx = cmd - 0x63u;
+        ge.light_pos[idx / 3u][idx % 3u] = decode_float24(data);
+        break;
+    }
+    case 0x6Fu: case 0x70u: case 0x71u:
+    case 0x72u: case 0x73u: case 0x74u:
+    case 0x75u: case 0x76u: case 0x77u:
+    case 0x78u: case 0x79u: case 0x7Au: {
+        const std::uint32_t idx = cmd - 0x6Fu;
+        ge.light_dir[idx / 3u][idx % 3u] = decode_float24(data);
+        break;
+    }
+    case 0x7Bu: case 0x7Cu: case 0x7Du:
+    case 0x7Eu: case 0x7Fu: case 0x80u:
+    case 0x81u: case 0x82u: case 0x83u:
+    case 0x84u: case 0x85u: case 0x86u: {
+        const std::uint32_t idx = cmd - 0x7Bu;
+        ge.light_att[idx / 3u][idx % 3u] = decode_float24(data);
+        break;
+    }
+    case 0x87u: case 0x88u: case 0x89u: case 0x8Au:
+        ge.light_spot_exp[cmd - 0x87u] = decode_float24(data);
+        break;
+    case 0x8Bu: case 0x8Cu: case 0x8Du: case 0x8Eu:
+        ge.light_spot_cutoff[cmd - 0x8Bu] = decode_float24(data);
+        break;
+    case 0x8Fu: case 0x90u: case 0x91u:
+    case 0x92u: case 0x93u: case 0x94u:
+    case 0x95u: case 0x96u: case 0x97u:
+    case 0x98u: case 0x99u: case 0x9Au: {
+        const std::uint32_t idx = cmd - 0x8Fu;
+        const std::uint32_t light = idx / 3u;
+        const std::uint32_t comp = idx % 3u;
+        if (comp == 0u) ge.light_ambient[light] = data & 0x00FFFFFFu;
+        else if (comp == 1u) ge.light_diffuse[light] = data & 0x00FFFFFFu;
+        else ge.light_specular[light] = data & 0x00FFFFFFu;
+        break;
+    }
     case 0x9Bu: ge.cull_cw = (data & 1u) != 0u; break;
     case 0x9Cu:
         ge.fb_address = resolve_ge_address((ge.fb_address & 0xFF000000u) | (data & 0x00FFFFFFu));
@@ -279,7 +344,7 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
             std::FILE *trace_out = ge.trace_stream != nullptr ? ge.trace_stream : stderr;
             std::fprintf(trace_out,
                          "[ge] pc=%08X cmd=%02X data=%06X fb=%08X/%u/%u vtype=%06X va=%08X ia=%08X "
-                         "mat=%08X clr=%d/%X cull=%d/%d z=%d/%u/w%d a=%d/%u/%02X/%02X lt=%d fog=%d "
+                         "mat=%08X clr=%d/%X cull=%d/%d z=%d/%u/w%d a=%d/%u/%02X/%02X lt=%d aa=%d fog=%d "
                          "tmap=%X clut=%06X dith=%d msk=%08X "
                          "tex=%d(%08X,%u,%ux%u/%u,swz=%d,fn=%u,tcc=%d,flt=%u/%u) "
                          "blend=%d(%u,%u,%u,fa=%06X,fb=%06X) st=%d(%u,%02X,%02X,op=%u/%u/%u)\n",
@@ -290,7 +355,7 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
                          ge.cull_enabled ? 1 : 0, ge.cull_cw ? 1 : 0,
                          ge.depth_test_enabled ? 1 : 0, ge.depth_func, ge.depth_write_enabled ? 1 : 0,
                          ge.alpha_test_enabled ? 1 : 0, ge.alpha_func, ge.alpha_ref, ge.alpha_mask,
-                         (ge.regs[0x17u] & 1u) != 0u ? 1 : 0, (ge.regs[0x1Fu] & 1u) != 0u ? 1 : 0,
+                         ge.lighting_enabled ? 1 : 0, ge.antialias_enabled ? 1 : 0, ge.fog_enabled ? 1 : 0,
                          ge.regs[0xC0u] & 0xFFFFu, ge.regs[0xC5u],
                          ge.dither_enabled ? 1 : 0, ge.color_write_mask,
                          ge.texture.enabled ? 1 : 0, ge.texture.address, static_cast<unsigned>(ge.texture.format),

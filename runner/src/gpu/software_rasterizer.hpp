@@ -112,9 +112,32 @@ struct GeContext {
     std::uint32_t material_ambient{0xFFFFFFFFu};
     std::uint32_t color_write_mask{0u}; // PMSKC | (PMSKA << 24); 1 = masked (protected)
     bool shade_gouraud{true};
+    bool antialias_enabled{false};
     bool bbox_visible{true};
     bool trace_commands{false};
     std::FILE *trace_stream{nullptr};
+
+    // Hardware lighting state (0x17, 0x18..0x1B, 0x51, 0x53..0x9A)
+    bool lighting_enabled{false};
+    bool reverse_normal{false};
+    bool light_separate_specular{false};
+    std::uint32_t material_update{0u}; // bit0=amb, bit1=diff, bit2=spec
+    std::uint32_t material_emissive{0x00000000u};
+    std::uint32_t material_diffuse{0x00FFFFFFu};
+    std::uint32_t material_specular{0x00000000u};
+    float material_specular_coef{1.0f};
+    std::uint32_t ambient_color{0x00000000u};
+    std::uint32_t ambient_alpha{0x000000FFu};
+    std::array<bool, 4> light_enabled{};
+    std::array<std::uint32_t, 4> light_type{}; // low2=comp(0:diff,1:diff+spec,2:powdiff), bits8..9=kind(0:dir,1:pt,2:spot)
+    std::array<std::array<float, 3>, 4> light_pos{};
+    std::array<std::array<float, 3>, 4> light_dir{};
+    std::array<std::array<float, 3>, 4> light_att{{{1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}}};
+    std::array<float, 4> light_spot_exp{};
+    std::array<float, 4> light_spot_cutoff{};
+    std::array<std::uint32_t, 4> light_ambient{};
+    std::array<std::uint32_t, 4> light_diffuse{};
+    std::array<std::uint32_t, 4> light_specular{};
 
     // Texture & CLUT RAM
     TextureState texture{};
@@ -171,8 +194,8 @@ struct GeContext {
         vram_written_since_flush = false;
         dirty_vram_lo = 0xFFFFFFFFu;
         dirty_vram_hi = 0u;
-        flushed_vram_lo = 0u;
-        flushed_vram_hi = 0xFFFFFFFFu;
+        flushed_vram_lo = 0xFFFFFFFFu;
+        flushed_vram_hi = 0u;
     }
 
     void mark_vram_written(std::uint32_t addr, std::uint32_t bytes) noexcept {
@@ -186,8 +209,8 @@ struct GeContext {
     void on_texflush() noexcept {
         if (vram_written_since_flush) {
             ++vram_validation_epoch;
-            flushed_vram_lo = dirty_vram_lo;
-            flushed_vram_hi = dirty_vram_hi;
+            if (dirty_vram_lo < flushed_vram_lo) flushed_vram_lo = dirty_vram_lo;
+            if (dirty_vram_hi > flushed_vram_hi) flushed_vram_hi = dirty_vram_hi;
             dirty_vram_lo = 0xFFFFFFFFu;
             dirty_vram_hi = 0u;
             vram_written_since_flush = false;

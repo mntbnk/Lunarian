@@ -36,13 +36,13 @@ std::atomic<std::int32_t> g_volume{100};
 constexpr std::uint32_t kSampleRate = StreamingLinearResampler::kOutputRate;
 constexpr std::uint32_t kOutputChannels = 2u;
 constexpr std::size_t kBlockFrames = 512u;            // ~11.61 ms per WinMM block
-constexpr std::size_t kBlockCount = 12u;              // WinMM WAVEHDR pool size
-constexpr std::size_t kPrebufferBlocks = 3u;          // ~34.8 ms initial prebuffer
-constexpr std::size_t kMaxQueuedBlocks = 6u;          // ~69.7 ms cap on WinMM queue latency
-constexpr std::uint64_t kMixSafetyFrames = 256u;      // ~5.8 ms mix window for concurrent channels
+constexpr std::size_t kBlockCount = 16u;              // WinMM WAVEHDR pool size
+constexpr std::size_t kPrebufferBlocks = 4u;          // ~46.4 ms initial prebuffer
+constexpr std::size_t kMaxQueuedBlocks = 8u;          // ~92.8 ms cap on WinMM queue latency
+constexpr std::uint64_t kMixSafetyFrames = 512u;      // ~11.61 ms (> FF4's 448-frame SAS chunk) so VBlank never seals ahead of audio threads
 constexpr std::size_t kRingFrames = kSampleRate * 2u;
 constexpr std::size_t kGuestChannels = 9u;
-constexpr std::uint64_t kDiscontinuityFrames = 512u;  // ~11.6 ms tolerance for cooperative scheduling/FMV jitter
+constexpr std::uint64_t kDiscontinuityFrames = 1024u; // ~23.2 ms tolerance for cooperative scheduling/FMV jitter
 
 struct Block {
     WAVEHDR header{};
@@ -142,7 +142,7 @@ bool queue_one_block(AudioState &state) {
         const std::size_t slot =
             static_cast<std::size_t>((state.output_frame + frame) % kRingFrames) * kOutputChannels;
         for (std::size_t ch = 0u; ch < kOutputChannels; ++ch) {
-            const std::int32_t mixed = std::clamp(state.ring[slot + ch], -32768, 32767);
+            const std::int32_t mixed = soft_limit_s16(state.ring[slot + ch]);
             const std::int32_t scaled = (master_vol == 100) ? mixed : (mixed * master_vol) / 100;
             block.samples[frame * kOutputChannels + ch] = static_cast<std::int16_t>(scaled);
             state.ring[slot + ch] = 0;
@@ -173,12 +173,10 @@ bool queue_one_block(AudioState &state) {
 
 void advance_locked(AudioState &state, std::uint64_t seal_time_us) {
     if (!state.timeline_anchored || !state.opened) return;
-    const std::size_t outstanding = outstanding_blocks(state);
     const std::uint64_t guest_frame = guest_frame_for(state, seal_time_us);
-    // Keep a small mixing safety margin while healthy; drain immediately if queue gets low
-    // so brief jitter never stalls WinMM. Never waveOutPause on brief underruns.
-    const std::uint64_t safety = (state.playback_started && outstanding <= 1u) ? 0u : kMixSafetyFrames;
-    const std::uint64_t sealed = guest_frame > safety ? guest_frame - safety : 0u;
+    // Always preserve kMixSafetyFrames (> FF4's 448-frame SAS chunk) so VBlank never seals
+    // and ships ring blocks before concurrently scheduled audio channels write their slice.
+    const std::uint64_t sealed = guest_frame > kMixSafetyFrames ? guest_frame - kMixSafetyFrames : 0u;
 
     // If virtual time jumped way past output_frame (e.g. unpaced burst or long scene load),
     // drop stale frames cleanly rather than piling up hundreds of milliseconds of latency.

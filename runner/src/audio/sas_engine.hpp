@@ -45,8 +45,8 @@ public:
         std::int32_t loop_start{-1};
         bool vag_loop{false};
         std::uint32_t noise_clock{};
-        std::uint32_t noise_lfsr{0x0001u};
-        std::uint32_t noise_accum{};
+        std::uint32_t noise_lfsr{0x4ACEu}; // Non-degenerate PS1/PSP SPU LFSR seed
+        std::int32_t noise_timer{};
 
         std::uint32_t pitch{kSasPitchUnity};
         std::int32_t vol_left{0x1000};
@@ -72,6 +72,7 @@ public:
         bool vag_pending_loop{false};
         bool vag_end_after_block{false};
         bool source_ended{false};
+        bool next_ended{false};
 
         std::uint32_t phase{}; // Q12 fractional position between prev_sample and curr_sample
         std::int16_t prev_sample{};
@@ -144,7 +145,8 @@ public:
 private:
     static ff4::SasEnvelope::Parameters default_envelope_params() noexcept;
     void decode_vag_block(const psprecomp::GuestMemory &memory, Voice &v);
-    void advance_source_sample(const psprecomp::GuestMemory &memory, Voice &v);
+    bool fetch_next_source_sample(const psprecomp::GuestMemory &memory, Voice &v, std::int16_t &out);
+    static std::int16_t step_noise_sample(Voice &v) noexcept;
     void finish_voice(Voice &v) noexcept;
 
     std::uint32_t grain_{256u};

@@ -90,6 +90,7 @@ std::uint32_t SasEngine::set_voice_vag(std::uint32_t voice, std::uint32_t addr, 
     v.vag_pending_loop = false;
     v.vag_end_after_block = false;
     v.source_ended = false;
+    v.next_ended = false;
     v.phase = 0u;
     v.prev_sample = 0;
     v.curr_sample = 0;
@@ -116,6 +117,7 @@ std::uint32_t SasEngine::set_voice_pcm(std::uint32_t voice, std::uint32_t addr, 
     v.loop_start = loop_start;
     v.pcm_cursor = 0u;
     v.source_ended = false;
+    v.next_ended = false;
     v.phase = 0u;
     v.prev_sample = 0;
     v.curr_sample = 0;
@@ -129,7 +131,10 @@ std::uint32_t SasEngine::set_voice_noise(std::uint32_t voice, std::uint32_t cloc
     Voice &v = voices_[voice];
     v.kind = SourceKind::Noise;
     v.noise_clock = clock;
+    v.noise_timer = 0;
     v.source_ended = false;
+    v.next_ended = false;
+    v.primed = false;
     return 0u;
 }
 
@@ -218,6 +223,8 @@ std::uint32_t SasEngine::key_on(std::uint32_t voice) {
     v.vag_pending_loop = false;
     v.vag_end_after_block = false;
     v.source_ended = false;
+    v.next_ended = false;
+    v.noise_timer = 0;
     v.phase = 0u;
     v.prev_sample = 0;
     v.curr_sample = 0;
@@ -335,58 +342,61 @@ void SasEngine::decode_vag_block(const psprecomp::GuestMemory &memory, Voice &v)
     }
 }
 
-void SasEngine::advance_source_sample(const psprecomp::GuestMemory &memory, Voice &v) {
-    v.prev_sample = v.curr_sample;
+std::int16_t SasEngine::step_noise_sample(Voice &v) noexcept {
+    // Authentic PS1/PSP SPU 44.1 kHz noise generator (nocash PSXSPX):
+    // 6-bit noise_clock -> shift = clock >> 2 (0..15), step = 4 + (clock & 3) (4..7).
+    const std::int32_t step = 4 + static_cast<std::int32_t>(v.noise_clock & 3u);
+    const std::int32_t reload = 0x20000 >> (v.noise_clock >> 2u);
+    v.noise_timer -= step;
+    if (v.noise_timer < 0) {
+        const std::uint32_t lvl = v.noise_lfsr;
+        const std::uint32_t parity = ((lvl >> 15u) ^ (lvl >> 12u) ^ (lvl >> 11u) ^ (lvl >> 10u) ^ 1u) & 1u;
+        v.noise_lfsr = ((lvl << 1u) | parity) & 0xFFFFu;
+        if (v.noise_lfsr == 0xFFFFu) v.noise_lfsr = 0x0001u;
+        v.noise_timer += reload;
+        if (v.noise_timer < 0) v.noise_timer += reload;
+    }
+    return static_cast<std::int16_t>(v.noise_lfsr);
+}
+
+bool SasEngine::fetch_next_source_sample(const psprecomp::GuestMemory &memory, Voice &v, std::int16_t &out) {
     switch (v.kind) {
     case SourceKind::None:
-        v.source_ended = true;
-        v.curr_sample = 0;
-        return;
+    case SourceKind::Noise:
+        out = 0;
+        return false;
     case SourceKind::Pcm: {
         if (v.pcm_cursor >= v.size) {
             if (v.loop_start >= 0 && static_cast<std::uint32_t>(v.loop_start) < v.size) {
                 v.pcm_cursor = static_cast<std::uint32_t>(v.loop_start);
             } else {
-                v.source_ended = true;
-                v.curr_sample = 0;
-                return;
+                out = 0;
+                return false;
             }
         }
         const std::uint32_t addr = v.address + v.pcm_cursor * 2u;
         if (!memory.contains(addr, 2u)) {
-            v.source_ended = true;
-            v.curr_sample = 0;
-            return;
+            out = 0;
+            return false;
         }
-        v.curr_sample = std::bit_cast<std::int16_t>(memory.load16(addr));
+        out = std::bit_cast<std::int16_t>(memory.load16(addr));
         ++v.pcm_cursor;
-        return;
+        return true;
     }
     case SourceKind::Vag: {
         if (v.vag_index >= 28) {
             decode_vag_block(memory, v);
             if (v.source_ended) {
-                v.curr_sample = 0;
-                return;
+                out = 0;
+                return false;
             }
         }
-        v.curr_sample = v.vag_decoded[static_cast<std::size_t>(v.vag_index++)];
-        return;
-    }
-    case SourceKind::Noise: {
-        v.noise_accum += (v.noise_clock + 1u);
-        if (v.noise_accum >= 64u) {
-            v.noise_accum -= 64u;
-            const std::uint32_t bit = ((v.noise_lfsr >> 0u) ^ (v.noise_lfsr >> 2u) ^ (v.noise_lfsr >> 3u) ^
-                                       (v.noise_lfsr >> 5u)) &
-                                      1u;
-            v.noise_lfsr = (v.noise_lfsr >> 1u) | (bit << 15u);
-            if (v.noise_lfsr == 0u) v.noise_lfsr = 0xACE1u;
-        }
-        v.curr_sample = static_cast<std::int16_t>(v.noise_lfsr);
-        return;
+        out = v.vag_decoded[static_cast<std::size_t>(v.vag_index++)];
+        return true;
     }
     }
+    out = 0;
+    return false;
 }
 
 std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t out_addr, bool mix_input,
@@ -418,20 +428,26 @@ std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t ou
                 break;
             }
 
-            if (!v.primed) {
-                advance_source_sample(memory, v);
-                if (v.source_ended) {
-                    finish_voice(v);
-                    break;
+            std::int32_t sample = 0;
+            if (v.kind == SourceKind::Noise) {
+                // Hardware PSP SAS noise advances at native 44.1 kHz, independent of v.pitch.
+                sample = step_noise_sample(v);
+            } else {
+                if (!v.primed) {
+                    if (!fetch_next_source_sample(memory, v, v.prev_sample)) {
+                        v.source_ended = true;
+                        finish_voice(v);
+                        break;
+                    }
+                    if (!fetch_next_source_sample(memory, v, v.curr_sample)) {
+                        v.curr_sample = v.prev_sample;
+                        v.next_ended = true;
+                    }
+                    v.primed = true;
                 }
-                v.prev_sample = v.curr_sample;
-                v.primed = true;
-            }
-
-            std::int32_t sample = v.curr_sample;
-            if (v.pitch != kSasPitchUnity) {
                 const std::int32_t frac = static_cast<std::int32_t>(v.phase & 0xFFFu);
-                sample = v.prev_sample + (((v.curr_sample - v.prev_sample) * frac) >> 12);
+                sample = (frac == 0) ? v.prev_sample
+                                     : (v.prev_sample + (((v.curr_sample - v.prev_sample) * frac) >> 12));
             }
 
             // Exact FF4-verified Q30 -> Q15 envelope rounding and Q12 bus scaling.
@@ -450,14 +466,21 @@ std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t ou
                 break;
             }
 
-            v.phase += v.pitch;
-            const std::uint32_t steps = v.phase >> 12u;
-            v.phase &= 0xFFFu;
-            for (std::uint32_t s = 0u; s < steps; ++s) {
-                advance_source_sample(memory, v);
-                if (v.source_ended) {
-                    finish_voice(v);
-                    break;
+            if (v.kind != SourceKind::Noise) {
+                v.phase += v.pitch;
+                const std::uint32_t steps = v.phase >> 12u;
+                v.phase &= 0xFFFu;
+                for (std::uint32_t s = 0u; s < steps; ++s) {
+                    if (v.next_ended) {
+                        v.source_ended = true;
+                        finish_voice(v);
+                        break;
+                    }
+                    v.prev_sample = v.curr_sample;
+                    if (!fetch_next_source_sample(memory, v, v.curr_sample)) {
+                        v.curr_sample = v.prev_sample;
+                        v.next_ended = true;
+                    }
                 }
             }
         }
