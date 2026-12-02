@@ -40,6 +40,7 @@ struct TextureState {
     std::uint32_t clut_offset{};
     std::uint32_t function{};     // TFX: 0=Modulate, 1=Decal, 2=Blend, 3=Replace, 4=Add
     bool alpha_from_texture{false}; // TCC
+    bool color_double{false};       // CD (0xC9 bit 16: 2x RGB)
     std::uint32_t tex_env_color{}; // TEC (0xCA) 0x00BBGGRR
     std::uint32_t min_filter{};
     std::uint32_t mag_filter{};

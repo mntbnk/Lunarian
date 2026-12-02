@@ -4,6 +4,7 @@
 #include "psprecomp/common.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace ff4_runner::gpu {
@@ -57,10 +58,15 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         break;
     case 0x1Du: ge.cull_enabled = (data & 1u) != 0u; break;
     case 0x1Eu: ge.texture.enabled = (data & 1u) != 0u; break;
+    case 0x1Fu: ge.fog_enabled = (data & 1u) != 0u; break;
+    case 0x20u: ge.dither_enabled = (data & 1u) != 0u; break;
     case 0x21u: ge.blend_enabled = (data & 1u) != 0u; break;
     case 0x22u: ge.alpha_test_enabled = (data & 1u) != 0u; break;
     case 0x23u: ge.depth_test_enabled = (data & 1u) != 0u; break;
-    case 0x24u: ge.shade_gouraud = (data & 1u) != 0u; break;
+    case 0x24u: ge.stencil_test_enabled = (data & 1u) != 0u; break;
+    case 0x27u: ge.color_test_enabled = (data & 1u) != 0u; break;
+    case 0x28u: ge.logic_op_enabled = (data & 1u) != 0u; break;
+    case 0x50u: ge.shade_gouraud = (data & 1u) != 0u; break;
     case 0x2Au: ge.bone_cursor = data & 0x7Fu; break;
     case 0x2Bu:
         if (ge.bone_cursor < ge.bones.size()) ge.bones[ge.bone_cursor] = decode_float24(data);
@@ -133,6 +139,10 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         ge.texture.width = static_cast<std::uint16_t>(1u << (data & 0xFu));
         ge.texture.height = static_cast<std::uint16_t>(1u << ((data >> 8u) & 0xFu));
         break;
+    case 0xC0u:
+        ge.tex_map_mode = data & 3u;
+        ge.tex_proj_mode = (data >> 8u) & 3u;
+        break;
     case 0xC2u: ge.texture.swizzled = (data & 1u) != 0u; break;
     case 0xC3u: ge.texture.format = static_cast<TextureFormat>(data & 0xFu); break;
     case 0xC4u: { // CLOAD
@@ -168,12 +178,16 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
     case 0xC9u:
         ge.texture.function = data & 7u;
         ge.texture.alpha_from_texture = ((data >> 8u) & 1u) != 0u;
+        ge.texture.color_double = ((data >> 16u) & 1u) != 0u;
         break;
     case 0xCAu: ge.texture.tex_env_color = data & 0x00FFFFFFu; break;
     case 0xCBu: // TEXFLUSH
         ge.on_texflush();
         ++ge.stats.tex_flushes;
         break;
+    case 0xCDu: ge.fog_end = decode_float24(data); break;
+    case 0xCEu: ge.fog_scale = decode_float24(data); break;
+    case 0xCFu: ge.fog_color = data & 0x00FFFFFFu; break;
     case 0xD2u: ge.fb_format = data & 3u; break;
     case 0xD3u:
         ge.clear_mode = (data & 1u) != 0u;
@@ -191,10 +205,23 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         break;
     case 0xD6u: ge.min_z = static_cast<std::uint16_t>(data & 0xFFFFu); break;
     case 0xD7u: ge.max_z = static_cast<std::uint16_t>(data & 0xFFFFu); break;
+    case 0xD8u: ge.color_test_func = data & 3u; break;
+    case 0xD9u: ge.color_test_ref = data & 0x00FFFFFFu; break;
+    case 0xDAu: ge.color_test_mask = data & 0x00FFFFFFu; break;
     case 0xDBu:
         ge.alpha_func = data & 7u;
         ge.alpha_ref = (data >> 8u) & 0xFFu;
         ge.alpha_mask = (data >> 16u) & 0xFFu;
+        break;
+    case 0xDCu:
+        ge.stencil_func = data & 7u;
+        ge.stencil_ref = (data >> 8u) & 0xFFu;
+        ge.stencil_mask = (data >> 16u) & 0xFFu;
+        break;
+    case 0xDDu:
+        ge.stencil_sfail = data & 7u;
+        ge.stencil_zfail = (data >> 8u) & 7u;
+        ge.stencil_zpass = (data >> 16u) & 7u;
         break;
     case 0xDEu: ge.depth_func = data & 7u; break;
     case 0xDFu:
@@ -204,6 +231,18 @@ void apply_state_register(psprecomp::GuestMemory &mem, GeContext &ge, std::uint3
         break;
     case 0xE0u: ge.blend_fixa = data & 0x00FFFFFFu; break;
     case 0xE1u: ge.blend_fixb = data & 0x00FFFFFFu; break;
+    case 0xE2u:
+    case 0xE3u:
+    case 0xE4u:
+    case 0xE5u: {
+        const std::uint32_t row = cmd - 0xE2u;
+        for (std::uint32_t i = 0u; i < 4u; ++i) {
+            const std::int32_t v = static_cast<std::int32_t>((data >> (i * 4u)) & 0xFu);
+            ge.dither_matrix[row][i] = static_cast<std::int8_t>(v >= 8 ? (v - 16) : v);
+        }
+        break;
+    }
+    case 0xE6u: ge.logic_op = data & 0xFu; break;
     case 0xE7u: ge.depth_write_enabled = (data & 1u) == 0u; break;
     case 0xE8u: ge.color_write_mask = (ge.color_write_mask & 0xFF000000u) | (data & 0x00FFFFFFu); break;
     case 0xE9u: ge.color_write_mask = (ge.color_write_mask & 0x00FFFFFFu) | ((data & 0xFFu) << 24u); break;
@@ -236,6 +275,21 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
         const std::uint32_t cmd = word >> 24u;
         const std::uint32_t data = word & 0x00FFFFFFu;
         pc += 4u;
+        if (ge.trace_commands && (cmd == 0x04u || cmd == 0x05u || cmd == 0x06u || cmd == 0xEAu)) {
+            std::fprintf(stderr,
+                         "[ge] pc=%08X cmd=%02X data=%06X fb=%08X/%u/%u vtype=%06X mat=%08X dith=%d "
+                         "tex=%d(%08X,%u,%ux%u/%u,swz=%d,fn=%u,tcc=%d,flt=%u/%u) blend=%d(%u,%u,%u,fb=%06X) "
+                         "st=%d(%u,%02X,%02X,op=%u/%u/%u)\n",
+                         cmd_pc, cmd, data, ge.fb_address, ge.fb_stride, ge.fb_format, ge.vertex_type,
+                         ge.material_ambient, ge.dither_enabled ? 1 : 0,
+                         ge.texture.enabled ? 1 : 0, ge.texture.address, static_cast<unsigned>(ge.texture.format),
+                         ge.texture.width, ge.texture.height, ge.texture.buffer_width, ge.texture.swizzled ? 1 : 0,
+                         ge.texture.function, ge.texture.alpha_from_texture ? 1 : 0,
+                         ge.texture.min_filter, ge.texture.mag_filter,
+                         ge.blend_enabled ? 1 : 0, ge.blend_op, ge.blend_src, ge.blend_dst, ge.blend_fixb,
+                         ge.stencil_test_enabled ? 1 : 0, ge.stencil_func, ge.stencil_ref, ge.stencil_mask,
+                         ge.stencil_sfail, ge.stencil_zfail, ge.stencil_zpass);
+        }
 
         switch (cmd) {
         case 0x00u: // NOP

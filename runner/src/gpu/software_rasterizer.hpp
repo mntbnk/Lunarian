@@ -81,6 +81,27 @@ struct GeContext {
     std::uint32_t alpha_func{1u};
     std::uint32_t alpha_ref{0u};
     std::uint32_t alpha_mask{0xFFu};
+    bool stencil_test_enabled{false};
+    std::uint32_t stencil_func{1u};
+    std::uint32_t stencil_ref{0u};
+    std::uint32_t stencil_mask{0xFFu};
+    std::uint32_t stencil_sfail{0u};
+    std::uint32_t stencil_zfail{0u};
+    std::uint32_t stencil_zpass{0u};
+    bool color_test_enabled{false};
+    std::uint32_t color_test_func{1u};
+    std::uint32_t color_test_ref{0u};
+    std::uint32_t color_test_mask{0x00FFFFFFu};
+    bool logic_op_enabled{false};
+    std::uint32_t logic_op{3u};
+    bool fog_enabled{false};
+    float fog_end{0.0f};
+    float fog_scale{0.0f};
+    std::uint32_t fog_color{0u};
+    bool dither_enabled{false};
+    std::int8_t dither_matrix[4][4]{};
+    std::uint32_t tex_map_mode{0u};
+    std::uint32_t tex_proj_mode{0u};
     bool blend_enabled{false};
     std::uint32_t blend_src{2u};
     std::uint32_t blend_dst{3u};
@@ -91,6 +112,7 @@ struct GeContext {
     std::uint32_t color_write_mask{0u}; // PMSKC | (PMSKA << 24); 1 = masked (protected)
     bool shade_gouraud{true};
     bool bbox_visible{true};
+    bool trace_commands{false};
 
     // Texture & CLUT RAM
     TextureState texture{};
@@ -100,6 +122,10 @@ struct GeContext {
     std::uint64_t validation_epoch{1u};
     std::uint64_t vram_validation_epoch{1u};
     bool vram_written_since_flush{false};
+    std::uint32_t dirty_vram_lo{0xFFFFFFFFu};
+    std::uint32_t dirty_vram_hi{0u};
+    std::uint32_t flushed_vram_lo{0xFFFFFFFFu};
+    std::uint32_t flushed_vram_hi{0u};
 
     struct TexCacheKey {
         std::uint32_t address{};
@@ -141,11 +167,27 @@ struct GeContext {
         ++validation_epoch;
         ++vram_validation_epoch;
         vram_written_since_flush = false;
+        dirty_vram_lo = 0xFFFFFFFFu;
+        dirty_vram_hi = 0u;
+        flushed_vram_lo = 0u;
+        flushed_vram_hi = 0xFFFFFFFFu;
+    }
+
+    void mark_vram_written(std::uint32_t addr, std::uint32_t bytes) noexcept {
+        const std::uint32_t lo = addr & 0x0FFFFFFFu;
+        const std::uint32_t hi = lo + bytes;
+        if (lo < dirty_vram_lo) dirty_vram_lo = lo;
+        if (hi > dirty_vram_hi) dirty_vram_hi = hi;
+        vram_written_since_flush = true;
     }
 
     void on_texflush() noexcept {
         if (vram_written_since_flush) {
             ++vram_validation_epoch;
+            flushed_vram_lo = dirty_vram_lo;
+            flushed_vram_hi = dirty_vram_hi;
+            dirty_vram_lo = 0xFFFFFFFFu;
+            dirty_vram_hi = 0u;
             vram_written_since_flush = false;
         }
     }
@@ -154,6 +196,10 @@ struct GeContext {
         ++validation_epoch;
         ++vram_validation_epoch;
         vram_written_since_flush = false;
+        dirty_vram_lo = 0xFFFFFFFFu;
+        dirty_vram_hi = 0u;
+        flushed_vram_lo = 0u;
+        flushed_vram_hi = 0xFFFFFFFFu;
         if (texture_cache.size() > 512u) texture_cache.clear();
     }
 };

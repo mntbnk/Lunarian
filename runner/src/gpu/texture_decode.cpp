@@ -496,6 +496,11 @@ std::uint32_t apply_texture_function(std::uint32_t vertex_rgba, std::uint32_t te
     default:
         break;
     }
+    if (texture.color_double) {
+        r = std::min<std::uint32_t>(255u, r << 1u);
+        g = std::min<std::uint32_t>(255u, g << 1u);
+        b = std::min<std::uint32_t>(255u, b << 1u);
+    }
     return (a << 24u) | (b << 16u) | (g << 8u) | r;
 }
 

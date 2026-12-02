@@ -11,6 +11,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <iostream>
 #include <map>
@@ -355,6 +356,14 @@ void run_ge_record(Runtime &rt, std::uint32_t list_id, GeListRecord &rec) {
         call.gp = slot->gp;
         kernel().queue_interrupt(std::move(call));
     };
+
+    static const std::uint64_t trace_frame = []() noexcept -> std::uint64_t {
+        if (const char *env = std::getenv("FF4_TRACE_GE_FRAME"); env != nullptr && env[0] != '\0') {
+            return std::strtoull(env, nullptr, 10);
+        }
+        return 0u;
+    }();
+    ge().ctx.trace_commands = (trace_frame != 0u && display().frames_presented + 1u == trace_frame);
 
     const auto ge_t0 = display().profile_active ? std::chrono::steady_clock::now()
                                                 : std::chrono::steady_clock::time_point{};

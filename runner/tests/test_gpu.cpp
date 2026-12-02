@@ -469,6 +469,271 @@ void test_bezier_patch() {
     require(mem.load32(kFb + (80u * 512u + 75u) * 4u) == 0xFF44CC88u, "SPLINE interior pixel mismatch");
 }
 
+void test_through_mode_ignores_cull_and_crack_free_diagonal() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kVerts = 0x08970000u;
+    constexpr std::uint32_t kList = 0x08971000u;
+
+    // 4-vertex TRIANGLE_STRIP covering [10..70) x [10..50) in THROUGH mode with culling enabled.
+    // Even triangle has one winding, odd triangle has the opposite winding; in THROUGH mode
+    // PSP hardware disables back-face culling AND the shared diagonal must have zero 1px cracks.
+    auto put_v = [&](std::uint32_t i, float x, float y, std::uint32_t color) {
+        const std::uint32_t a = kVerts + i * 16u;
+        mem.store32(a + 0u, color);
+        mem.store32(a + 4u, std::bit_cast<std::uint32_t>(x));
+        mem.store32(a + 8u, std::bit_cast<std::uint32_t>(y));
+        mem.store32(a + 12u, 0u);
+    };
+    put_v(0u, 10.0f, 10.0f, 0xFFAA4422u);
+    put_v(1u, 70.0f, 10.0f, 0xFFAA4422u);
+    put_v(2u, 10.0f, 50.0f, 0xFFAA4422u);
+    put_v(3u, 70.0f, 50.0f, 0xFFAA4422u);
+
+    // Also draw a 2-triangle list with opposite explicit windings across [100..183) x [15..63).
+    put_v(4u, 100.0f, 15.0f, 0xFFCC3311u);
+    put_v(5u, 183.0f, 15.0f, 0xFFCC3311u);
+    put_v(6u, 100.0f, 63.0f, 0xFFCC3311u);
+    put_v(7u, 183.0f, 15.0f, 0xFFCC3311u);
+    put_v(8u, 100.0f, 63.0f, 0xFFCC3311u);
+    put_v(9u, 183.0f, 63.0f, 0xFFCC3311u);
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Du, 1u), ge_cmd(0x9Bu, 1u), // CULL enabled (CW)
+        ge_cmd(0x12u, 0x80019Cu),             // THROUGH + COLOR_8888 + POS_FLOAT
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x04u, (4u << 16u) | 4u),      // TRIANGLE_STRIP (4 verts)
+        ge_cmd(0x04u, (3u << 16u) | 6u),      // TRIANGLES (6 verts, opposite windings)
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "THROUGH cull/diagonal list failed");
+
+    for (std::uint32_t y = 10u; y < 50u; ++y) {
+        for (std::uint32_t x = 10u; x < 70u; ++x) {
+            require(mem.load32(kFb + (y * 512u + x) * 4u) == 0xFFAA4422u,
+                    "THROUGH triangle strip missed pixel (culling or diagonal crack)");
+        }
+    }
+    for (std::uint32_t y = 15u; y < 63u; ++y) {
+        for (std::uint32_t x = 100u; x < 183u; ++x) {
+            require(mem.load32(kFb + (y * 512u + x) * 4u) == 0xFFCC3311u,
+                    "THROUGH opposite-winding diagonal quad had crack or culled half");
+        }
+    }
+}
+
+void test_stencil_masking_and_ops() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kVerts = 0x08972000u;
+    constexpr std::uint32_t kList = 0x08973000u;
+
+    // VTYPE = THROUGH | COLOR_8888 | POS_16 = 0x80011C (stride 12B: color@0, x@4, y@6, z@8)
+    auto put_sprite = [&](std::uint32_t idx, std::int16_t x0, std::int16_t y0,
+                          std::int16_t x1, std::int16_t y1, std::uint32_t color) {
+        const std::uint32_t a0 = kVerts + idx * 24u;
+        const std::uint32_t a1 = a0 + 12u;
+        mem.store32(a0 + 0u, color);
+        mem.store16(a0 + 4u, static_cast<std::uint16_t>(x0));
+        mem.store16(a0 + 6u, static_cast<std::uint16_t>(y0));
+        mem.store16(a0 + 8u, 0u);
+        mem.store32(a1 + 0u, color);
+        mem.store16(a1 + 4u, static_cast<std::uint16_t>(x1));
+        mem.store16(a1 + 6u, static_cast<std::uint16_t>(y1));
+        mem.store16(a1 + 8u, 0u);
+    };
+    put_sprite(0u, 0, 0, 40, 40, 0x00102030u);   // Clear area with alpha(stencil)=0
+    put_sprite(1u, 10, 10, 30, 30, 0xFF884411u); // Upper menu box: writes stencil=1
+    put_sprite(2u, 5, 5, 35, 35, 0xFF00FF00u);   // Lower text: only draws where stencil == 0; sfail=INCR
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x50u, 1u), // SHADEMODE = Gouraud (must be independent of 0x24 STENCILTESTENABLE!)
+        ge_cmd(0x12u, 0x80011Cu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        // Sprite 0: clear stencil to 0
+        ge_cmd(0x24u, 0u),
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Sprite 1: upper box writes stencil=1 (func=ALWAYS(1), ref=1, mask=FF; zpass=REPLACE(2))
+        ge_cmd(0x24u, 1u),
+        ge_cmd(0xDCu, 0xFF0101u),
+        ge_cmd(0xDDu, (2u << 16u) | (0u << 8u) | 0u),
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Sprite 2: lower box tests ref(0) == dst_stencil; on fail, sfail=INCR(4) increments alpha without touching RGB
+        ge_cmd(0xDCu, 0xFF0002u),
+        ge_cmd(0xDDu, (0u << 16u) | (0u << 8u) | 4u),
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "stencil test list failed");
+    require(ge.shade_gouraud, "0x24 STENCILTESTENABLE wrongly modified shade_gouraud");
+
+    // Inside upper box (20,20): RGB must stay 0x884411 (lower green blocked!) and stencil incremented 1 -> 2 by sfail=INCR.
+    const std::uint32_t inside = mem.load32(kFb + (20u * 512u + 20u) * 4u);
+    require((inside & 0x00FFFFFFu) == 0x00884411u, "stencil failed to protect upper menu box RGB");
+    require((inside >> 24u) == 2u, "stencil sfail=INCR did not increment destination alpha 1 -> 2");
+
+    // Outside upper box (7,7): stencil was 0, so lower green drew and zpass=KEEP preserved alpha=0.
+    const std::uint32_t outside = mem.load32(kFb + (7u * 512u + 7u) * 4u);
+    require((outside & 0x00FFFFFFu) == 0x0000FF00u, "unmasked region did not receive lower draw");
+    require((outside >> 24u) == 0u, "stencil zpass=KEEP did not preserve alpha=0");
+}
+
+void test_linear_vram_rtt_color_double_bilinear_and_dither() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kRtt = 0x04088000u;
+    constexpr std::uint32_t kRtt565 = 0x04154000u;
+    constexpr std::uint32_t kVerts = 0x08974000u;
+    constexpr std::uint32_t kList = 0x08975000u;
+
+    // Seed linear RGBA8888 VRAM RTT (stride 512) with 2 adjacent texels: (0,0)=0xFF000040, (1,0)=0xFF000080.
+    mem.store32(kRtt + 0u, 0xFF000040u);
+    mem.store32(kRtt + 4u, 0xFF000080u);
+
+    // VTYPE = THROUGH | UV_16 | COLOR_8888 | POS_16 = 0x80011E (stride 16B)
+    auto put_uv_sprite = [&](std::uint32_t idx, std::uint16_t u0, std::uint16_t v0,
+                             std::uint16_t u1, std::uint16_t v1,
+                             std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1) {
+        const std::uint32_t a0 = kVerts + idx * 32u;
+        const std::uint32_t a1 = a0 + 16u;
+        mem.store16(a0 + 0u, u0); mem.store16(a0 + 2u, v0);
+        mem.store32(a0 + 4u, 0xFFFFFFFFu);
+        mem.store16(a0 + 8u, static_cast<std::uint16_t>(x0));
+        mem.store16(a0 + 10u, static_cast<std::uint16_t>(y0));
+        mem.store16(a0 + 12u, 0u);
+        mem.store16(a1 + 0u, u1); mem.store16(a1 + 2u, v1);
+        mem.store32(a1 + 4u, 0xFFFFFFFFu);
+        mem.store16(a1 + 8u, static_cast<std::uint16_t>(x1));
+        mem.store16(a1 + 10u, static_cast<std::uint16_t>(y1));
+        mem.store16(a1 + 12u, 0u);
+    };
+    // Sprite 0: 1:1 nearest sample of (0,0) with color_double=1 -> R=0x40*2=0x80
+    put_uv_sprite(0u, 0u, 0u, 1u, 1u, 0, 0, 1, 1);
+    // Sprite 1: 2x horizontal stretch of [0..2) -> [10..14) with bilinear filter: x=11 samples u=0.75 (0.25 from center 0.5)
+    put_uv_sprite(1u, 0u, 0u, 2u, 1u, 10, 0, 14, 1);
+    // Sprite 2: 4x1 RGB5650 dither test into kRtt565
+    put_uv_sprite(2u, 0u, 0u, 1u, 1u, 0, 0, 4, 1);
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 1u), ge_cmd(0xC2u, 0u), ge_cmd(0xC3u, 3u), // linear RGBA8888
+        ge_cmd(0xA0u, kRtt & 0x00FFFFFFu), ge_cmd(0xA8u, 0x040200u),
+        ge_cmd(0xB8u, (5u << 8u) | 5u), // 32x32
+        ge_cmd(0xC7u, 0x0101u),         // CLAMP
+        ge_cmd(0xC6u, 0x000000u),       // NEAREST
+        ge_cmd(0xC9u, 0x010100u),       // MODULATE + alpha + color_double=1
+        ge_cmd(0x12u, 0x80011Eu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0x04u, (6u << 16u) | 2u), // Sprite 0
+        // Switch to bilinear filter + color_double=0 for Sprite 1
+        ge_cmd(0xC6u, 0x000101u),
+        ge_cmd(0xC9u, 0x000100u),
+        ge_cmd(0x04u, (6u << 16u) | 2u), // Sprite 1
+        // Switch to RGB5650 RTT with 4x4 dither matrix [0, +4, -4, 0] on row 0
+        ge_cmd(0xD2u, 0u), ge_cmd(0x9Cu, kRtt565 & 0x00FFFFFFu), ge_cmd(0x9Du, 0x040100u),
+        ge_cmd(0x20u, 1u), ge_cmd(0xE2u, 0x0000C40u), // row 0: [0, +4, -4 (0xC), 0]
+        ge_cmd(0xC6u, 0x000000u),
+        ge_cmd(0x04u, (6u << 16u) | 2u), // Sprite 2
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "linear RTT / color_double / bilinear list failed");
+    require(ge.stats.tex_cache_misses == 0u, "linear RGBA8888 VRAM RTT should bypass decode cache (0 misses)");
+    require((mem.load32(kFb + 0u) & 0xFFu) == 0x80u, "color_double=1 did not double R channel 0x40 -> 0x80");
+    // Bilinear at x=11 samples u=0.75 (0.25 blend from 0x40 toward 0x80 -> 0x50).
+    const std::uint32_t lin_r = mem.load32(kFb + 11u * 4u) & 0xFFu;
+    require(lin_r >= 0x4Eu && lin_r <= 0x52u, "bilinear filter did not blend between adjacent RTT texels");
+    // Dithered RGB5650 row 0: src R=0x40=64 (64>>3=8); at x=2, d=-4 -> 60>>3=7!
+    const std::uint16_t d0 = mem.load16(kRtt565 + 0u);
+    const std::uint16_t d2 = mem.load16(kRtt565 + 4u);
+    require((d0 & 0x1Fu) == 8u && (d2 & 0x1Fu) == 7u, "PSP 4x4 dither matrix did not shift RGB5650 quantization");
+}
+
+void test_through_exact_sprite_uv_boundaries() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kAtlas = 0x08980000u;
+    constexpr std::uint32_t kVerts = 0x089D0000u;
+    constexpr std::uint32_t kList = 0x089D1000u;
+
+    // 256x256 RGBA8888 font atlas: fill border around [100..108) x [100..112) with red sentinel,
+    // and interior with white. Exact 1:1 THROUGH sprites (both NEAREST and LINEAR) must never bleed red!
+    for (std::uint32_t y = 98u; y <= 113u; ++y) {
+        for (std::uint32_t x = 98u; x <= 109u; ++x) {
+            const bool inside = (x >= 100u && x < 108u && y >= 100u && y < 112u);
+            mem.store32(kAtlas + (y * 256u + x) * 4u, inside ? 0xFFFFFFFFu : 0xFF0000FFu);
+        }
+    }
+
+    auto put_glyph = [&](std::uint32_t idx, std::int16_t dx) {
+        const std::uint32_t a0 = kVerts + idx * 32u;
+        const std::uint32_t a1 = a0 + 16u;
+        mem.store16(a0 + 0u, 100u); mem.store16(a0 + 2u, 100u);
+        mem.store32(a0 + 4u, 0xFFFFFFFFu);
+        mem.store16(a0 + 8u, dx);   mem.store16(a0 + 10u, 20u); mem.store16(a0 + 12u, 0u);
+        mem.store16(a1 + 0u, 108u); mem.store16(a1 + 2u, 112u);
+        mem.store32(a1 + 4u, 0xFFFFFFFFu);
+        mem.store16(a1 + 8u, static_cast<std::int16_t>(dx + 8));
+        mem.store16(a1 + 10u, 32u); mem.store16(a1 + 12u, 0u);
+    };
+    put_glyph(0u, 40);
+    put_glyph(1u, 60);
+
+    write_words(mem, kList, {
+        ge_cmd(0xD2u, 3u), ge_cmd(0x9Cu, 0u), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 1u), ge_cmd(0xC2u, 0u), ge_cmd(0xC3u, 3u),
+        ge_cmd(0xA0u, kAtlas & 0x00FFFFFFu), ge_cmd(0xA8u, ((kAtlas >> 8u) & 0xFF0000u) | 256u),
+        ge_cmd(0xB8u, (8u << 8u) | 8u), // 256x256
+        ge_cmd(0xC7u, 0x0101u),
+        ge_cmd(0xC9u, 0x000100u),
+        ge_cmd(0x12u, 0x80011Eu),
+        ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu),
+        ge_cmd(0xC6u, 0x000000u),       // NEAREST
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0xC6u, 0x000101u),       // LINEAR (exact 1:1 sprite centers must still hit zero sentinel bleed)
+        ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "exact THROUGH sprite UV test failed");
+    for (std::uint32_t dx : {40u, 60u}) {
+        for (std::uint32_t y = 20u; y < 32u; ++y) {
+            for (std::uint32_t x = dx; x < dx + 8u; ++x) {
+                require(mem.load32(kFb + (y * 512u + x) * 4u) == 0xFFFFFFFFu,
+                        "1:1 THROUGH glyph sprite bled sentinel texel at boundary");
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -480,7 +745,11 @@ int main() {
         test_trxkick_and_png_capture();
         test_texture_cache_coherency();
         test_bezier_patch();
-        std::cout << "All Phase B GPU unit tests passed.\n";
+        test_through_mode_ignores_cull_and_crack_free_diagonal();
+        test_stencil_masking_and_ops();
+        test_linear_vram_rtt_color_double_bilinear_and_dither();
+        test_through_exact_sprite_uv_boundaries();
+        std::cout << "All Phase B-G GPU unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "GPU test failed: " << ex.what() << "\n";
