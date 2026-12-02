@@ -86,19 +86,33 @@ $ProgressPreference = 'SilentlyContinue'
 $url = 'https://github.com/skeeto/w64devkit/releases/download/v2.5.0/w64devkit-x64-2.5.0.7z.exe'
 $expectedSha = '7ac8f55befb93720f048f2c788704543fbc632c0164a8239ecbdefc9559481c5'
 $archive = Join-Path $PSScriptRoot 'w64devkit-x64-2.5.0.7z.exe'
+$gpp = Join-Path $PSScriptRoot 'w64devkit\bin\g++.exe'
 
+if (Test-Path -LiteralPath $gpp) {
+    Write-Host 'Portable build tools already installed!'
+    exit 0
+}
+if (Test-Path -LiteralPath $archive) {
+    $existingSha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($existingSha -ne $expectedSha) {
+        Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+    }
+}
 if (-not (Test-Path -LiteralPath $archive)) {
     Write-Host 'Downloading portable build tools (w64devkit v2.5.0) ...'
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
 }
 $actualSha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actualSha -ne $expectedSha) {
+    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
     throw "SHA-256 mismatch for w64devkit archive! Expected $expectedSha, got $actualSha"
 }
+Unblock-File -LiteralPath $archive -ErrorAction SilentlyContinue
 Write-Host 'Extracting w64devkit into toolchain\w64devkit ...'
-& $archive "-o$PSScriptRoot" -y
-if ($LASTEXITCODE -ne 0) { throw 'Self-extraction failed' }
-Remove-Item -Force $archive -ErrorAction SilentlyContinue
+$proc = Start-Process -FilePath $archive -ArgumentList '-y' -WorkingDirectory $PSScriptRoot -Wait -PassThru -WindowStyle Hidden
+if ($proc.ExitCode -ne 0) { throw "Self-extraction failed (exit $($proc.ExitCode))" }
+if (-not (Test-Path -LiteralPath $gpp)) { throw 'Self-extraction finished without producing toolchain\w64devkit\bin\g++.exe' }
+Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
 Write-Host 'Portable build tools ready!'
 '@
 Set-Content -Path (Join-Path $StageDir "toolchain\Setup-Toolchain.ps1") -Value $ToolchainScript -Encoding UTF8
