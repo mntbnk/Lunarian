@@ -1,4 +1,4 @@
-// PSP GE software VRAM rasterizer for FF4-Recomp Phase B.
+// PSP GE software VRAM rasterizer.
 // Writes directly into guest VRAM (0x04000000) so CPU/GE TRXKICK transfers
 // and render-to-texture effects stay coherent in both headless and windowed runs.
 #pragma once

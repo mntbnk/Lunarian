@@ -159,7 +159,7 @@ else()
     target_compile_options(test_psmf PRIVATE -O2 -Wall -Wextra -Wpedantic)
 endif()
 
-add_executable(ff4_recomp
+add_library(ff4_recomp_host STATIC
     src/kernel/kernel.cpp
     src/kernel/iso_image.cpp
     src/hle/hle_common.cpp
@@ -179,18 +179,26 @@ add_executable(ff4_recomp
     src/profile.cpp
     src/main.cpp
 )
-target_include_directories(ff4_recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(ff4_recomp PRIVATE ff4_recomp_generated ff4_recomp_gpu ff4_recomp_audio ff4_recomp_movie psprecomp_core)
+target_include_directories(ff4_recomp_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(ff4_recomp_host PUBLIC ff4_recomp_gpu ff4_recomp_audio ff4_recomp_movie psprecomp_core)
+if(MSVC)
+    target_compile_options(ff4_recomp_host PRIVATE /O2 /W4 /permissive- /EHsc)
+else()
+    target_compile_options(ff4_recomp_host PRIVATE -O2 -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(lunarian_runtime src/runner_entry_stub.cpp)
+target_link_libraries(lunarian_runtime PRIVATE ff4_recomp_host ff4_recomp_generated)
 if(WIN32)
-    target_link_libraries(ff4_recomp PRIVATE user32 gdi32 winmm mfplat ole32)
+    target_link_libraries(lunarian_runtime PRIVATE user32 gdi32 winmm mfplat ole32)
 endif()
 
 if(MSVC)
-    target_compile_options(ff4_recomp PRIVATE /W4 /permissive- /EHsc)
-    target_link_options(ff4_recomp PRIVATE /STACK:67108864)
+    target_compile_options(lunarian_runtime PRIVATE /W4 /permissive- /EHsc)
+    target_link_options(lunarian_runtime PRIVATE /STACK:67108864)
 else()
-    target_compile_options(ff4_recomp PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    target_compile_options(lunarian_runtime PRIVATE -O2 -Wall -Wextra -Wpedantic)
     if(MINGW)
-        target_link_options(ff4_recomp PRIVATE -Wl,--stack,67108864)
+        target_link_options(lunarian_runtime PRIVATE -Wl,--stack,67108864)
     endif()
 endif()

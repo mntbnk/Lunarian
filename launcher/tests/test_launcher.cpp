@@ -1,0 +1,157 @@
+// Unit tests for FF4-Recomp-Launcher: PARAM.SFO validation, layout detection,
+// shared INI persistence, WIC PNG bilinear scaling, and settings UI state.
+#include "iso_inspect.hpp"
+#include "launcher_ui.hpp"
+#include "setup_pipeline.hpp"
+#include "wic_png.hpp"
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+
+void require(bool cond, const char *msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+std::vector<std::uint8_t> make_synthetic_sfo(const std::string &disc_id, const std::string &title) {
+    std::string keys;
+    const std::uint16_t k0 = 0u;
+    keys += "DISC_ID";
+    keys.push_back('\0');
+    const std::uint16_t k1 = static_cast<std::uint16_t>(keys.size());
+    keys += "TITLE";
+    keys.push_back('\0');
+    while ((keys.size() & 3u) != 0u) keys.push_back('\0');
+
+    std::string vals;
+    const std::uint32_t v0 = 0u;
+    vals += disc_id;
+    vals.push_back('\0');
+    while ((vals.size() & 3u) != 0u) vals.push_back('\0');
+    const std::uint32_t v1 = static_cast<std::uint32_t>(vals.size());
+    vals += title;
+    vals.push_back('\0');
+    while ((vals.size() & 3u) != 0u) vals.push_back('\0');
+
+    const std::uint32_t key_off = 20u + 2u * 16u;
+    const std::uint32_t val_off = key_off + static_cast<std::uint32_t>(keys.size());
+    std::vector<std::uint8_t> buf(val_off + vals.size(), 0u);
+
+    auto wr16 = [&](std::size_t off, std::uint16_t v) {
+        buf[off] = static_cast<std::uint8_t>(v & 0xFFu);
+        buf[off + 1u] = static_cast<std::uint8_t>((v >> 8u) & 0xFFu);
+    };
+    auto wr32 = [&](std::size_t off, std::uint32_t v) {
+        buf[off] = static_cast<std::uint8_t>(v & 0xFFu);
+        buf[off + 1u] = static_cast<std::uint8_t>((v >> 8u) & 0xFFu);
+        buf[off + 2u] = static_cast<std::uint8_t>((v >> 16u) & 0xFFu);
+        buf[off + 3u] = static_cast<std::uint8_t>((v >> 24u) & 0xFFu);
+    };
+
+    buf[0] = 0x00u;
+    buf[1] = 0x50u;
+    buf[2] = 0x53u;
+    buf[3] = 0x46u;
+    wr32(4u, 0x00000101u);
+    wr32(8u, key_off);
+    wr32(12u, val_off);
+    wr32(16u, 2u);
+
+    // Entry 0: DISC_ID
+    wr16(20u, k0);
+    wr16(22u, 0x0204u);
+    wr32(24u, static_cast<std::uint32_t>(disc_id.size() + 1u));
+    wr32(28u, static_cast<std::uint32_t>(disc_id.size() + 1u));
+    wr32(32u, v0);
+
+    // Entry 1: TITLE
+    wr16(36u, k1);
+    wr16(38u, 0x0204u);
+    wr32(40u, static_cast<std::uint32_t>(title.size() + 1u));
+    wr32(44u, static_cast<std::uint32_t>(title.size() + 1u));
+    wr32(48u, v1);
+
+    std::memcpy(buf.data() + key_off, keys.data(), keys.size());
+    std::memcpy(buf.data() + val_off, vals.data(), vals.size());
+    return buf;
+}
+
+void test_param_sfo_parsing() {
+    const auto sfo = make_synthetic_sfo("ULUS10560", "FINAL FANTASY IV Complete Collection");
+    const auto meta = ff4_launcher::parse_param_sfo(sfo);
+    require(meta.valid, "valid synthetic SFO failed to parse");
+    require(meta.disc_id == "ULUS10560", "DISC_ID mismatch");
+    require(meta.title == "FINAL FANTASY IV Complete Collection", "TITLE mismatch");
+
+    std::vector<std::uint8_t> bad = {1, 2, 3, 4};
+    require(!ff4_launcher::parse_param_sfo(bad).valid, "corrupt SFO should fail cleanly");
+}
+
+void test_layout_detection() {
+    const auto tmp = std::filesystem::temp_directory_path() / "ff4_launcher_layout_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+
+    // Simulate PackagedRelease layout
+    std::filesystem::create_directories(tmp / "runtime", ec);
+    std::filesystem::create_directories(tmp / "tools", ec);
+    {
+        std::ofstream(tmp / "tools/psp_recomp.exe") << "stub";
+        std::ofstream(tmp / "tools/decrypt-prx.exe") << "stub";
+    }
+    const auto pkg = ff4_launcher::detect_launcher_paths(tmp);
+    require(pkg.mode == ff4_launcher::LayoutMode::PackagedRelease, "expected PackagedRelease layout");
+    require(pkg.ini_path == (tmp / "data/ms0/lunarian.ini"), "packaged ini_path mismatch");
+    require(pkg.runner_exe == (tmp / "lunarian_runtime.exe"), "packaged runner_exe mismatch");
+    require(!pkg.runner_ready(), "runner should not be ready before build");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
+void test_settings_and_render() {
+    ff4_launcher::LauncherModel model{};
+    model.paths.ini_path.clear(); // in-memory test
+    model.screen = ff4_launcher::LauncherScreen::Settings;
+    model.settings_tab = ff4_launcher::SettingsTab::Enhancements;
+
+    ff4_launcher::adjust_setting_row(model, 0, 1, true); // Fast-Forward -> 2x
+    ff4_launcher::adjust_setting_row(model, 1, 1, true); // Random Encounters -> Off
+    ff4_launcher::adjust_setting_row(model, 2, 1, true); // EXP -> 2x
+    ff4_launcher::adjust_setting_row(model, 3, 1, true); // Gil -> 2x
+    require(model.opts.speed == ff4_runner::platform::EmulationSpeed::Fast2x, "speed toggle failed");
+    require(!model.opts.random_encounters, "encounters toggle failed");
+    require(model.opts.exp_multiplier == ff4_runner::platform::RewardMultiplier::Double, "EXP step failed");
+    require(model.opts.gil_multiplier == ff4_runner::platform::RewardMultiplier::Double, "Gil step failed");
+
+    // Bilinear resize sanity
+    ff4_launcher::RgbaImage src{2u, 2u, {0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u, 0xFFFFFFFFu}};
+    const auto scaled = ff4_launcher::resize_rgba_bilinear(src, 8u, 8u);
+    require(scaled.width == 8u && scaled.height == 8u && scaled.pixels.size() == 64u, "resize failed");
+
+    // Headless launcher frame render sanity (960x544)
+    std::vector<std::uint32_t> rgba;
+    require(ff4_launcher::render_launcher_frame_rgba(model, rgba), "render_launcher_frame_rgba failed");
+    require(rgba.size() == static_cast<std::size_t>(ff4_launcher::kLauncherWidth) *
+                               ff4_launcher::kLauncherHeight,
+            "rendered framebuffer size mismatch");
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_param_sfo_parsing();
+        test_layout_detection();
+        test_settings_and_render();
+        std::cout << "All launcher unit tests passed.\n";
+        return 0;
+    } catch (const std::exception &ex) {
+        std::cerr << "LAUNCHER TEST FAILURE: " << ex.what() << "\n";
+        return 1;
+    }
+}

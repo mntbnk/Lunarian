@@ -1,4 +1,4 @@
-// PSP GE display-list processor for FF4-Recomp Phase B.
+// PSP GE display-list processor.
 // Supports JUMP/BJUMP/CALL/RET (saving return PC + OFFSETADDR), ORIGIN,
 // BASE/OFFSETADDR, stall resumption, CLOAD, TRXKICK, PRIM, SIGNAL, FINISH, END.
 // Remains fail-closed on unsupported commands (e.g., BEZIER/SPLINE/unknown).

@@ -1,4 +1,4 @@
-// Unit tests for FF4-Recomp Phase B GE processor, software VRAM rasterizer,
+// Unit tests for GE processor, software VRAM rasterizer,
 // CLUT texture decoder, CALL/RET+ORIGIN stack, stall resumption, TRXKICK,
 // and headless PNG framebuffer capture.
 #include "gpu/framebuffer_capture.hpp"
@@ -1164,7 +1164,7 @@ int main() {
         test_antialias_line_fb_texture_no_zbuf_bleed();
         test_hardware_lighting_diffuse_specular_and_unlit_2d();
         test_multi_flush_vram_texture_coherency();
-        std::cout << "All Phase B-H GPU unit tests passed.\n";
+        std::cout << "All GPU unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "GPU test failed: " << ex.what() << "\n";

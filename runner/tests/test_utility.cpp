@@ -1,5 +1,5 @@
-// Unit tests for Phase D sceUtility dialog lifecycle, host-backed savedata store,
-// Phase H/I host options INI persistence, R3 overlay menu, and Pixel Remaster gameplay boosts.
+// Unit tests for sceUtility dialogs, savedata store, host options INI,
+// R3 overlay menu, and optional gameplay boosts.
 #include "hle/utility_store.hpp"
 #include "platform/host_options.hpp"
 #include "platform/overlay_menu.hpp"
@@ -141,9 +141,11 @@ void test_host_options_ini_roundtrip() {
             "reset_authentic_defaults failed");
 
     // Disk save/load round-trip preserves persistent fields (including [Boosts]) and leaves session fields normal
-    const auto ini_path = std::filesystem::temp_directory_path() / "ff4_recomp_test_opts" / "ff4_recomp.ini";
+    const auto ini_dir = std::filesystem::temp_directory_path() / "lunarian_test_opts";
+    const auto ini_path = ini_dir / "lunarian.ini";
+    const auto legacy_ini_path = ini_dir / "ff4_recomp.ini";
     std::error_code ec;
-    std::filesystem::remove_all(ini_path.parent_path(), ec);
+    std::filesystem::remove_all(ini_dir, ec);
 
     HostOptions saved{};
     saved.scale = 3u;
@@ -157,19 +159,31 @@ void test_host_options_ini_roundtrip() {
     saved.gil_multiplier = RewardMultiplier::Quad;
     saved.paused = true;
     saved.speed = EmulationSpeed::Fast4x;
+    saved.iso_path = "D:/games/ff4.iso";
+    // Legacy ff4_recomp.ini fallback when lunarian.ini does not exist yet
+    require(save_host_options_file(legacy_ini_path, saved), "save legacy ini failed");
+    HostOptions from_legacy{};
+    require(load_host_options_with_fallback(ini_path, from_legacy), "legacy fallback load failed");
+    require(from_legacy.scale == 3u && from_legacy.exp_multiplier == RewardMultiplier::Double &&
+                from_legacy.iso_path == "D:/games/ff4.iso",
+            "legacy fallback values mismatch");
+
     require(save_host_options_file(ini_path, saved), "save_host_options_file failed");
 
     HostOptions loaded{};
-    require(load_host_options_file(ini_path, loaded), "load_host_options_file failed");
+    require(load_host_options_with_fallback(ini_path, loaded), "load_host_options_with_fallback failed");
     require(loaded.scale == 3u && !loaded.fullscreen && loaded.filter == ScaleFilter::Linear &&
                 !loaded.show_fps && loaded.muted && loaded.volume == 50 &&
                 !loaded.random_encounters && loaded.exp_multiplier == RewardMultiplier::Double &&
-                loaded.gil_multiplier == RewardMultiplier::Quad,
+                loaded.gil_multiplier == RewardMultiplier::Quad &&
+                loaded.speed == EmulationSpeed::Fast4x && loaded.iso_path == "D:/games/ff4.iso",
             "loaded HostOptions persistent fields mismatch");
-    require(!loaded.paused && loaded.speed == EmulationSpeed::Normal,
-            "session-only pause/speed must not persist across launches");
+    require(!loaded.paused, "session-only pause must not persist across launches");
+    loaded.reset_authentic_defaults();
+    require(loaded.iso_path == "D:/games/ff4.iso" && !loaded.has_active_boosts(),
+            "reset_authentic_defaults must preserve iso_path while clearing boosts");
 
-    std::filesystem::remove_all(ini_path.parent_path(), ec);
+    std::filesystem::remove_all(ini_dir, ec);
 }
 
 void test_overlay_menu_navigation_and_render() {
@@ -197,7 +211,7 @@ void test_overlay_menu_navigation_and_render() {
     (void)menu.handle_input(OverlayInput::kNextTab, opts);
     require(menu.active_tab() == OverlayTab::Boosts, "RB tab switch to Boosts failed");
     res = menu.handle_input(OverlayInput::kRight, opts);
-    require(opts.speed == EmulationSpeed::Fast2x && res.options_changed && !res.persistent_changed,
+    require(opts.speed == EmulationSpeed::Fast2x && res.options_changed && res.persistent_changed,
             "Boosts Fast-Forward step failed");
     (void)menu.handle_input(OverlayInput::kDown, opts);
     res = menu.handle_input(OverlayInput::kConfirm, opts);
@@ -225,14 +239,14 @@ void test_overlay_menu_navigation_and_render() {
     const std::uint8_t center_r = static_cast<std::uint8_t>(center & 0xFFu);
     require(center_b > center_r, "overlay panel midnight-blue tone missing");
 
-    // System tab: Reset to Authentic PSP Defaults & Quit
+    // System tab: Resume, Screenshot, Reset Defaults, Quit
     (void)menu.handle_input(OverlayInput::kNextTab, opts);
-    require(menu.active_tab() == OverlayTab::System, "RB tab switch to System failed");
+    require(menu.active_tab() == OverlayTab::System && menu.current_item_count() == 4u,
+            "RB tab switch to System failed");
     (void)menu.handle_input(OverlayInput::kDown, opts); // 1: Screenshot
     res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(res.request_screenshot && menu.is_open(), "System Screenshot action failed");
-    (void)menu.handle_input(OverlayInput::kDown, opts); // 2: Capture GE
-    (void)menu.handle_input(OverlayInput::kDown, opts); // 3: Reset Defaults
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 2: Reset Defaults
     res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(!opts.has_active_boosts() && opts.volume == 100 && !opts.fullscreen && res.persistent_changed,
             "System Reset Defaults failed");
@@ -371,7 +385,7 @@ int main() {
         test_host_options_ini_roundtrip();
         test_overlay_menu_navigation_and_render();
         test_gameplay_boost_hooks();
-        std::cout << "All Phase D/H/I utility, savedata, overlay, and gameplay boost unit tests passed.\n";
+        std::cout << "All utility, savedata, overlay, and gameplay boost unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "UTILITY TEST FAILURE: " << ex.what() << "\n";

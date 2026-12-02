@@ -40,7 +40,6 @@ struct OverlayStepResult {
     bool fullscreen_changed{false};
     bool scale_changed{false};
     bool request_screenshot{false};
-    bool request_ge_capture{false};
     bool request_quit{false};
     std::string toast_message;
 };
@@ -48,7 +47,6 @@ struct OverlayStepResult {
 struct OverlayStatus {
     double fps{0.0};
     bool has_fps{false};
-    bool ge_capture_active{false};
     std::string status_notice;
 };
 

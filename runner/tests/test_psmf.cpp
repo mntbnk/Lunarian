@@ -1,4 +1,4 @@
-// Unit tests for Phase E PSMF demuxer, NV12->PSP pixel conversion, and PsmfPlayer state machine.
+// Unit tests for PSMF demuxer, NV12->PSP pixel conversion, and PsmfPlayer state machine.
 #include "movie/h264_decoder.hpp"
 #include "movie/psmf_demuxer.hpp"
 #include "movie/psmf_player.hpp"
@@ -187,7 +187,7 @@ int main() {
         test_header_and_demuxer();
         test_nv12_conversion();
         test_player_lifecycle_and_eof();
-        std::cout << "All Phase E PSMF unit tests passed.\n";
+        std::cout << "All PSMF movie unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "PSMF TEST FAILURE: " << ex.what() << "\n";

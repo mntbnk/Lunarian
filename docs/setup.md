@@ -1,52 +1,59 @@
-# Beginner setup
+# Developer Setup
 
-## What was found
+This guide covers building **Lunarian** (`Lunarian.exe`, `lunarian_runtime.exe`, and the
+Windows release archive) from a fresh clone on Windows x64.
 
-The project directory was empty, with no AGENTS.md found in it or its checked
-parent directories. Git 2.54.0 and 7-Zip 26.01 ran successfully. CMake, Ninja,
-MSVC (`cl`), Clang, GCC, Rust/Cargo and GitHub CLI (`gh`) were absent from PATH.
-No Visual Studio installation was found through its usual directories or
-`vswhere`. Python and `py` resolved to Windows app aliases, but failed to start:
-that is not a verified Python installation. Node is available through Codex's
-bundled runtime; this build does not depend on it.
+## Prerequisites
 
-Hardware queries through Windows CIM were denied by the execution environment.
-No RAM/GPU capability claims are made from those failed queries.
+- **Windows 10 / 11 (x64)**
+- **PowerShell 7** (`pwsh`)
+- **Git** and **7-Zip** (`7z`) on `PATH`
+- Your own legally dumped **Final Fantasy IV: The Complete Collection (USA, `ULUS-10560`)** PSP ISO
 
-## What is now available locally
+No Visual Studio installation, Python, or PSP SDK is required. `Bootstrap.ps1` downloads pinned,
+SHA-256-verified copies of portable **CMake 3.31.6** and **w64devkit 2.5.0 (MinGW-w64 GCC 15.2)**
+into the ignored `tools/` directory.
 
-- CMake 3.31.6: a tool that prepares and coordinates builds.
-- w64devkit 2.5.0, including GCC/G++ 15.2.0 and Make: the compiler translates
-  C/C++ source into Windows programs; Make runs the build steps.
-- A built PSPRecomp analyzer/generator and a standalone PRX decryption adapter.
-- A local Git repository on `main`, with the owner's supplied identity.
+## Step-by-Step Build
 
-These tools live under this project's ignored `tools/` directory. Build scripts
-add them to PATH for that PowerShell process; there is no system installation or
-global Git identity change. Script execution requires PowerShell 7 (the current
-environment); Windows PowerShell 5.1 is not a tested substitute.
+```powershell
+# 1. Download portable toolchain and fetch pinned external dependencies
+#    (PSPRecomp + framework patch, pspdecrypt, at3_standalone)
+.\scripts\Bootstrap.ps1
 
-The compiler archive hash was checked against GitHub's release-asset digest;
-CMake against its upstream SHA-256 list. The pinned hashes are retained in the
-dependency manifest. Downloads: [CMake](https://github.com/Kitware/CMake/releases/tag/v3.31.6),
-[w64devkit](https://github.com/skeeto/w64devkit/releases/tag/v2.5.0).
+# 2. Build the static recompiler framework and run its regression suite
+.\scripts\Build-Framework.ps1
 
-Python, Rust, Ninja and GitHub CLI are not prerequisites for this selected tooling
-build. No PSP SDK is needed to compile the emitted code for Windows. Ghidra plus
-its Allegrex extension may become useful for correcting function discovery.
-Visual Studio C++ Build Tools, Windows SDK, and a debugger will be useful if we
-adapt the existing DX12 host; that profile's MSVC build has not been set up here.
-Do not install Vulkan/SDL/audio dependencies until the FFIV host design is chosen.
+# 3. Build the standalone PRX decryptor
+.\scripts\Build-Decryptor.ps1
 
-## Git and GitHub
+# 4. Build the Win32 launcher and run launcher unit tests
+.\scripts\Build-Launcher.ps1 -Jobs 6
 
-Git stores local history. GitHub hosts a copy online; configuring one does not
-require the other. The identity supplied by the owner is configured only in this
-repository. It will appear in commit metadata if those commits are later published.
-No remote, GitHub login, repository creation or push has been performed.
+# 5. Extract & decrypt main.elf from your own ULUS-10560 ISO (stored under ignored local/)
+.\scripts\Inspect-Game.ps1 -IsoPath '<path-to-your-ff4.iso>'
+.\scripts\Analyze-Game.ps1
 
-Before publishing: inspect `git status`, review the staged diff and every tracked
-path, keep private/generated directories ignored, then ask the owner for the
-destination account, repository name and visibility and obtain approval. GitHub
-CLI is optional; ordinary Git can push using Git Credential Manager. Do not paste
-tokens into project files or logs.
+# 6. Generate all 188 AOT C++ units, build lunarian_runtime.exe, and run all runtime tests
+.\scripts\Build-Runner.ps1 -Jobs 6
+```
+
+## Optional Release Optimization & Packaging
+
+- **Maximum optimization** (`-O2` generated units):
+  ```powershell
+  .\scripts\Build-Runner.ps1 -Jobs 6 -ReleaseOpt
+  ```
+- **Package a clean Windows release zip** under `local\release\` (contains only launcher, tools,
+  prebuilt host runtime static libraries, licenses, and toolchain setup script; verifies zero game
+  files or generated game code are included):
+  ```powershell
+  .\scripts\Package-Release.ps1 -Version 1.0.0 -Jobs 6
+  ```
+
+## Directory Hygiene
+
+- `local/`, `build/`, `external/`, and `tools/` are `.gitignore`d and must never be committed.
+- All game ISOs, decrypted ELFs, generated C++ translation units, saves, screenshots, and release
+  zips live exclusively under `local/`.
+- Historical bring-up checkpoint notes are archived in [archive/](archive/).

@@ -1,4 +1,4 @@
-// Unit tests for Phase C audio: SasEngine (VAG, PCM, pitch, ADSR, CoreWithMix),
+// Unit tests for audio subsystem: SasEngine (VAG, PCM, pitch, ADSR, CoreWithMix),
 // AtracSlot (RIFF/WAVE + at3_standalone), and StreamingLinearResampler.
 #include "audio/atrac_engine.hpp"
 #include "audio/sas_engine.hpp"
@@ -358,7 +358,7 @@ int main() {
         test_sas_spu_noise_clock_and_pitch_independence();
         test_sas_pitch_sweep_continuity_and_last_sample();
         test_audio_soft_limiter_passthrough_and_headroom();
-        std::cout << "All Phase C/H audio unit tests passed.\n";
+        std::cout << "All audio unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "AUDIO TEST FAILURE: " << ex.what() << "\n";

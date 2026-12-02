@@ -63,6 +63,37 @@ const char *emulation_speed_label(EmulationSpeed speed) noexcept {
     return "1x";
 }
 
+const char *emulation_speed_ini_value(EmulationSpeed speed) noexcept {
+    switch (speed) {
+    case EmulationSpeed::Normal: return "off";
+    case EmulationSpeed::Fast2x: return "2x";
+    case EmulationSpeed::Fast4x: return "4x";
+    case EmulationSpeed::Uncapped: return "uncapped";
+    }
+    return "off";
+}
+
+bool parse_emulation_speed(const std::string &text, EmulationSpeed &out) noexcept {
+    const std::string low = to_lower(trim(text));
+    if (low == "off" || low == "1" || low == "1x" || low == "normal") {
+        out = EmulationSpeed::Normal;
+        return true;
+    }
+    if (low == "2" || low == "2x" || low == "fast2x") {
+        out = EmulationSpeed::Fast2x;
+        return true;
+    }
+    if (low == "4" || low == "4x" || low == "fast4x") {
+        out = EmulationSpeed::Fast4x;
+        return true;
+    }
+    if (low == "uncapped" || low == "max" || low == "unlimited") {
+        out = EmulationSpeed::Uncapped;
+        return true;
+    }
+    return false;
+}
+
 const char *reward_multiplier_label(RewardMultiplier mult) noexcept {
     switch (mult) {
     case RewardMultiplier::Zero: return "0x";
@@ -133,7 +164,9 @@ void HostOptions::sanitize() noexcept {
 }
 
 void HostOptions::reset_authentic_defaults() noexcept {
+    const std::string keep_iso = iso_path;
     *this = HostOptions{};
+    iso_path = keep_iso;
 }
 
 void parse_host_options_ini(const std::string &text, HostOptions &out) {
@@ -181,6 +214,16 @@ void parse_host_options_ini(const std::string &text, HostOptions &out) {
             } else if (key == "gil_multiplier") {
                 RewardMultiplier m = out.gil_multiplier;
                 if (parse_reward_multiplier(val, m)) out.gil_multiplier = m;
+            } else if (key == "fast_forward") {
+                EmulationSpeed sp = out.speed;
+                if (parse_emulation_speed(val, sp)) {
+                    out.speed = sp;
+                    if (sp != EmulationSpeed::Normal) out.last_fast_speed = sp;
+                }
+            }
+        } else if (section == "paths") {
+            if (key == "iso_path") {
+                out.iso_path = val;
             }
         }
     }
@@ -191,7 +234,7 @@ std::string format_host_options_ini(const HostOptions &opts) {
     HostOptions clean = opts;
     clean.sanitize();
     std::ostringstream out;
-    out << "# FF4-Recomp host options (windowed mode only; CLI flags override per session)\n"
+    out << "# Lunarian configuration (shared by launcher and windowed runtime; CLI flags override per session)\n"
         << "[Display]\n"
         << "scale=" << clean.scale << "\n"
         << "fullscreen=" << (clean.fullscreen ? 1 : 0) << "\n"
@@ -203,9 +246,14 @@ std::string format_host_options_ini(const HostOptions &opts) {
         << "volume=" << clean.volume << "\n"
         << "\n"
         << "[Boosts]\n"
+        << "fast_forward=" << emulation_speed_ini_value(clean.speed) << "\n"
         << "random_encounters=" << (clean.random_encounters ? 1 : 0) << "\n"
         << "exp_multiplier=" << reward_multiplier_ini_value(clean.exp_multiplier) << "\n"
         << "gil_multiplier=" << reward_multiplier_ini_value(clean.gil_multiplier) << "\n";
+    if (!clean.iso_path.empty()) {
+        out << "\n[Paths]\n"
+            << "iso_path=" << clean.iso_path << "\n";
+    }
     return out.str();
 }
 
@@ -216,6 +264,16 @@ bool load_host_options_file(const std::filesystem::path &path, HostOptions &out)
     buf << in.rdbuf();
     parse_host_options_ini(buf.str(), out);
     return true;
+}
+
+bool load_host_options_with_fallback(const std::filesystem::path &path, HostOptions &out) {
+    if (path.empty()) return false;
+    if (load_host_options_file(path, out)) return true;
+    const auto legacy = path.parent_path() / "ff4_recomp.ini";
+    if (legacy != path) {
+        return load_host_options_file(legacy, out);
+    }
+    return false;
 }
 
 bool save_host_options_file(const std::filesystem::path &path, const HostOptions &opts) {

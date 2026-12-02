@@ -96,6 +96,7 @@ struct MediaOptions {
     std::filesystem::path options_ini_path; // loaded/saved ONLY when windowed == true
     std::filesystem::path screenshot_dir{"local/screenshots"};
     std::filesystem::path dump_overlay_preview_path; // optional headless PNG preview of R3 overlay
+    bool enable_ge_capture{false}; // dev-only F9 GE trace capture (disabled in normal player UI)
     bool pace_realtime{false};
     std::uint64_t max_frames{0u}; // 0 = unlimited
     std::vector<InputInjection> injected_inputs;

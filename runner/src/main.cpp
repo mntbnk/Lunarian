@@ -1,4 +1,4 @@
-// Standalone FF4-Recomp Phase A runner CLI.
+// Standalone Lunarian runtime CLI.
 // Loads decrypted ULUS10560 main.elf, binds auto-generated AOT units and
 // fail-closed HLE services, executes the game, and reports full diagnostics.
 #include "kernel/kernel.hpp"
@@ -155,7 +155,7 @@ void append_input_injection(const char *text, std::vector<ff4_runner::InputInjec
 
 void print_usage() {
     std::cout
-        << "Usage: ff4_recomp [options]\n"
+        << "Usage: lunarian_runtime [options]\n"
         << "  --elf <path>             Decrypted FF4 main.elf (default: local/decrypted/main.elf)\n"
         << "  --iso <path>             Read-only FF4 PSP ISO image (mounts disc0:)\n"
         << "  --ms0 <path>             Writable Memory Stick directory (default: local/runner-ms0)\n"
@@ -176,6 +176,7 @@ void print_usage() {
         << "  --profile <start:end>    Print per-frame timing breakdown over frame range [start, end]\n"
         << "  --watch-pc <hex>         Log first entry to guest PC (repeatable)\n"
         << "  --stop-at-pc <hex>       Stop cleanly when entering guest PC\n"
+        << "  --enable-ge-capture      Enable developer F9 60-frame GE trace capture hotkey\n"
         << "  --trace-hle              Log every HLE call\n"
         << "  --trace-kernel           Log kernel thread/alloc/callback transitions\n"
         << "  --trace-io               Log IoFileMgr operations\n"
@@ -264,6 +265,8 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.watch_pcs.insert(parse_u32(need_value("--watch-pc"), "--watch-pc"));
         } else if (arg == "--stop-at-pc") {
             out.stop_at_pc = parse_u32(need_value("--stop-at-pc"), "--stop-at-pc");
+        } else if (arg == "--enable-ge-capture") {
+            out.media.enable_ge_capture = true;
         } else if (arg == "--trace-hle") {
             out.trace_hle = true;
         } else if (arg == "--trace-kernel") {
@@ -289,7 +292,7 @@ void write_last_stop_log(const std::filesystem::path &ms0_path, const std::strin
     if (ms0_path.empty()) return;
     std::error_code ec;
     std::filesystem::create_directories(ms0_path, ec);
-    const auto log_path = ms0_path / "ff4_recomp_last_stop.txt";
+    const auto log_path = ms0_path / "lunarian_last_stop.txt";
     std::ofstream out(log_path, std::ios::binary | std::ios::trunc);
     if (!out) return;
     const auto now = std::chrono::system_clock::now();
@@ -304,14 +307,14 @@ void write_last_stop_log(const std::filesystem::path &ms0_path, const std::strin
     std::snprintf(stamp, sizeof(stamp), "%04d-%02d-%02d %02d:%02d:%02d",
                   tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday,
                   tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
-    out << "# FF4-Recomp diagnostic stop log (" << stamp << ")\n" << text;
+    out << "# Lunarian diagnostic stop log (" << stamp << ")\n" << text;
     out.flush();
-    std::cerr << "[ff4_recomp] wrote diagnostic stop log: " << log_path.string() << "\n";
+    std::cerr << "[lunarian] wrote diagnostic stop log: " << log_path.string() << "\n";
 }
 
 } // namespace
 
-int main(int argc, char **argv) {
+int ff4_runner_main(int argc, char **argv) {
     CliOptions cli;
     bool args_parsed = false;
     try {
@@ -357,7 +360,7 @@ int main(int argc, char **argv) {
         profile_opts.trace_io = cli.trace_io;
         profile_opts.media = cli.media;
         if (profile_opts.media.windowed && profile_opts.media.options_ini_path.empty()) {
-            profile_opts.media.options_ini_path = cli.ms0_path / "ff4_recomp.ini";
+            profile_opts.media.options_ini_path = cli.ms0_path / "lunarian.ini";
         }
         const std::size_t bound_count =
             ff4_runner::install_profile(runtime, module->gp, static_cast<std::uint32_t>(image_end), profile_opts);

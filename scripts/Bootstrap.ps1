@@ -12,7 +12,7 @@ foreach ($tool in $manifest.tools) {
     & 7z x $archive "-o$root/tools" -y
     if ($LASTEXITCODE -ne 0) { throw 'Tool extraction failed' }
 }
-foreach ($dependency in $manifest.framework,$manifest.decryptor) {
+foreach ($dependency in $manifest.framework,$manifest.decryptor,$manifest.at3_standalone) {
     $target = Join-Path $root $dependency.directory
     if (-not (Test-Path -LiteralPath $target)) {
         & git init $target

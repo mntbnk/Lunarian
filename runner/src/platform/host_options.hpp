@@ -40,21 +40,24 @@ struct HostOptions {
     bool muted{false};
     std::int32_t volume{100}; // 0..100
 
-    // [Boosts] (Pixel Remaster-style QoL; authentic PSP defaults: On / 1x / 1x)
+    // [Boosts] (Pixel Remaster-style QoL; authentic PSP defaults: On / 1x / 1x / Normal)
     bool random_encounters{true};
     RewardMultiplier exp_multiplier{RewardMultiplier::Normal};
     RewardMultiplier gil_multiplier{RewardMultiplier::Normal};
-
-    // [Emulation] (session-only; not persisted so every launch starts unpaused at 1x)
-    bool paused{false};
     EmulationSpeed speed{EmulationSpeed::Normal};
     EmulationSpeed last_fast_speed{EmulationSpeed::Fast2x};
+
+    // [Paths] (user-selected ISO path shared with FF4-Recomp-Launcher)
+    std::string iso_path;
+
+    // Session-only (never persisted so every launch starts unpaused)
+    bool paused{false};
 
     void sanitize() noexcept;
     void reset_authentic_defaults() noexcept;
     [[nodiscard]] bool has_active_boosts() const noexcept {
         return !random_encounters || exp_multiplier != RewardMultiplier::Normal ||
-               gil_multiplier != RewardMultiplier::Normal;
+               gil_multiplier != RewardMultiplier::Normal || speed != EmulationSpeed::Normal;
     }
 };
 
@@ -62,6 +65,8 @@ struct HostOptions {
 [[nodiscard]] std::int32_t clamp_volume(std::int32_t volume) noexcept;
 [[nodiscard]] const char *scale_filter_name(ScaleFilter filter) noexcept;
 [[nodiscard]] const char *emulation_speed_label(EmulationSpeed speed) noexcept;
+[[nodiscard]] const char *emulation_speed_ini_value(EmulationSpeed speed) noexcept;
+[[nodiscard]] bool parse_emulation_speed(const std::string &text, EmulationSpeed &out) noexcept;
 [[nodiscard]] const char *reward_multiplier_label(RewardMultiplier mult) noexcept;
 [[nodiscard]] const char *reward_multiplier_ini_value(RewardMultiplier mult) noexcept;
 [[nodiscard]] bool parse_reward_multiplier(const std::string &text, RewardMultiplier &out) noexcept;
@@ -76,6 +81,9 @@ void parse_host_options_ini(const std::string &text, HostOptions &out);
 
 // Loads INI from `path` if present (returns false if file does not exist or cannot be opened).
 bool load_host_options_file(const std::filesystem::path &path, HostOptions &out);
+
+// Loads `path` if it exists; otherwise falls back to legacy `ff4_recomp.ini` in the same directory.
+bool load_host_options_with_fallback(const std::filesystem::path &path, HostOptions &out);
 
 // Atomically writes persistent host options to `path` (creating parent dirs as needed).
 bool save_host_options_file(const std::filesystem::path &path, const HostOptions &opts);

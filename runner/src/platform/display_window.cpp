@@ -173,7 +173,6 @@ HMENU create_menu_bar() {
     AppendMenuA(emu, MF_STRING, kCmdEmuFastToggle, "Toggle &Fast-Forward\tF3");
     AppendMenuA(emu, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(emu, MF_STRING, kCmdEmuScreenshot, "Save &Screenshot\tF12");
-    AppendMenuA(emu, MF_STRING, kCmdEmuCaptureGe, "Capture &GE Trace (60f)\tF9");
     AppendMenuA(emu, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(emu, MF_STRING, kCmdEmuExit, "E&xit\tEsc");
     AppendMenuA(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(emu), "&Emulation");
@@ -204,6 +203,7 @@ struct DisplayWindow::Impl {
     std::atomic<bool> close_req{false};
     std::atomic<bool> overlay_open{false};
     std::atomic<bool> input_suppressed{false};
+    std::atomic<bool> ge_capture_enabled{false};
     std::atomic<std::uint64_t> opts_version{1u};
     std::atomic<bool> persistent_dirty{false};
     std::atomic<std::uint32_t> screenshot_requests{0u};
@@ -544,7 +544,10 @@ struct DisplayWindow::Impl {
                     if (wp == VK_F1) { self->handle_command(hwnd, kCmdAudioMute); return 0; }
                     if (wp == VK_F2) { self->handle_command(hwnd, kCmdEmuPause); return 0; }
                     if (wp == VK_F3) { self->handle_command(hwnd, kCmdEmuFastToggle); return 0; }
-                    if (wp == VK_F9) { self->handle_command(hwnd, kCmdEmuCaptureGe); return 0; }
+                    if (wp == VK_F9 && self->ge_capture_enabled.load(std::memory_order_acquire)) {
+                        self->handle_command(hwnd, kCmdEmuCaptureGe);
+                        return 0;
+                    }
                 }
             }
             if (!self->overlay_open.load(std::memory_order_acquire)) {
@@ -816,6 +819,10 @@ void DisplayWindow::set_input_suppressed(bool suppressed) noexcept {
     if (impl_) impl_->input_suppressed.store(suppressed, std::memory_order_release);
 }
 
+void DisplayWindow::set_ge_capture_enabled(bool enabled) noexcept {
+    if (impl_) impl_->ge_capture_enabled.store(enabled, std::memory_order_release);
+}
+
 void DisplayWindow::request_close() {
     if (!impl_) return;
     impl_->close_req.store(true, std::memory_order_release);
@@ -1001,6 +1008,7 @@ std::uint64_t DisplayWindow::options_version() const noexcept { return 0u; }
 void DisplayWindow::apply_options(const HostOptions &, bool, bool, bool) {}
 void DisplayWindow::set_overlay_open(bool) noexcept {}
 void DisplayWindow::set_input_suppressed(bool) noexcept {}
+void DisplayWindow::set_ge_capture_enabled(bool) noexcept {}
 void DisplayWindow::request_close() {}
 bool DisplayWindow::consume_persistent_dirty() noexcept { return false; }
 bool DisplayWindow::consume_screenshot_request() noexcept { return false; }

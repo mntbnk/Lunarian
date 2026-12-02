@@ -345,7 +345,7 @@ std::uint32_t OverlayMenu::item_count(OverlayTab tab) const noexcept {
     case OverlayTab::Boosts:
         return 4u; // Fast-Forward, Random Encounters, EXP Multiplier, Gil Multiplier
     case OverlayTab::System:
-        return 5u; // Resume, Screenshot, Capture GE Trace, Reset Defaults, Quit
+        return 4u; // Resume, Screenshot, Reset Defaults, Quit
     default:
         return 0u;
     }
@@ -469,12 +469,13 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
 
     case OverlayTab::Boosts:
         switch (cursor_) {
-        case 0u: // Fast-Forward (session-only)
+        case 0u: // Fast-Forward
             opts.speed = step_speed(opts.speed, dir);
             if (opts.speed != EmulationSpeed::Normal) {
                 opts.last_fast_speed = opts.speed;
             }
             res.options_changed = true;
+            res.persistent_changed = true;
             break;
         case 1u: // Random Encounters
             opts.random_encounters = !opts.random_encounters;
@@ -507,13 +508,7 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.request_screenshot = true;
             res.toast_message = "Screenshot saved";
             break;
-        case 2u: // Capture GE Trace (F9)
-            res.request_ge_capture = true;
-            open_ = false;
-            res.close_overlay = true;
-            res.toast_message = "GE trace armed (60 frames)";
-            break;
-        case 3u: { // Reset to Authentic PSP Defaults
+        case 2u: { // Reset to Authentic PSP Defaults
             const bool prev_fs = opts.fullscreen;
             const std::uint32_t prev_scale = opts.scale;
             opts.reset_authentic_defaults();
@@ -524,7 +519,7 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.toast_message = "Restored authentic PSP defaults";
             break;
         }
-        case 4u: // Quit
+        case 3u: // Quit
             open_ = false;
             res.close_overlay = true;
             res.request_quit = true;
@@ -602,8 +597,8 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
 
     // Crystal emblem + title
     cv.draw_diamond(px + 15, header_y + 12, 4, col_cyan, col_white);
-    cv.draw_text(px + 25, header_y + 9, "FF4-RECOMP", col_white);
-    cv.draw_text(px + 91, header_y + 9, "SYSTEM MENU", col_cyan);
+    cv.draw_text(px + 25, header_y + 9, "LUNARIAN", col_white);
+    cv.draw_text(px + 81, header_y + 9, "SYSTEM MENU", col_cyan);
 
     // Right status badge (BOOSTS ACTIVE vs AUTHENTIC PSP + optional FPS)
     const int badge_right = px + panel_w - 10;
@@ -755,11 +750,8 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
     case OverlayTab::System: {
         draw_row_shell(0, "Resume Game", "[A / Enter]", false, false, 0);
         draw_row_shell(1, "Take Screenshot", "[F12]", false, false, 0);
-        draw_row_shell(2, "Capture GE Trace (60f)",
-                       status.ge_capture_active ? "[Recording]" : "[F9]",
-                       status.ge_capture_active, false, 0);
-        draw_row_shell(3, "Reset to Authentic PSP", "[Defaults]", false, false, 0);
-        draw_row_shell(4, "Quit FF4-Recomp", "[Exit]", false, false, 0);
+        draw_row_shell(2, "Reset to Authentic PSP", "[Defaults]", false, false, 0);
+        draw_row_shell(3, "Quit Lunarian", "[Exit]", false, false, 0);
         break;
     }
     default:

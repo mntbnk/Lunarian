@@ -25,8 +25,8 @@ public:
     DisplayWindow(const DisplayWindow &) = delete;
     DisplayWindow &operator=(const DisplayWindow &) = delete;
 
-    bool start(const HostOptions &initial_options, const std::string &title = "FF4-Recomp (ULUS10560)");
-    bool start(std::uint32_t scale = 2u, const std::string &title = "FF4-Recomp (ULUS10560)");
+    bool start(const HostOptions &initial_options, const std::string &title = "Lunarian");
+    bool start(std::uint32_t scale = 2u, const std::string &title = "Lunarian");
     void present_rgba(const std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height);
     void set_title(const std::string &title);
 
@@ -36,6 +36,7 @@ public:
                        bool apply_scale_change);
     void set_overlay_open(bool open) noexcept;
     void set_input_suppressed(bool suppressed) noexcept;
+    void set_ge_capture_enabled(bool enabled) noexcept;
     void request_close();
 
     [[nodiscard]] bool consume_persistent_dirty() noexcept;

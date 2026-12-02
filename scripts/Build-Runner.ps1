@@ -48,12 +48,12 @@ Write-Host "[Build-Runner] Configuring CMake in $BuildFull (opt=-O$GeneratedOptL
     "-DFF4_GENERATED_OPT_LEVEL=$GeneratedOptLevel"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[Build-Runner] Building test_gpu, test_audio, test_utility, test_psmf, and ff4_recomp.exe ..."
+Write-Host "[Build-Runner] Building test_gpu, test_audio, test_utility, test_psmf, and lunarian_runtime.exe ..."
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-& $Cmake --build $BuildFull --target test_gpu test_audio test_utility test_psmf ff4_recomp --parallel $Jobs
+& $Cmake --build $BuildFull --target test_gpu test_audio test_utility test_psmf lunarian_runtime --parallel $Jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $sw.Stop()
-Write-Host ("[Build-Runner] Build succeeded in {0:F1}s: {1}" -f $sw.Elapsed.TotalSeconds, (Join-Path $BuildFull "ff4_recomp.exe"))
+Write-Host ("[Build-Runner] Build succeeded in {0:F1}s: {1}" -f $sw.Elapsed.TotalSeconds, (Join-Path $BuildFull "lunarian_runtime.exe"))
 & (Join-Path $BuildFull "test_gpu.exe")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $BuildFull "test_audio.exe")
@@ -64,7 +64,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Run) {
-    $Exe = Join-Path $BuildFull "ff4_recomp.exe"
+    $Exe = Join-Path $BuildFull "lunarian_runtime.exe"
     $ArgsList = @("--elf", $ElfFull)
     if ($IsoPath) { $ArgsList += @("--iso", $IsoPath) }
     if ($RunnerArgs.Count -gt 0) { $ArgsList += $RunnerArgs }

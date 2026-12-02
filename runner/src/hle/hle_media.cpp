@@ -1,5 +1,4 @@
-// sceCtrl, sceDisplay, and Phase B software-VRAM sceGe_user HLE bindings
-// for the standalone FF4 runner.
+// sceCtrl, sceDisplay, and software-VRAM sceGe_user HLE bindings.
 #include "hle_common.hpp"
 #include "gpu/framebuffer_capture.hpp"
 #include "gpu/ge_processor.hpp"
@@ -217,7 +216,7 @@ void schedule_next_ctrl_sample() {
 
 void update_window_title(DisplayState &d, bool include_stats) {
     if (!d.options.windowed || !d.window.active()) return;
-    std::string title = "FF4-Recomp (ULUS10560)";
+    std::string title = "Lunarian";
     if (d.live_opts.show_fps && include_stats) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), " | %.1f FPS | %.2f ms/f", d.last_fps, d.last_avg_ms);
@@ -305,7 +304,7 @@ void save_live_screenshot(DisplayState &d, std::uint32_t width, std::uint32_t he
     localtime_r(&tt, &tm_val);
 #endif
     char name[96];
-    std::snprintf(name, sizeof(name), "ff4_%04d%02d%02d_%02d%02d%02d_%03u.png",
+    std::snprintf(name, sizeof(name), "lunarian_%04d%02d%02d_%02d%02d%02d_%03u.png",
                   tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday,
                   tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec,
                   static_cast<unsigned>(++d.screenshot_counter % 1000u));
@@ -439,9 +438,6 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
             if (res.request_screenshot) {
                 save_live_screenshot(d, width, height);
             }
-            if (res.request_ge_capture) {
-                start_ge_capture(d);
-            }
             if (!res.toast_message.empty()) {
                 toast = res.toast_message;
                 toast_until = now + std::chrono::seconds(2);
@@ -457,7 +453,6 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
             platform::OverlayStatus st{};
             st.fps = d.last_fps;
             st.has_fps = d.fps_started && d.last_fps > 0.0;
-            st.ge_capture_active = d.ge_capture_active;
             st.status_notice = toast;
             platform::render_overlay_rgba(d.overlay_rgba_scratch, width, height, d.overlay_menu,
                                           d.live_opts, st);
@@ -872,7 +867,7 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
 
     platform::HostOptions init_opts{};
     if (options.windowed && !options.options_ini_path.empty()) {
-        (void)platform::load_host_options_file(options.options_ini_path, init_opts);
+        (void)platform::load_host_options_with_fallback(options.options_ini_path, init_opts);
     }
     if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
     if (options.filter_set) {
@@ -887,7 +882,6 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     if (options.exp_mult_set) init_opts.exp_multiplier = options.exp_mult;
     if (options.gil_mult_set) init_opts.gil_multiplier = options.gil_mult;
     init_opts.paused = false;
-    init_opts.speed = platform::EmulationSpeed::Normal;
     init_opts.sanitize();
 
     display().live_opts = init_opts;
@@ -897,8 +891,11 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     if (options.windowed) {
         platform::audio_output_set_volume(init_opts.volume);
         platform::audio_output_set_muted(init_opts.muted);
+        platform::audio_output_set_fast_forward(init_opts.speed != platform::EmulationSpeed::Normal);
         if (!display().window.start(init_opts)) {
             std::cerr << "[display] warning: failed to create Win32 display window\n";
+        } else {
+            display().window.set_ge_capture_enabled(options.enable_ge_capture);
         }
         display().live_opts_version = display().window.options_version();
     } else {
@@ -1080,7 +1077,7 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     });
 
     // -----------------------------------------------------------------------
-    // sceGe_user (Phase B software-to-VRAM processor & rasterizer)
+    // sceGe_user (software-to-VRAM processor & rasterizer)
     hle.add("sceGe_user", 0xE47E40E4u, "sceGeEdramGetAddr", [](Runtime &, AllegrexContext &ctx) {
         kernel().finish(ctx, psprecomp::GuestMemory::kVramPhysicalBase);
     });

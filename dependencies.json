@@ -10,6 +10,11 @@
     "commit": "c156627db7634d395c380c0a9589130f603307fc",
     "directory": "external/pspdecrypt"
   },
+  "at3_standalone": {
+    "url": "https://github.com/Tzeentchnet/psp-recomp.git",
+    "commit": "b56ff30ef5997b9f168209df8c33156e82402e7b",
+    "directory": "external/framework-4"
+  },
   "tools": [
     {
       "url": "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip",
