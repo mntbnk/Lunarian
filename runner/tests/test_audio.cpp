@@ -346,6 +346,114 @@ void test_audio_soft_limiter_passthrough_and_headroom() {
             "soft_limit_s16 must be odd-symmetric");
 }
 
+void test_sas_core_with_mix_soft_limiting() {
+    psprecomp::GuestMemory mem;
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+
+    constexpr std::uint32_t kPcm = 0x08940000u;
+    constexpr std::uint32_t kOut = 0x08942000u;
+    for (std::uint32_t i = 0u; i < 64u; ++i) {
+        mem.store16(kPcm + i * 2u, static_cast<std::uint16_t>(9000));
+    }
+    for (std::uint32_t f = 0u; f < 64u; ++f) {
+        mem.store16(kOut + f * 4u + 0u, static_cast<std::uint16_t>(16000)); // loud BGM left
+        mem.store16(kOut + f * 4u + 2u, static_cast<std::uint16_t>(8000));  // sub-knee check on right when alone
+    }
+
+    // 4 full-volume voices on L (+36000) + loud BGM (+16000) = +52000 -> must soft-limit below 32767.
+    for (std::uint32_t v = 0u; v < 4u; ++v) {
+        require(sas.set_voice_pcm(v, kPcm, 64u, -1) == 0u, "set_voice_pcm failed");
+        require(sas.set_volume(v, 0x1000, 0x0400, 0, 0) == 0u, "set_volume failed"); // R = 0.25 -> 4*2250 + 8000 = 17000
+        require(sas.key_on(v) == 0u, "key_on failed");
+    }
+
+    require(sas.render(mem, kOut, true, 0x1000, 0x1000) == 0u, "CoreWithMix soft-limit render failed");
+
+    const auto loud_l = std::bit_cast<std::int16_t>(mem.load16(kOut + 40u * 4u + 0u));
+    const auto sub_r = std::bit_cast<std::int16_t>(mem.load16(kOut + 40u * 4u + 2u));
+    require(loud_l > 28672 && loud_l < 32767,
+            "__sceSasCoreWithMix should soft-limit peaks into (28672, 32767) instead of hard-clipping flat");
+    require(sub_r == 17000, "__sceSasCoreWithMix sub-knee values must remain bit-exact");
+}
+
+void test_sas_identical_voice_setup_preserves_playback() {
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kVag = 0x08950000u;
+    constexpr std::uint32_t kOutCtrl = 0x08952000u;
+    constexpr std::uint32_t kOutTest = 0x08953000u;
+
+    // 3 VAG blocks (84 samples) with pred=2 (history-dependent) and varying nibbles.
+    for (std::uint32_t b = 0u; b < 3u; ++b) {
+        mem.store8(kVag + b * 16u + 0u, 0x22u); // pred=2, shift=2
+        mem.store8(kVag + b * 16u + 1u, (b == 2u) ? 0x01u : 0x00u);
+        for (std::uint32_t i = 2u; i < 16u; ++i) {
+            mem.store8(kVag + b * 16u + i, static_cast<std::uint8_t>(0x13u + b * 0x11u));
+        }
+    }
+
+    ff4_runner::audio::SasEngine ctrl;
+    ff4_runner::audio::SasEngine test;
+    require(ctrl.init(64u, 32u, 0u, 44100u) == 0u && test.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+    require(ctrl.set_voice_vag(0u, kVag, 48u, false) == 0u && test.set_voice_vag(0u, kVag, 48u, false) == 0u,
+            "initial set_voice_vag failed");
+    require(ctrl.key_on(0u) == 0u && test.key_on(0u) == 0u, "initial key_on failed");
+
+    // Advance 1 grain so voice 0 is mid-stream after startup delay.
+    require(ctrl.render(mem, kOutCtrl, false, 0, 0) == 0u && test.render(mem, kOutTest, false, 0, 0) == 0u,
+            "first grain render failed");
+
+    // Repeat identical set_voice_vag on test voice mid-playback.
+    require(test.set_voice_vag(0u, kVag, 48u, false) == 0u, "identical set_voice_vag failed");
+
+    require(ctrl.render(mem, kOutCtrl, false, 0, 0) == 0u && test.render(mem, kOutTest, false, 0, 0) == 0u,
+            "second grain render failed");
+
+    for (std::uint32_t f = 0u; f < 64u; ++f) {
+        const auto cl = mem.load16(kOutCtrl + f * 4u + 0u);
+        const auto tl = mem.load16(kOutTest + f * 4u + 0u);
+        const auto cr = mem.load16(kOutCtrl + f * 4u + 2u);
+        const auto tr = mem.load16(kOutTest + f * 4u + 2u);
+        require(cl == tl && cr == tr, "identical set_voice_vag reset active playback");
+    }
+}
+
+void test_sas_vag_finite_boundary_no_spurious_loop() {
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kVag = 0x08960000u;
+    constexpr std::uint32_t kOut = 0x08961000u;
+
+    // 1 block (16 bytes = 28 samples) with flags=0 (no loop-end flag), even though loop=true!
+    mem.store8(kVag + 0u, 0x02u);
+    mem.store8(kVag + 1u, 0x00u);
+    for (std::uint32_t i = 2u; i < 16u; ++i) mem.store8(kVag + i, 0x22u);
+
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+    require(sas.set_voice_vag(0u, kVag, 16u, true) == 0u, "set_voice_vag failed");
+    require(sas.key_on(0u) == 0u, "key_on failed");
+
+    // Grain 1: 32 frames startup delay + 28 samples -> finishes by frame 60 within grain 1 (or early grain 2).
+    require(sas.render(mem, kOut, false, 0, 0) == 0u, "render failed");
+    require((sas.end_flag() & 1u) != 0u, "VAG with loop=true and flags=0 should end at buffer boundary");
+}
+
+void test_audio_drc_step_curve() {
+    using ff4_runner::platform::drc_step_q16;
+    for (std::size_t q = 0u; q <= 10u; ++q) {
+        require(drc_step_q16(q, false) == 65536u, "prebuffer DRC step must be unity");
+    }
+    require(drc_step_q16(0u, true) < 65536u && drc_step_q16(1u, true) < 65536u &&
+                drc_step_q16(2u, true) < 65536u && drc_step_q16(3u, true) < 65536u,
+            "low queue depth must yield step < 65536u");
+    require(drc_step_q16(4u, true) == 65536u && drc_step_q16(5u, true) == 65536u &&
+                drc_step_q16(6u, true) == 65536u,
+            "healthy deadband [4..6] must yield exact unity step");
+    require(drc_step_q16(7u, true) > 65536u && drc_step_q16(8u, true) > 65536u &&
+                drc_step_q16(12u, true) > 65536u,
+            "high queue depth (>=7) must yield step > 65536u");
+}
+
 } // namespace
 
 int main() {
@@ -358,6 +466,10 @@ int main() {
         test_sas_spu_noise_clock_and_pitch_independence();
         test_sas_pitch_sweep_continuity_and_last_sample();
         test_audio_soft_limiter_passthrough_and_headroom();
+        test_sas_core_with_mix_soft_limiting();
+        test_sas_identical_voice_setup_preserves_playback();
+        test_sas_vag_finite_boundary_no_spurious_loop();
+        test_audio_drc_step_curve();
         std::cout << "All audio unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

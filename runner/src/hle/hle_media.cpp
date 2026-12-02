@@ -783,7 +783,7 @@ void present_current_framebuffer() {
         } else {
             const std::uint64_t scaled_us = (now_virt - d.pace_virtual_base) / speed_div;
             const auto target = d.pace_real_base + std::chrono::microseconds(scaled_us);
-            if (now > target + std::chrono::milliseconds(33)) {
+            if (now > target + std::chrono::milliseconds(50)) {
                 // Re-anchor after a load stall or slow frame so we never burst fast-forward.
                 d.pace_real_base = now;
                 d.pace_virtual_base = now_virt;

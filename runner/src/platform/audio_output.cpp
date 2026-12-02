@@ -36,10 +36,12 @@ std::atomic<std::int32_t> g_volume{100};
 constexpr std::uint32_t kSampleRate = StreamingLinearResampler::kOutputRate;
 constexpr std::uint32_t kOutputChannels = 2u;
 constexpr std::size_t kBlockFrames = 512u;            // ~11.61 ms per WinMM block
-constexpr std::size_t kBlockCount = 16u;              // WinMM WAVEHDR pool size
-constexpr std::size_t kPrebufferBlocks = 4u;          // ~46.4 ms initial prebuffer
-constexpr std::size_t kMaxQueuedBlocks = 8u;          // ~92.8 ms cap on WinMM queue latency
+constexpr std::size_t kBlockCount = 24u;              // WinMM WAVEHDR pool size
+constexpr std::size_t kPrebufferBlocks = 5u;          // ~58.0 ms initial/recovery prebuffer
+constexpr std::size_t kMaxQueuedBlocks = 12u;         // ~139.3 ms cap on WinMM queue latency
 constexpr std::uint64_t kMixSafetyFrames = 512u;      // ~11.61 ms (> FF4's 448-frame SAS chunk) so VBlank never seals ahead of audio threads
+constexpr std::uint64_t kDrcMaxConsumedMargin = 20u;  // Covers max DRC consumed (518 frames) + 1 lookahead frame safely
+constexpr std::uint32_t kFadeInFrames = 64u;          // ~1.45 ms click-free fade-in ramp after underrun or skip
 constexpr std::size_t kRingFrames = kSampleRate * 2u;
 constexpr std::size_t kGuestChannels = 9u;
 constexpr std::uint64_t kDiscontinuityFrames = 1024u; // ~23.2 ms tolerance for cooperative scheduling/FMV jitter
@@ -64,6 +66,8 @@ struct AudioState {
     std::size_t next_block{};
     std::vector<std::int32_t> ring;
     std::uint64_t output_frame{};
+    std::uint32_t output_frac{0u};
+    std::uint32_t fade_in_remaining{0u};
     std::uint64_t guest_anchor_us{};
     bool timeline_anchored{false};
     std::array<ChannelStream, kGuestChannels> channels{};
@@ -106,6 +110,8 @@ bool ensure_device(AudioState &state) {
     state.ring.assign(kRingFrames * kOutputChannels, 0);
     state.next_block = 0u;
     state.output_frame = 0u;
+    state.output_frac = 0u;
+    state.fade_in_remaining = 0u;
     state.playback_started = false;
     state.opened = true;
     return true;
@@ -127,7 +133,17 @@ void clear_ring_frames(AudioState &state, std::uint64_t start_frame, std::uint64
 }
 
 bool queue_one_block(AudioState &state) {
-    if (outstanding_blocks(state) >= kMaxQueuedBlocks) return false;
+    const std::size_t queued = outstanding_blocks(state);
+    if (queued >= kMaxQueuedBlocks) return false;
+
+    if (state.playback_started && queued == 0u) {
+        // True hardware underrun: pause WinMM, cleanly re-prebuffer 5 blocks, and fade in click-free.
+        (void)waveOutPause(state.device);
+        state.playback_started = false;
+        state.fade_in_remaining = kFadeInFrames;
+    }
+
+    const std::uint32_t step_q16 = drc_step_q16(queued, state.playback_started);
 
     Block &block = state.blocks[state.next_block];
     if ((block.header.dwFlags & WHDR_PREPARED) != 0u) {
@@ -138,15 +154,37 @@ bool queue_one_block(AudioState &state) {
     block.samples.resize(kBlockFrames * kOutputChannels);
     const std::int32_t master_vol =
         g_muted.load(std::memory_order_relaxed) ? 0 : std::clamp(g_volume.load(std::memory_order_relaxed), 0, 100);
+    std::uint64_t offset_q16 = state.output_frac;
+    std::uint32_t fade_rem = state.fade_in_remaining;
     for (std::size_t frame = 0u; frame < kBlockFrames; ++frame) {
-        const std::size_t slot =
-            static_cast<std::size_t>((state.output_frame + frame) % kRingFrames) * kOutputChannels;
+        const std::uint64_t idx = state.output_frame + (offset_q16 >> 16u);
+        const std::uint32_t frac = static_cast<std::uint32_t>(offset_q16 & 0xFFFFu);
+        const std::size_t s0 = static_cast<std::size_t>(idx % kRingFrames) * kOutputChannels;
+        const std::size_t s1 = static_cast<std::size_t>((idx + 1u) % kRingFrames) * kOutputChannels;
+        const std::uint32_t fade_step = fade_rem > 0u ? (kFadeInFrames - fade_rem) : 0u;
+        const bool do_fade = fade_rem > 0u;
+        if (do_fade) --fade_rem;
+
         for (std::size_t ch = 0u; ch < kOutputChannels; ++ch) {
-            const std::int32_t mixed = soft_limit_s16(state.ring[slot + ch]);
+            std::int64_t raw = 0;
+            if (frac == 0u) {
+                raw = state.ring[s0 + ch];
+            } else {
+                const std::int32_t a = state.ring[s0 + ch];
+                const std::int32_t b = state.ring[s1 + ch];
+                raw = static_cast<std::int64_t>(a) +
+                      (((static_cast<std::int64_t>(b) - a) * static_cast<std::int64_t>(frac)) >> 16);
+            }
+            std::int32_t mixed = soft_limit_s16(raw);
+            if (do_fade) {
+                mixed = static_cast<std::int32_t>(
+                    (static_cast<std::int64_t>(mixed) * static_cast<std::int64_t>(fade_step)) /
+                    static_cast<std::int64_t>(kFadeInFrames));
+            }
             const std::int32_t scaled = (master_vol == 100) ? mixed : (mixed * master_vol) / 100;
             block.samples[frame * kOutputChannels + ch] = static_cast<std::int16_t>(scaled);
-            state.ring[slot + ch] = 0;
         }
+        offset_q16 += step_q16;
     }
 
     block.header = WAVEHDR{};
@@ -160,7 +198,11 @@ bool queue_one_block(AudioState &state) {
         return false;
     }
 
-    state.output_frame += kBlockFrames;
+    const std::uint64_t consumed = offset_q16 >> 16u;
+    clear_ring_frames(state, state.output_frame, consumed);
+    state.output_frame += consumed;
+    state.output_frac = static_cast<std::uint32_t>(offset_q16 & 0xFFFFu);
+    state.fade_in_remaining = fade_rem;
     state.next_block = (state.next_block + 1u) % state.blocks.size();
 
     if (!state.playback_started && outstanding_blocks(state) >= kPrebufferBlocks) {
@@ -185,9 +227,11 @@ void advance_locked(AudioState &state, std::uint64_t seal_time_us) {
         const std::uint64_t skip = sealed - max_backlog_frames - state.output_frame;
         clear_ring_frames(state, state.output_frame, skip);
         state.output_frame += skip;
+        state.output_frac = 0u;
+        state.fade_in_remaining = kFadeInFrames;
     }
 
-    while (sealed >= state.output_frame + kBlockFrames) {
+    while (sealed >= state.output_frame + kBlockFrames + kDrcMaxConsumedMargin) {
         if (!queue_one_block(state)) break;
     }
 }
@@ -245,6 +289,8 @@ void audio_output_set_fast_forward(bool fast_forward) {
     state.timeline_anchored = false;
     state.playback_started = false;
     state.output_frame = 0u;
+    state.output_frac = 0u;
+    state.fade_in_remaining = 0u;
     state.next_block = 0u;
     for (auto &ch : state.channels) ch = ChannelStream{};
 #endif
@@ -298,7 +344,7 @@ void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames
 
     const std::int64_t l_gain = static_cast<std::int64_t>(std::min<std::uint32_t>(left_vol, 0xFFFFFu));
     const std::int64_t r_gain = static_cast<std::int64_t>(std::min<std::uint32_t>(right_vol, 0xFFFFFu));
-    const std::uint64_t ring_limit = state.output_frame + kRingFrames - kBlockFrames;
+    const std::uint64_t ring_limit = state.output_frame + kRingFrames - kBlockFrames - kDrcMaxConsumedMargin;
 
     stream.resampler.process(pcm, frames, stereo, source_rate, [&](std::int16_t sl, std::int16_t sr) {
         if (stream.cursor >= ring_limit) {
@@ -374,6 +420,8 @@ void audio_output_shutdown() {
     state.timeline_anchored = false;
     state.playback_started = false;
     state.output_frame = 0u;
+    state.output_frac = 0u;
+    state.fade_in_remaining = 0u;
     for (auto &ch : state.channels) ch = ChannelStream{};
 #endif
 }

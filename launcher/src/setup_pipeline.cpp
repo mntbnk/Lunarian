@@ -112,27 +112,34 @@ bool run_subprocess_sync(const std::vector<std::wstring> &args, const std::files
 
     HANDLE read_pipe = nullptr;
     HANDLE write_pipe = nullptr;
-    if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0u)) {
-        output_tail = "Failed to create process output pipe.";
-        return false;
-    }
-    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0u);
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdOutput = write_pipe;
-    si.hStdError = write_pipe;
-    si.hStdInput = nullptr;
-
     PROCESS_INFORMATION pi{};
-    const DWORD flags = CREATE_NO_WINDOW | (env_block.empty() ? 0u : CREATE_UNICODE_ENVIRONMENT);
-    const BOOL ok = CreateProcessW(
-        nullptr, cmd.data(), nullptr, nullptr, TRUE, flags,
-        env_block.empty() ? nullptr : static_cast<LPVOID>(env_block.data()),
-        cwd.empty() ? nullptr : cwd.wstring().c_str(), &si, &pi);
-    CloseHandle(write_pipe);
+    BOOL ok = FALSE;
+    {
+        // Serialize inheritable pipe creation + CreateProcessW + closing the parent's write end
+        // so concurrent compiler workers never inherit each other's pipe write handles.
+        static std::mutex proc_spawn_mutex;
+        std::lock_guard<std::mutex> spawn_lock(proc_spawn_mutex);
+        if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0u)) {
+            output_tail = "Failed to create process output pipe.";
+            return false;
+        }
+        SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0u);
+
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        si.hStdOutput = write_pipe;
+        si.hStdError = write_pipe;
+        si.hStdInput = nullptr;
+
+        const DWORD flags = CREATE_NO_WINDOW | (env_block.empty() ? 0u : CREATE_UNICODE_ENVIRONMENT);
+        ok = CreateProcessW(
+            nullptr, cmd.data(), nullptr, nullptr, TRUE, flags,
+            env_block.empty() ? nullptr : static_cast<LPVOID>(env_block.data()),
+            cwd.empty() ? nullptr : cwd.wstring().c_str(), &si, &pi);
+        CloseHandle(write_pipe);
+    }
     if (!ok) {
         CloseHandle(read_pipe);
         output_tail = "Failed to launch process: " + std::filesystem::path(args.front()).string();
@@ -190,9 +197,97 @@ std::filesystem::path find_gpp_exe(const std::filesystem::path &devkit_bin) {
     }
     return {};
 }
+
+unsigned detect_compile_workers_for_host() noexcept {
+    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    MEMORYSTATUSEX mem{};
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        return compute_compile_workers(hw, static_cast<std::uint64_t>(mem.ullTotalPhys),
+                                       static_cast<std::uint64_t>(mem.ullAvailPhys));
+    }
+    return compute_compile_workers(hw, 0u, 0u);
+}
+
+bool atomic_replace_file(const std::filesystem::path &src_tmp, const std::filesystem::path &dst) {
+    if (MoveFileExW(src_tmp.wstring().c_str(), dst.wstring().c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        return true;
+    }
+    std::error_code ec;
+    std::filesystem::remove(dst, ec);
+    ec.clear();
+    std::filesystem::rename(src_tmp, dst, ec);
+    return !ec;
+}
 #endif
 
 } // namespace
+
+unsigned compute_compile_workers(unsigned hw_threads, std::uint64_t total_ram_bytes,
+                                 std::uint64_t avail_ram_bytes) noexcept {
+    const unsigned cpus = std::clamp(hw_threads == 0u ? 1u : hw_threads, 1u, 32u);
+    if (total_ram_bytes == 0u && avail_ram_bytes == 0u) {
+        return std::min(cpus, 8u);
+    }
+    // Each -Og g++ process compiling a large generated AOT unit peaks around 220-320 MiB.
+    // Reserve headroom for the OS and budget 350 MiB per concurrent compiler instance.
+    constexpr std::uint64_t kMiB = 1024ull * 1024ull;
+    constexpr std::uint64_t kOsReserve = 1536ull * kMiB;
+    constexpr std::uint64_t kPerWorker = 350ull * kMiB;
+    // Use the more generous of available RAM or 75% of total RAM (since Windows standby cache
+    // is reclaimable on demand, while still respecting hard memory pressure).
+    const std::uint64_t soft_total = (total_ram_bytes * 3u) / 4u;
+    const std::uint64_t effective = std::max(avail_ram_bytes, soft_total);
+    if (effective <= kOsReserve + kPerWorker) return 1u;
+    const std::uint64_t by_ram = (effective - kOsReserve) / kPerWorker;
+    return static_cast<unsigned>(std::clamp<std::uint64_t>(by_ram, 1u, cpus));
+}
+
+bool check_and_update_compile_stamp(const std::filesystem::path &obj_dir,
+                                    const std::string &signature) {
+    std::error_code ec;
+    std::filesystem::create_directories(obj_dir, ec);
+    const auto stamp_path = obj_dir / "compile_flags.stamp";
+
+    // Always clean up any orphaned *.o.tmp files from an interrupted prior run.
+    for (const auto &entry : std::filesystem::directory_iterator(obj_dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".tmp") {
+            std::filesystem::remove(entry.path(), ec);
+        }
+    }
+
+    if (file_exists(stamp_path)) {
+        std::ifstream in(stamp_path, std::ios::binary);
+        std::string existing((std::istreambuf_iterator<char>(in)),
+                             std::istreambuf_iterator<char>());
+        if (existing == signature) {
+            return true;
+        }
+    }
+
+    // Flags or compiler changed — clear all stale .o files before writing new stamp.
+    for (const auto &entry : std::filesystem::directory_iterator(obj_dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".o") {
+            std::filesystem::remove(entry.path(), ec);
+        }
+    }
+    std::ofstream out(stamp_path, std::ios::binary | std::ios::trunc);
+    out.write(signature.data(), static_cast<std::streamsize>(signature.size()));
+    return false;
+}
+
+bool is_unit_object_up_to_date(const std::filesystem::path &src_path,
+                               const std::filesystem::path &obj_path) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(obj_path, ec) || ec) return false;
+    const auto sz = std::filesystem::file_size(obj_path, ec);
+    if (ec || sz == 0u) return false;
+    const auto obj_time = std::filesystem::last_write_time(obj_path, ec);
+    if (ec) return false;
+    const auto src_time = std::filesystem::last_write_time(src_path, ec);
+    if (ec) return false;
+    return obj_time >= src_time;
+}
 
 bool LauncherPaths::runner_ready() const {
     return file_exists(runner_exe) && file_exists(elf_path);
@@ -385,39 +480,60 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         }
     }
 
-    // Step 2: Extract EBOOT.BIN directly from the user's ISO
-    set_progress(1, 10, "Step 2/5: Extracting EBOOT.BIN", "Reading PSP_GAME/SYSDIR/EBOOT.BIN from your ISO...");
-    std::string err;
-    if (!extract_iso_file_to_disk(iso_path, "PSP_GAME/SYSDIR/EBOOT.BIN", paths.eboot_path, &err)) {
-        fail("ISO extraction failed: " + err);
-        return;
-    }
-    if (cancel_req_.load(std::memory_order_acquire)) {
-        fail("Setup cancelled.");
-        return;
-    }
-
-    // Step 3: Decrypt EBOOT.BIN -> main.elf
-    set_progress(2, 16, "Step 3/5: Decrypting PSP executable", "Running decrypt-prx.exe on local EBOOT.BIN...");
+    // Step 2 & 3: Extract EBOOT.BIN and decrypt -> main.elf (reuse existing main.elf on resume)
     std::error_code ec;
-    if (paths.elf_path.has_parent_path()) {
-        std::filesystem::create_directories(paths.elf_path.parent_path(), ec);
-    }
-    if (!run_subprocess_sync(
-            {paths.decrypt_exe.wstring(), paths.eboot_path.wstring(), paths.elf_path.wstring()},
-            paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
-        fail("Decryption failed (exit " + std::to_string(exit_code) + "): " + tail);
-        return;
+    const bool elf_up_to_date = is_unit_object_up_to_date(iso_path, paths.elf_path);
+    if (!elf_up_to_date) {
+        set_progress(1, 10, "Step 2/5: Extracting EBOOT.BIN", "Reading PSP_GAME/SYSDIR/EBOOT.BIN from your ISO...");
+        std::string err;
+        if (!extract_iso_file_to_disk(iso_path, "PSP_GAME/SYSDIR/EBOOT.BIN", paths.eboot_path, &err)) {
+            fail("ISO extraction failed: " + err);
+            return;
+        }
+        if (cancel_req_.load(std::memory_order_acquire)) {
+            fail("Setup cancelled.");
+            return;
+        }
+
+        set_progress(2, 16, "Step 3/5: Decrypting PSP executable", "Running decrypt-prx.exe on local EBOOT.BIN...");
+        if (paths.elf_path.has_parent_path()) {
+            std::filesystem::create_directories(paths.elf_path.parent_path(), ec);
+        }
+        const auto tmp_elf = paths.elf_path.wstring() + L".tmp";
+        if (!run_subprocess_sync(
+                {paths.decrypt_exe.wstring(), paths.eboot_path.wstring(), tmp_elf},
+                paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
+            std::filesystem::remove(tmp_elf, ec);
+            fail("Decryption failed (exit " + std::to_string(exit_code) + "): " + tail);
+            return;
+        }
+        if (!atomic_replace_file(tmp_elf, paths.elf_path)) {
+            std::filesystem::remove(tmp_elf, ec);
+            fail("Failed to finalize decrypted main.elf.");
+            return;
+        }
+    } else {
+        set_progress(2, 16, "Step 3/5: Decrypting PSP executable", "Reusing previously decrypted main.elf...");
     }
 
     // Step 4: Static recompilation (main.elf -> C++ units)
-    set_progress(3, 22, "Step 4/5: Static recompilation", "Generating C++ translation units with psp_recomp.exe...");
+    // Skip regenerating if generated_registry.cpp already exists and is newer than main.elf
+    // so safe resume preserves valid compiled .o files across interrupted setups.
     std::filesystem::create_directories(paths.generated_dir, ec);
-    if (!run_subprocess_sync({paths.psp_recomp_exe.wstring(), paths.elf_path.wstring(), L"--auto",
-                              paths.generated_dir.wstring(), L"0x08804000", L"0x4000"},
-                             paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
-        fail("Static recompilation failed (exit " + std::to_string(exit_code) + "): " + tail);
-        return;
+    const auto gen_registry = paths.generated_dir / "generated_registry.cpp";
+    const bool gen_up_to_date = is_unit_object_up_to_date(paths.elf_path, gen_registry);
+    if (!gen_up_to_date) {
+        set_progress(3, 22, "Step 4/5: Static recompilation",
+                     "Generating C++ translation units with psp_recomp.exe...");
+        if (!run_subprocess_sync({paths.psp_recomp_exe.wstring(), paths.elf_path.wstring(), L"--auto",
+                                  paths.generated_dir.wstring(), L"0x08804000", L"0x4000"},
+                                 paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
+            fail("Static recompilation failed (exit " + std::to_string(exit_code) + "): " + tail);
+            return;
+        }
+    } else {
+        set_progress(3, 22, "Step 4/5: Static recompilation",
+                     "Reusing previously generated C++ translation units...");
     }
 
     // Step 5: Compile & Link local lunarian_runtime.exe
@@ -429,28 +545,49 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         }
         std::filesystem::create_directories(paths.obj_dir, ec);
 
+        // Compile flags signature for safe resume invalidation.
+        // Note: -Og gives ~2x faster compilation than -O1 with virtually identical runtime
+        // AOT CPU performance (0.41 vs 0.38 ms/f on the 3D overworld, ~200 FPS) and smaller
+        // objects (49 MiB vs 134 MiB at -O0). MinGW GCC .gch PCH is intentionally omitted
+        // because Windows High-Entropy ASLR causes mingw32_gt_pch_use_address MapViewOfFileEx
+        // allocation failures on w64devkit GCC 15.2.
+        const auto gpp_size = std::filesystem::file_size(gpp, ec);
+        const std::string compile_sig =
+            "v2|-std=c++20|-Og|-g0|-pipe|FASTPATHS|NO_WRITE_WATCH|gpp=" +
+            gpp.generic_string() + "|sz=" + std::to_string(ec ? 0u : gpp_size) + "\n";
+        (void)check_and_update_compile_stamp(paths.obj_dir, compile_sig);
+
         std::vector<std::filesystem::path> sources;
         for (const auto &entry : std::filesystem::directory_iterator(paths.generated_dir, ec)) {
             if (entry.is_regular_file() && entry.path().extension() == ".cpp") {
                 sources.push_back(entry.path());
             }
         }
-        std::sort(sources.begin(), sources.end());
         if (sources.empty()) {
             fail("No generated C++ units found in " + paths.generated_dir.string());
             return;
         }
+        // Sort largest files first (LPT scheduling) so big units start immediately and
+        // never create long tail stragglers at the end of the parallel build.
+        std::sort(sources.begin(), sources.end(),
+                  [](const std::filesystem::path &a, const std::filesystem::path &b) {
+                      std::error_code e1, e2;
+                      const auto sa = std::filesystem::file_size(a, e1);
+                      const auto sb = std::filesystem::file_size(b, e2);
+                      if (sa != sb) return sa > sb;
+                      return a.filename() < b.filename();
+                  });
 
         const auto inc_dir = paths.runtime_dir / "include";
         std::vector<std::filesystem::path> objects(sources.size());
         std::atomic<std::size_t> next_idx{0u};
         std::atomic<std::size_t> done_cnt{0u};
+        std::atomic<std::size_t> skipped_cnt{0u};
         std::atomic<bool> any_failed{false};
         std::mutex err_mutex;
         std::string first_err;
 
-        const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-        const unsigned workers = std::min(6u, hw);
+        const unsigned workers = detect_compile_workers_for_host();
         const std::size_t total = sources.size();
         set_progress(4, 24, "Step 5/5: Compiling recompiled units",
                      "Compiling 0 / " + std::to_string(total) + " units (" + std::to_string(workers) +
@@ -472,17 +609,31 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                     const auto obj = paths.obj_dir / (src.stem().string() + ".o");
                     objects[idx] = obj;
 
+                    if (is_unit_object_up_to_date(src, obj)) {
+                        const std::size_t skipped = skipped_cnt.fetch_add(1u) + 1u;
+                        const std::size_t done = done_cnt.fetch_add(1u) + 1u;
+                        const int pct = 24 + static_cast<int>((done * 68u) / total);
+                        set_progress(4, pct, "Step 5/5: Compiling recompiled units",
+                                     "Compiled " + std::to_string(done) + " / " +
+                                         std::to_string(total) + " units (" +
+                                         std::to_string(skipped) + " cached)...");
+                        continue;
+                    }
+
+                    const auto tmp_obj = paths.obj_dir / (src.stem().string() + ".o.tmp");
                     std::string local_tail;
                     DWORD local_code = 0u;
                     const bool ok = run_subprocess_sync(
-                        {gpp.wstring(), L"-std=c++20", L"-O1", L"-g0",
+                        {gpp.wstring(), L"-std=c++20", L"-Og", L"-g0", L"-pipe",
                          L"-DPSPRECOMP_AOT_PRODUCTION_FASTPATHS",
                          L"-DPSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH",
                          L"-Wno-unused-variable", L"-Wno-unused-parameter", L"-Wno-unused-label",
                          L"-I" + inc_dir.wstring(), L"-I" + paths.generated_dir.wstring(),
-                         L"-c", src.wstring(), L"-o", obj.wstring()},
+                         L"-c", src.wstring(), L"-o", tmp_obj.wstring()},
                         paths.root_dir, paths.devkit_bin, cancel_req_, local_tail, local_code);
                     if (!ok) {
+                        std::error_code rm_ec;
+                        std::filesystem::remove(tmp_obj, rm_ec);
                         any_failed.store(true, std::memory_order_release);
                         std::lock_guard<std::mutex> lock(err_mutex);
                         if (first_err.empty()) {
@@ -490,11 +641,24 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                         }
                         return;
                     }
+                    if (!atomic_replace_file(tmp_obj, obj)) {
+                        std::error_code rm_ec;
+                        std::filesystem::remove(tmp_obj, rm_ec);
+                        any_failed.store(true, std::memory_order_release);
+                        std::lock_guard<std::mutex> lock(err_mutex);
+                        if (first_err.empty()) {
+                            first_err = "Failed to finalize object file: " + obj.filename().string();
+                        }
+                        return;
+                    }
                     const std::size_t done = done_cnt.fetch_add(1u) + 1u;
+                    const std::size_t skipped = skipped_cnt.load(std::memory_order_relaxed);
                     const int pct = 24 + static_cast<int>((done * 68u) / total);
-                    set_progress(4, pct, "Step 5/5: Compiling recompiled units",
-                                 "Compiled " + std::to_string(done) + " / " + std::to_string(total) +
-                                     " units...");
+                    std::string msg =
+                        "Compiled " + std::to_string(done) + " / " + std::to_string(total) + " units";
+                    if (skipped > 0u) msg += " (" + std::to_string(skipped) + " cached)";
+                    msg += "...";
+                    set_progress(4, pct, "Step 5/5: Compiling recompiled units", std::move(msg));
                 }
             });
         }
@@ -542,12 +706,12 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                                   paths.obj_dir.wstring(), L"-G", L"MinGW Makefiles",
                                   L"-DCMAKE_BUILD_TYPE=Release",
                                   L"-DFF4_GENERATED_DIR=" + paths.generated_dir.wstring(),
-                                  L"-DFF4_GENERATED_OPT_LEVEL=1"},
+                                  L"-DFF4_GENERATED_OPT_LEVEL=g"},
                                  paths.root_dir, paths.devkit_bin, cancel_req_, tail, exit_code)) {
             fail("CMake configure failed: " + tail);
             return;
         }
-        const unsigned jobs = std::min(6u, std::max(1u, std::thread::hardware_concurrency()));
+        const unsigned jobs = detect_compile_workers_for_host();
         set_progress(4, 55, "Step 5/5: Building lunarian_runtime.exe",
                      "Compiling and linking runtime (" + std::to_string(jobs) + " threads)...");
         if (!run_subprocess_sync({paths.cmake_exe.wstring(), L"--build", paths.obj_dir.wstring(),

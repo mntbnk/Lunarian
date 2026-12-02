@@ -4,6 +4,7 @@
 
 #include "platform/host_options.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -44,6 +45,7 @@ int main(int argc, char **argv) {
     std::filesystem::path iso_override;
     std::filesystem::path preview_png;
     std::string preview_screen = "home";
+    bool setup_only = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -62,10 +64,13 @@ int main(int argc, char **argv) {
             preview_png = need("--dump-preview");
         } else if (arg == "--screen") {
             preview_screen = need("--screen");
+        } else if (arg == "--setup-only") {
+            setup_only = true;
         } else if (arg == "-h" || arg == "--help") {
             std::cout << "Usage: Lunarian [options]\n"
                       << "  --ms0 <dir>              Override Memory Stick / config directory\n"
                       << "  --iso <path>             Preload a ULUS-10560 ISO path\n"
+                      << "  --setup-only             Run one-time local setup headlessly and exit\n"
                       << "  --dump-preview <png>     Render a headless 960x544 UI preview PNG and exit\n"
                       << "  --screen <home|settings|setup>  Initial screen for --dump-preview\n";
             return 0;
@@ -83,6 +88,28 @@ int main(int argc, char **argv) {
         !iso_override.empty() ? iso_override : std::filesystem::path(model.opts.iso_path);
     if (!initial_iso.empty()) {
         ff4_launcher::load_iso_into_model(model, initial_iso, false);
+    }
+
+    if (setup_only) {
+        if (!model.iso_info.valid) {
+            std::cerr << "[launcher] Invalid or missing ISO: " << model.iso_info.error << "\n";
+            return 1;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        ff4_launcher::SetupPipeline pipeline;
+        pipeline.start(model.paths, initial_iso);
+        pipeline.wait();
+        const auto snap = pipeline.snapshot();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - t0)
+                            .count();
+        if (!snap.succeeded) {
+            std::cerr << "[launcher] Setup failed after " << (ms / 1000.0) << "s: " << snap.error << "\n";
+            return 1;
+        }
+        std::cout << "[launcher] Setup succeeded in " << (ms / 1000.0) << "s -> "
+                  << model.paths.runner_exe.string() << "\n";
+        return 0;
     }
 
     if (!preview_png.empty()) {

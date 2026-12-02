@@ -40,6 +40,20 @@ struct LauncherPaths {
 [[nodiscard]] LauncherPaths detect_launcher_paths(const std::filesystem::path &exe_dir,
                                                   const std::filesystem::path &ms0_override = {});
 
+// Smart worker count using available logical CPUs while preventing OOM on lower-RAM systems.
+[[nodiscard]] unsigned compute_compile_workers(unsigned hw_threads, std::uint64_t total_ram_bytes,
+                                               std::uint64_t avail_ram_bytes) noexcept;
+
+// Checks <obj_dir>/compile_flags.stamp against `signature`.
+// Returns true if the stamp already matched; otherwise clears stale *.o/*.o.tmp files,
+// writes the new stamp, and returns false.
+[[nodiscard]] bool check_and_update_compile_stamp(const std::filesystem::path &obj_dir,
+                                                  const std::string &signature);
+
+// Returns true if `obj_path` exists, is non-empty, and has mtime >= `src_path`.
+[[nodiscard]] bool is_unit_object_up_to_date(const std::filesystem::path &src_path,
+                                             const std::filesystem::path &obj_path);
+
 struct SetupProgress {
     bool running{false};
     bool finished{false};

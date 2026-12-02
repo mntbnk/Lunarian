@@ -1,5 +1,6 @@
 // Software PSP SAS 32-voice mixer implementation.
 #include "audio/sas_engine.hpp"
+#include "platform/audio_output.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -78,6 +79,9 @@ std::uint32_t SasEngine::set_voice_vag(std::uint32_t voice, std::uint32_t addr, 
         finish_voice(v);
         return 0u;
     }
+    if (v.kind == SourceKind::Vag && v.address == addr && v.size == bytes && v.vag_loop == loop) {
+        return 0u;
+    }
     v.kind = SourceKind::Vag;
     v.address = addr;
     v.size = bytes;
@@ -109,6 +113,9 @@ std::uint32_t SasEngine::set_voice_pcm(std::uint32_t voice, std::uint32_t addr, 
         v.address = 0u;
         v.size = 0u;
         finish_voice(v);
+        return 0u;
+    }
+    if (v.kind == SourceKind::Pcm && v.address == addr && v.size == samples && v.loop_start == loop_start) {
         return 0u;
     }
     v.kind = SourceKind::Pcm;
@@ -296,12 +303,8 @@ void SasEngine::decode_vag_block(const psprecomp::GuestMemory &memory, Voice &v)
         v.vag_pending_loop = false;
     }
     if (v.block_offset + 16u > v.size) {
-        if (v.vag_loop && v.loop_offset + 16u <= v.size) {
-            v.block_offset = v.loop_offset;
-        } else {
-            v.source_ended = true;
-            return;
-        }
+        v.source_ended = true;
+        return;
     }
     const std::uint8_t *blk = memory.raw_pointer(v.address + v.block_offset, 16u);
     if (blk == nullptr) {
@@ -498,8 +501,8 @@ std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t ou
                 l += (static_cast<std::int64_t>(in_l) * cl) >> 12;
                 r += (static_cast<std::int64_t>(in_r) * cr) >> 12;
             }
-            memory.store16(out_addr + f * 4u + 0u, std::bit_cast<std::uint16_t>(clamp16(l)));
-            memory.store16(out_addr + f * 4u + 2u, std::bit_cast<std::uint16_t>(clamp16(r)));
+            memory.store16(out_addr + f * 4u + 0u, std::bit_cast<std::uint16_t>(platform::soft_limit_s16(l)));
+            memory.store16(out_addr + f * 4u + 2u, std::bit_cast<std::uint16_t>(platform::soft_limit_s16(r)));
         }
     } else {
         for (std::uint32_t f = 0u; f < frames; ++f) {

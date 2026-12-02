@@ -90,19 +90,33 @@ private:
     std::uint64_t next_output_position_{};
 };
 
-// Transparent C1 soft-limiter for the final host DAC mix: bit-exact passthrough
-// within [-28672, +28672] (87.5% full scale), smoothly saturating peaks above that
-// into [-32767, +32767] so concurrent BGM + loud SAS SFX never hard-clip crackle.
-[[nodiscard]] inline std::int16_t soft_limit_s16(std::int32_t value) noexcept {
+// Transparent C1 soft-limiter for the final host DAC mix and SAS Mix output:
+// bit-exact passthrough within [-28672, +28672] (87.5% full scale), smoothly
+// saturating peaks above that into [-32767, +32767] so concurrent BGM + loud
+// SAS SFX never hard-clip crackle.
+[[nodiscard]] inline std::int16_t soft_limit_s16(std::int64_t value) noexcept {
     constexpr std::int64_t kKnee = 28672;
     constexpr std::int64_t kHead = 4095;
     if (value >= -kKnee && value <= kKnee) return static_cast<std::int16_t>(value);
     if (value > kKnee) {
-        const std::int64_t over = static_cast<std::int64_t>(value) - kKnee;
+        const std::int64_t over = value - kKnee;
         return static_cast<std::int16_t>(kKnee + (over * kHead) / (over + kHead));
     }
-    const std::int64_t over = -kKnee - static_cast<std::int64_t>(value);
+    const std::int64_t over = -kKnee - value;
     return static_cast<std::int16_t>(-kKnee - (over * kHead) / (over + kHead));
+}
+
+// Q16 source-step rate for adaptive WinMM Dynamic Rate Control (DRC).
+// Steers queue depth gently toward 4..6 blocks without audible pitch wobble.
+[[nodiscard]] inline constexpr std::uint32_t drc_step_q16(std::size_t outstanding_blocks,
+                                                          bool playback_started) noexcept {
+    if (!playback_started) return 65536u;
+    if (outstanding_blocks <= 1u) return 64225u;
+    if (outstanding_blocks == 2u) return 64880u;
+    if (outstanding_blocks == 3u) return 65208u;
+    if (outstanding_blocks <= 6u) return 65536u;
+    if (outstanding_blocks == 7u) return 65864u;
+    return 66191u;
 }
 
 // Enable or disable real host WinMM audio playback (enabled when --window is active;

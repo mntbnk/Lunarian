@@ -147,6 +147,56 @@ void test_settings_and_render() {
             "rendered framebuffer size mismatch");
 }
 
+void test_compile_workers_and_safe_resume() {
+    constexpr std::uint64_t kGiB = 1024ull * 1024ull * 1024ull;
+    // High-RAM 24-thread machine uses all 24 threads (no 6-thread cap)
+    require(ff4_launcher::compute_compile_workers(24u, 32ull * kGiB, 20ull * kGiB) == 24u,
+            "32GB/24t host should use 24 workers");
+    // 16-thread 16GB machine uses all 16 threads
+    require(ff4_launcher::compute_compile_workers(16u, 16ull * kGiB, 10ull * kGiB) == 16u,
+            "16GB/16t host should use 16 workers");
+    // 4GB low-RAM laptop caps workers conservatively to avoid OOM
+    const unsigned low_ram = ff4_launcher::compute_compile_workers(16u, 4ull * kGiB, 2ull * kGiB);
+    require(low_ram >= 1u && low_ram <= 5u, "4GB host should cap workers conservatively");
+    // Unknown RAM falls back safely to min(hw, 8)
+    require(ff4_launcher::compute_compile_workers(24u, 0u, 0u) == 8u, "unknown RAM fallback mismatch");
+
+    // Stamp invalidation + .o.tmp cleanup + up-to-date check
+    const auto tmp = std::filesystem::temp_directory_path() / "lunarian_resume_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+
+    const auto src = tmp / "unit_0000.cpp";
+    const auto obj = tmp / "unit_0000.o";
+    const auto orphan_tmp = tmp / "unit_0001.o.tmp";
+    {
+        std::ofstream(src) << "int x = 1;\n";
+        std::ofstream(orphan_tmp) << "partial";
+    }
+
+    // First run writes stamp & cleans orphan .tmp
+    require(!ff4_launcher::check_and_update_compile_stamp(tmp, "sig-v1"), "initial stamp should be new");
+    require(!std::filesystem::exists(orphan_tmp), "orphan .o.tmp should be deleted");
+    require(!ff4_launcher::is_unit_object_up_to_date(src, obj), "missing .o must not be up-to-date");
+
+    // Empty .o must not count as up-to-date
+    { std::ofstream(obj, std::ios::binary); }
+    require(!ff4_launcher::is_unit_object_up_to_date(src, obj), "empty .o must not be up-to-date");
+
+    // Non-empty .o newer than src counts as up-to-date and survives matching stamp check
+    { std::ofstream(obj, std::ios::binary) << "ELF_OBJ_DATA"; }
+    require(ff4_launcher::is_unit_object_up_to_date(src, obj), "valid .o should be up-to-date");
+    require(ff4_launcher::check_and_update_compile_stamp(tmp, "sig-v1"), "matching stamp should return true");
+    require(std::filesystem::exists(obj), "matching stamp must preserve valid .o");
+
+    // Changing compiler flags invalidates stamp and removes stale .o
+    require(!ff4_launcher::check_and_update_compile_stamp(tmp, "sig-v2"), "changed stamp should return false");
+    require(!std::filesystem::exists(obj), "changed stamp must clear stale .o");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
 } // namespace
 
 int main() {
@@ -154,6 +204,7 @@ int main() {
         test_param_sfo_parsing();
         test_layout_detection();
         test_settings_and_render();
+        test_compile_workers_and_safe_resume();
         std::cout << "All launcher unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
