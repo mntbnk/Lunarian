@@ -28,7 +28,7 @@ struct LauncherPaths {
     std::filesystem::path decrypt_exe;
     std::filesystem::path psp_recomp_exe;
     std::filesystem::path runtime_dir;      // packaged prebuilt libs + headers
-    std::filesystem::path devkit_bin;       // w64devkit/bin (or empty if g++ is on PATH)
+    std::filesystem::path devkit_bin;       // managed w64devkit/bin directory
     std::filesystem::path toolchain_script; // toolchain/Setup-Toolchain.ps1 (PackagedRelease)
     std::filesystem::path cmake_exe;        // used in DevRepo mode
     std::filesystem::path runner_src;       // used in DevRepo mode
@@ -39,6 +39,10 @@ struct LauncherPaths {
 
 [[nodiscard]] LauncherPaths detect_launcher_paths(const std::filesystem::path &exe_dir,
                                                   const std::filesystem::path &ms0_override = {});
+
+// Resolves g++.exe for the configured layout: PackagedRelease strictly requires managed
+// w64devkit/bin (never falling back to system PATH), while DevRepo may fall back to PATH.
+[[nodiscard]] std::filesystem::path resolve_gpp_exe(const LauncherPaths &paths);
 
 // Smart worker count using available logical CPUs while preventing OOM on lower-RAM systems.
 [[nodiscard]] unsigned compute_compile_workers(unsigned hw_threads, std::uint64_t total_ram_bytes,

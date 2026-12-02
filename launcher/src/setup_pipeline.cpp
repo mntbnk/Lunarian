@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <string_view>
 #include <vector>
 
 #if defined(_WIN32)
@@ -73,12 +74,30 @@ std::wstring build_env_block_with_path(const std::filesystem::path &prepend_bin)
     LPWCH raw = GetEnvironmentStringsW();
     if (!raw) return {};
 
+    static constexpr std::wstring_view kStrippedGccVars[] = {
+        L"CPATH=",
+        L"C_INCLUDE_PATH=",
+        L"CPLUS_INCLUDE_PATH=",
+        L"LIBRARY_PATH=",
+        L"GCC_EXEC_PREFIX=",
+        L"COMPILER_PATH=",
+    };
+
     std::vector<std::wstring> entries;
     const wchar_t *p = raw;
     bool updated_path = false;
     while (*p != L'\0') {
         std::wstring entry(p);
         p += entry.size() + 1u;
+        bool strip = false;
+        for (const auto prefix : kStrippedGccVars) {
+            if (entry.size() >= prefix.size() &&
+                _wcsnicmp(entry.c_str(), prefix.data(), prefix.size()) == 0) {
+                strip = true;
+                break;
+            }
+        }
+        if (strip) continue;
         if (entry.size() >= 5u && _wcsnicmp(entry.c_str(), L"PATH=", 5) == 0) {
             entry = L"PATH=" + prepend_bin.wstring() + L";" + entry.substr(5u);
             updated_path = true;
@@ -187,17 +206,6 @@ bool run_subprocess_sync(const std::vector<std::wstring> &args, const std::files
     return exit_code == 0u;
 }
 
-std::filesystem::path find_gpp_exe(const std::filesystem::path &devkit_bin) {
-    if (!devkit_bin.empty() && file_exists(devkit_bin / "g++.exe")) {
-        return devkit_bin / "g++.exe";
-    }
-    wchar_t found[MAX_PATH]{};
-    if (SearchPathW(nullptr, L"g++.exe", nullptr, MAX_PATH, found, nullptr) > 0u) {
-        return std::filesystem::path(found);
-    }
-    return {};
-}
-
 unsigned detect_compile_workers_for_host() noexcept {
     const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
     MEMORYSTATUSEX mem{};
@@ -289,6 +297,22 @@ bool is_unit_object_up_to_date(const std::filesystem::path &src_path,
     return obj_time >= src_time;
 }
 
+std::filesystem::path resolve_gpp_exe(const LauncherPaths &paths) {
+    if (!paths.devkit_bin.empty() && file_exists(paths.devkit_bin / "g++.exe")) {
+        return paths.devkit_bin / "g++.exe";
+    }
+    if (paths.mode == LayoutMode::PackagedRelease) {
+        return {};
+    }
+#if defined(_WIN32)
+    wchar_t found[MAX_PATH]{};
+    if (SearchPathW(nullptr, L"g++.exe", nullptr, MAX_PATH, found, nullptr) > 0u) {
+        return std::filesystem::path(found);
+    }
+#endif
+    return {};
+}
+
 bool LauncherPaths::runner_ready() const {
     return file_exists(runner_exe) && file_exists(elf_path);
 }
@@ -303,7 +327,7 @@ bool LauncherPaths::tools_ready(std::string *missing_out) const {
         return false;
     }
 #if defined(_WIN32)
-    if (find_gpp_exe(devkit_bin).empty() && !file_exists(toolchain_script)) {
+    if (resolve_gpp_exe(*this).empty() && !file_exists(toolchain_script)) {
         if (missing_out) {
             *missing_out =
                 "Build tools (g++.exe / toolchain/Setup-Toolchain.ps1) not found. Re-extract the release zip.";
@@ -460,7 +484,11 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
     DWORD exit_code = 0u;
 
     // Step 1: Ensure portable build tools are available (auto-download w64devkit if needed)
-    if (find_gpp_exe(paths.devkit_bin).empty()) {
+    if (resolve_gpp_exe(paths).empty()) {
+        if (!file_exists(paths.toolchain_script)) {
+            fail("Build tools (g++.exe / toolchain/Setup-Toolchain.ps1) not found. Re-extract the release zip.");
+            return;
+        }
         set_progress(0, 3, "Downloading portable build tools",
                      "Fetching verified portable C++ compiler (one-time)...");
         if (!run_subprocess_sync({L"powershell.exe", L"-NoProfile", L"-ExecutionPolicy", L"Bypass",
@@ -474,7 +502,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         } else if (dir_exists(paths.root_dir / "tools/w64devkit/bin")) {
             paths.devkit_bin = paths.root_dir / "tools/w64devkit/bin";
         }
-        if (find_gpp_exe(paths.devkit_bin).empty()) {
+        if (resolve_gpp_exe(paths).empty()) {
             fail("Build-tool setup finished, but g++.exe was not found in toolchain/w64devkit/bin.");
             return;
         }
@@ -538,7 +566,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
 
     // Step 5: Compile & Link local lunarian_runtime.exe
     if (paths.mode == LayoutMode::PackagedRelease) {
-        const auto gpp = find_gpp_exe(paths.devkit_bin);
+        const auto gpp = resolve_gpp_exe(paths);
         if (gpp.empty()) {
             fail("C++ compiler (g++.exe) not found.");
             return;

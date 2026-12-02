@@ -197,12 +197,54 @@ void test_compile_workers_and_safe_resume() {
     std::filesystem::remove_all(tmp, ec);
 }
 
+void test_packaged_toolchain_isolation() {
+    const auto tmp = std::filesystem::temp_directory_path() / "lunarian_packaged_toolchain_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+
+    std::filesystem::create_directories(tmp / "runtime", ec);
+    std::filesystem::create_directories(tmp / "tools", ec);
+    std::filesystem::create_directories(tmp / "toolchain", ec);
+    {
+        std::ofstream(tmp / "tools/psp_recomp.exe") << "stub";
+        std::ofstream(tmp / "tools/decrypt-prx.exe") << "stub";
+        std::ofstream(tmp / "runtime/libff4_recomp_host.a") << "stub";
+        std::ofstream(tmp / "runtime/libpsprecomp_core.a") << "stub";
+        std::ofstream(tmp / "toolchain/Setup-Toolchain.ps1") << "# stub";
+    }
+
+    auto pkg = ff4_launcher::detect_launcher_paths(tmp);
+    require(pkg.mode == ff4_launcher::LayoutMode::PackagedRelease, "expected PackagedRelease layout");
+    require(pkg.devkit_bin.empty(), "devkit_bin must be empty before toolchain install");
+    require(ff4_launcher::resolve_gpp_exe(pkg).empty(),
+            "PackagedRelease must never fall back to a system PATH g++.exe");
+    require(pkg.tools_ready(), "tools_ready should succeed when Setup-Toolchain.ps1 exists");
+
+    std::filesystem::remove(tmp / "toolchain/Setup-Toolchain.ps1", ec);
+    require(!pkg.tools_ready(),
+            "tools_ready must fail in PackagedRelease without managed g++ or Setup-Toolchain.ps1");
+
+    std::filesystem::create_directories(tmp / "toolchain/w64devkit/bin", ec);
+    {
+        std::ofstream(tmp / "toolchain/Setup-Toolchain.ps1") << "# stub";
+        std::ofstream(tmp / "toolchain/w64devkit/bin/g++.exe") << "stub";
+    }
+    pkg = ff4_launcher::detect_launcher_paths(tmp);
+    require(pkg.devkit_bin == (tmp / "toolchain/w64devkit/bin"),
+            "detect_launcher_paths should find managed toolchain/w64devkit/bin");
+    require(ff4_launcher::resolve_gpp_exe(pkg) == (tmp / "toolchain/w64devkit/bin/g++.exe"),
+            "resolve_gpp_exe must return managed toolchain g++.exe");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
 } // namespace
 
 int main() {
     try {
         test_param_sfo_parsing();
         test_layout_detection();
+        test_packaged_toolchain_isolation();
         test_settings_and_render();
         test_compile_workers_and_safe_resume();
         std::cout << "All launcher unit tests passed.\n";
