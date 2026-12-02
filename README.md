@@ -14,9 +14,9 @@ Playable on Windows x64 (`Lunarian.exe` + locally compiled `lunarian_runtime.exe
 - Scripted & random ATB battles, magic/summon effects, ATRAC3+ BGM, SAS sound effects, and full Save/Load round-trips
 - `-Interlude-` and `THE AFTER YEARS` boots (all three games share `main.elf`)
 
-All settings default to **100% authentic PSP behavior** with zero gameplay modifications unless you opt into the built-in enhancements.
+All settings default to **100% authentic PSP behavior**.
 
-## Quick Start (Players)
+## Quick Start for Players
 
 1. Download and extract `Lunarian-v*-win64.zip`.
 2. Double-click **`Lunarian.exe`**.
@@ -54,9 +54,9 @@ Prerequisites on Windows: PowerShell 7, Git, and 7-Zip on `PATH`.
 ## Features
 
 - **Native Win32 Launcher (`Lunarian.exe`)**: One-click ISO validation, one-time local build with live progress bar, settings editor, and saves folder shortcut. Supports mouse, keyboard, and XInput controllers.
-- **In-Game System Overlay (`R3` / `F10`)**: Translucent PSP-inspired menu rendered on the host buffer (works in both windowed and fullscreen, pauses emulation & audio cleanly while open). Shares `<ms0>/lunarian.ini` with the launcher and Win32 menu bar.
+- **In-Game System Overlay (`R3` / `F10`)**: Menu rendered on the host buffer (works in both windowed and fullscreen, pauses emulation & audio cleanly while open). Shares `<ms0>/lunarian.ini` with the launcher and Win32 menu bar.
 - **Display & Audio**: `1×–4×` integer scaling, aspect-preserving borderless fullscreen (`F11` / `Alt+Enter`), `Nearest` or `Linear` filtering, live FPS display, master volume & mute, and `F12` screenshots.
-- **Optional Pixel Remaster-Style Enhancements** (all off / `1×` by default):
+- **Optional Enhancements** (all off / `1×` by default):
   - **Fast-Forward** (`Off` / `2×` / `4×` / `Uncapped`, toggleable with `F3`)
   - **Random Encounters** (`On` / `Off` — suppresses field random encounters across FF4, `-Interlude-`, and `THE AFTER YEARS` while keeping scripted and boss battles active)
   - **EXP & Gil Multipliers** (`0×` / `0.5×` / `1×` / `2×` / `4×`, safely clamped against overflow)
@@ -98,7 +98,7 @@ Run `lunarian_runtime.exe --help` for the full list. Common options:
 
 ## Acknowledgements & AI Disclosure
 
-This project was developed with substantial **AI assistance** across reverse engineering, C++ host/renderer/launcher implementation, testing, and documentation. All builds, tests, and gameplay verification were run and validated directly on Windows against the target `ULUS-10560` image.
+This project was developed with **AI assistance** across reverse engineering, C++ host/renderer/launcher implementation, testing, and documentation. All builds, tests, and gameplay verification were run and validated directly on Windows against the target `ULUS-10560` image.
 
 Lunarian builds on the work of several open-source projects:
 - **[PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp)** (MIT) — static MIPS/Allegrex AOT recompiler and core runtime.
