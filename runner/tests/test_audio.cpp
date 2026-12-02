@@ -219,6 +219,24 @@ void test_streaming_resampler_continuity() {
             "StreamingLinearResampler chunked output diverged from single-shot");
 }
 
+void test_audio_volume_and_mute_state() {
+    using namespace ff4_runner::platform;
+    audio_output_set_volume(150);
+    require(audio_output_volume() == 100, "audio volume should clamp to 100");
+    audio_output_set_volume(-10);
+    require(audio_output_volume() == 0, "audio volume should clamp to 0");
+    audio_output_set_volume(75);
+    require(audio_output_volume() == 75, "audio volume setter mismatch");
+    audio_output_set_muted(true);
+    require(audio_output_muted(), "audio mute setter mismatch");
+    audio_output_set_muted(false);
+    audio_output_set_fast_forward(true);
+    require(audio_output_fast_forward(), "audio fast-forward setter mismatch");
+    audio_output_set_fast_forward(false);
+    require(!audio_output_fast_forward(), "audio fast-forward reset mismatch");
+    audio_output_set_volume(100);
+}
+
 } // namespace
 
 int main() {
@@ -227,7 +245,8 @@ int main() {
         test_sas_vag_loop_and_keyoff();
         test_atrac3plus_riff_and_standalone_decoder();
         test_streaming_resampler_continuity();
-        std::cout << "All Phase C audio unit tests passed.\n";
+        test_audio_volume_and_mute_state();
+        std::cout << "All Phase C/H audio unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "AUDIO TEST FAILURE: " << ex.what() << "\n";

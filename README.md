@@ -1,6 +1,6 @@
 # FFIV PSP native Windows static recompilation
 
-Status, 2026-12-01: **playable standalone Windows AOT runner (`ff4_recomp.exe`) verified through opening FMV, Collection & Title menus, 3D Red Wings overworld, scripted & random ATB battles, Baron Castle exploration, World Map, full Save/Load round-trip, and `-Interlude-` / `THE AFTER YEARS` boots** (targeting USA `ULUS10560` v1.00, 100% static AOT recompilation with zero interpreter/JIT fallback and zero external runtime DLLs).
+Status, 2026-12-02: **playable standalone Windows AOT runner (`ff4_recomp.exe`) verified through opening FMV, Collection & Title menus, 3D Red Wings overworld, scripted & random ATB battles, Baron Castle exploration, World Map, full Save/Load round-trip, `-Interlude-` / `THE AFTER YEARS` boots, GE rendering accuracy polish, and a native Win32 Options menu (Display/Audio/Emulation, Fast-Forward, Screenshots, and `F9` live GE trace capture)** (targeting USA `ULUS10560` v1.00, 100% static AOT recompilation with zero interpreter/JIT fallback and zero external runtime DLLs).
 
 > All earlier bounded boot-probe scripts (`scripts/boot-probe.cpp`, `scripts/Build-BootProbe.ps1`, `scripts/Build-AvcodecLoadProbe.ps1`, `scripts/Test-*.ps1`) remain preserved and passing as historical regression baselines below.
 
@@ -33,8 +33,10 @@ Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `
 | `--elf <path>` | Decrypted FF4 `main.elf` (default: `local/decrypted/main.elf`) |
 | `--iso <path>` | Read-only PSP ISO image mounted as `disc0:` |
 | `--ms0 <path>` | Writable Memory Stick directory for saves (default: `local/runner-ms0`) |
-| `--window` | Open native Win32 display window with WinMM audio and live input (headless by default) |
-| `--scale <N>` | Window integer scale factor (default: `2` → `960x544`) |
+| `--window` | Open native Win32 display window with Options menu bar, WinMM audio, and live input (headless by default) |
+| `--scale <N>` | Window integer scale factor `1..4` (default: `2` → `960x544`) |
+| `--filter <mode>` | Window scaling filter: `nearest` (sharp) or `linear` (smooth; default: `nearest`) |
+| `--volume <0..100>` | Master host audio volume percent (default: `100`) |
 | `--pace` | Pace VBlanks to real-time PSP `60000/1001 Hz` (enabled automatically with `--window`) |
 | `--max-frames <N>` | Stop cleanly after presenting `N` display frames (`0` = unlimited) |
 | `--dump-frame <dir>` | Write PNG frame captures into `<dir>` |
@@ -54,9 +56,26 @@ Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `
 | Triangle (`△`, Menu) | `V` | `Y` |
 | `L` / `R` Trigger | `Q` / `E` | `LB` / `RB` |
 | `Start` / `Select` | `P` or `Shift` / `Tab` | `Start` / `Back` |
-| Quit window | `Esc` | — |
+| Quit window / Exit fullscreen | `Esc` | — |
 
-### Verified milestones (Phases A–F)
+### Win32 Options menu & hotkeys (`--window` mode)
+
+In `--window` mode, `ff4_recomp.exe` presents a native Win32 menu bar (`Display`, `Audio`, `Emulation` — automatically hidden in fullscreen) with 100% authentic PSP defaults. Persistent Display/Audio preferences are saved to `<ms0>/ff4_recomp.ini` (CLI flags override INI for that session; headless runs never read or write `ff4_recomp.ini`).
+
+| Menu / Action | Hotkey | Notes |
+| --- | --- | --- |
+| **Display → Fullscreen** | `Alt+Enter` | Borderless fullscreen with 16:9 (`480:272`) aspect-preserving letterboxing; `Esc` exits fullscreen |
+| **Display → Scale 1× / 2× / 3× / 4×** | Menu | Resizable window with aspect-preserving letterboxing |
+| **Display → Filter (Nearest / Linear)** | Menu / `--filter` | Sharp `COLORONCOLOR` or smooth `HALFTONE` scaling |
+| **Display → Show FPS** | Menu | Live FPS & `ms/f` readout in the window title bar |
+| **Audio → Mute** | `F1` | Live host mute (zero guest impact) |
+| **Audio → Volume 25%–100% / ±10%** | `-` / `+` / `--volume` | Live host master volume scaling |
+| **Emulation → Pause / Resume** | `F2` | Freezes guest clock & pauses WinMM audio cleanly |
+| **Emulation → Speed (1× / 2× / 4× / Uncapped)** | `F3` (toggle) | Host-side fast-forward without modifying guest RAM; cleanly flushes/mutes WinMM audio during fast-forward and resumes at `1×` with zero latency buildup |
+| **Emulation → Save Screenshot** | `F12` | Saves native `480×272` PNG into `local/screenshots/` |
+| **Emulation → Capture GE Trace (60f)** | `F9` | Captures the next 60 frames (`frame_00.png`..`frame_59.png`) + per-frame timing & compact GE command/register trace (`ge_trace.txt`) into `local/ge-capture/` for live visual/perf debugging |
+
+### Verified milestones (Phases A–H)
 
 - **Phase A — Full AOT & Cooperative Kernel**: All 188 AOT units (`150,611` registered functions, `208` HLE imports), cooperative PSP scheduler with microsecond event clock, read-only ISO9660 `disc0:`, writable `ms0:`, and Allegrex VFPU4 RNG (`vrnds`/`vrndi`/`vrndf1`/`vrndf2`) + `madd`/`maddu`/`msub`/`msubu` 64-bit `hi:lo` carry/borrow fixes in `patches/framework-fixes.patch`.
 - **Phase B — PSP GE Software Rasterizer & Win32 Presentation**: Direct-VRAM software rasterizer (`runner/src/gpu/`) supporting 2D/3D primitives, `GU_SPRITES` mirroring, CLUT4/8/16/32 textures, `CLEARMODE`, `CALL`/`RET`/`ORIGIN`/`BASE`, stall updates, `TRXKICK`, bicubic `BEZIER` (`0x05`) and cubic `SPLINE` (`0x06`) patch tessellation, headless PNG capture, and optional Win32 `DisplayWindow`.
@@ -68,6 +87,8 @@ Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `
   - **Gameplay & Battles**: Verified Baron Castle movement, Guard NPC dialogue, Pause/Equipment menus, Rosa & Cid cutscenes, Cecil's Bedchamber night scene, Kain joining, World Map overworld, scripted airship battles (`Floating Eye ×3` + `Red Fang` via `BEZIER`, `Zu` + `Blue Fang` via `SPLINE`), and playable World Map random ATB battle (`Goblin ×3` → `42 EXP earned.`, `35 Gil`, battle ATRAC3+ BGM & SAS SFX).
   - **Save & Load Round-Trip**: Verified saving `Data 01` on the World Map (`ULUS10560FFIV/PLAYDATA.4` + `ULUS10560System/PLAYDATA.ALL`) and loading it back in a fresh `ff4_recomp.exe` process directly onto the World Map.
   - **Complete Collection Coverage**: Verified **`-Interlude-`** and **`THE AFTER YEARS`** both boot directly through `main.elf` (zero additional PRX overlays) into their respective title screens and in-game prologues.
+- **Phase G — GE Rendering Accuracy & Battle-Transition Polish**: Fixed `THROUGH`-mode culling (Cecil's Bedchamber night overlay), implemented PSP stencil test/ops (`0x24`/`0xDC`/`0xDD`, fixing overlapping battle menu bleed), crack-free 16.4 fixed-point rasterization, bilinear texture filtering, PSP 4×4 dithering, zero-copy linear `RGBA8888` VRAM RTT sampling, and separable Bezier tessellation.
+- **Phase H (Part 1) — External Win32 Options Menu, Fast-Forward & Live `F9` GE Capture**: Added pure-Win32 `Display`/`Audio`/`Emulation` menu bar, aspect-preserving letterboxing, `Alt+Enter` borderless fullscreen, `--filter`/`--volume` flags, `<ms0>/ff4_recomp.ini` persistence (`--window` only), glitch-free fast-forward audio reset (`F3`), `F12` screenshots, and `F9` 60-frame live GE trace + PNG capture (`local/ge-capture/`).
 
 ### Measured headless performance (`--profile`, unpaced Release build)
 

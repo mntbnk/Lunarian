@@ -1,5 +1,7 @@
-// Unit tests for Phase D sceUtility dialog lifecycle and host-backed savedata store.
+// Unit tests for Phase D sceUtility dialog lifecycle, host-backed savedata store,
+// and Phase H host options INI persistence.
 #include "hle/utility_store.hpp"
+#include "platform/host_options.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -69,13 +71,72 @@ void test_savedata_store_roundtrip() {
     std::filesystem::remove_all(tmp, ec);
 }
 
+void test_host_options_ini_roundtrip() {
+    using namespace ff4_runner::platform;
+
+    HostOptions defaults{};
+    require(defaults.scale == 2u && !defaults.fullscreen && defaults.filter == ScaleFilter::Nearest &&
+                defaults.show_fps && !defaults.muted && defaults.volume == 100 && !defaults.paused &&
+                defaults.speed == EmulationSpeed::Normal,
+            "authentic HostOptions defaults mismatch");
+
+    // Out-of-range clamping and resilience to comments/unknown keys
+    HostOptions clamped{};
+    parse_host_options_ini("# comment\n"
+                           "[Display]\n"
+                           "scale = 99\n"
+                           "fullscreen = true\n"
+                           "filter = LINEAR\n"
+                           "show_fps = 0\n"
+                           "future_key = ignored\n"
+                           "[Audio]\n"
+                           "muted = yes\n"
+                           "volume = 250\n"
+                           "[Gameplay]\n"
+                           "exp_multiplier = 4\n",
+                           clamped);
+    require(clamped.scale == 4u, "scale should clamp to 4");
+    require(clamped.fullscreen, "fullscreen should parse true");
+    require(clamped.filter == ScaleFilter::Linear, "filter should parse linear case-insensitively");
+    require(!clamped.show_fps, "show_fps should parse 0");
+    require(clamped.muted, "muted should parse yes");
+    require(clamped.volume == 100, "volume should clamp to 100");
+
+    // Disk save/load round-trip preserves persistent fields and leaves session fields normal
+    const auto ini_path = std::filesystem::temp_directory_path() / "ff4_recomp_test_opts" / "ff4_recomp.ini";
+    std::error_code ec;
+    std::filesystem::remove_all(ini_path.parent_path(), ec);
+
+    HostOptions saved{};
+    saved.scale = 3u;
+    saved.fullscreen = false;
+    saved.filter = ScaleFilter::Linear;
+    saved.show_fps = false;
+    saved.muted = true;
+    saved.volume = 50;
+    saved.paused = true;
+    saved.speed = EmulationSpeed::Fast4x;
+    require(save_host_options_file(ini_path, saved), "save_host_options_file failed");
+
+    HostOptions loaded{};
+    require(load_host_options_file(ini_path, loaded), "load_host_options_file failed");
+    require(loaded.scale == 3u && !loaded.fullscreen && loaded.filter == ScaleFilter::Linear &&
+                !loaded.show_fps && loaded.muted && loaded.volume == 50,
+            "loaded HostOptions persistent fields mismatch");
+    require(!loaded.paused && loaded.speed == EmulationSpeed::Normal,
+            "session-only pause/speed must not persist across launches");
+
+    std::filesystem::remove_all(ini_path.parent_path(), ec);
+}
+
 } // namespace
 
 int main() {
     try {
         test_dialog_lifecycle();
         test_savedata_store_roundtrip();
-        std::cout << "All Phase D utility/savedata unit tests passed.\n";
+        test_host_options_ini_roundtrip();
+        std::cout << "All Phase D/H utility, savedata, and host options unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "UTILITY TEST FAILURE: " << ex.what() << "\n";

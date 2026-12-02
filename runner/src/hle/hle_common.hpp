@@ -82,6 +82,13 @@ struct MediaOptions {
     std::uint32_t dump_every{1u};
     bool windowed{false};
     std::uint32_t window_scale{2u};
+    bool window_scale_set{false};
+    bool filter_linear{false};
+    bool filter_set{false};
+    std::int32_t volume{100};
+    bool volume_set{false};
+    std::filesystem::path options_ini_path; // loaded/saved ONLY when windowed == true
+    std::filesystem::path screenshot_dir{"local/screenshots"};
     bool pace_realtime{false};
     std::uint64_t max_frames{0u}; // 0 = unlimited
     std::vector<InputInjection> injected_inputs;

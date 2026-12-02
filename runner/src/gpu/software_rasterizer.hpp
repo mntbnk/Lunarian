@@ -7,6 +7,7 @@
 #include "psprecomp/guest_memory.hpp"
 
 #include <array>
+#include <cstdio>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -113,6 +114,7 @@ struct GeContext {
     bool shade_gouraud{true};
     bool bbox_visible{true};
     bool trace_commands{false};
+    std::FILE *trace_stream{nullptr};
 
     // Texture & CLUT RAM
     TextureState texture{};

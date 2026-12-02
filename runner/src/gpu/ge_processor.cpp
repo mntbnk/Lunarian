@@ -276,17 +276,29 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
         const std::uint32_t data = word & 0x00FFFFFFu;
         pc += 4u;
         if (ge.trace_commands && (cmd == 0x04u || cmd == 0x05u || cmd == 0x06u || cmd == 0xEAu)) {
-            std::fprintf(stderr,
-                         "[ge] pc=%08X cmd=%02X data=%06X fb=%08X/%u/%u vtype=%06X mat=%08X dith=%d "
-                         "tex=%d(%08X,%u,%ux%u/%u,swz=%d,fn=%u,tcc=%d,flt=%u/%u) blend=%d(%u,%u,%u,fb=%06X) "
-                         "st=%d(%u,%02X,%02X,op=%u/%u/%u)\n",
+            std::FILE *trace_out = ge.trace_stream != nullptr ? ge.trace_stream : stderr;
+            std::fprintf(trace_out,
+                         "[ge] pc=%08X cmd=%02X data=%06X fb=%08X/%u/%u vtype=%06X va=%08X ia=%08X "
+                         "mat=%08X clr=%d/%X cull=%d/%d z=%d/%u/w%d a=%d/%u/%02X/%02X lt=%d fog=%d "
+                         "tmap=%X clut=%06X dith=%d msk=%08X "
+                         "tex=%d(%08X,%u,%ux%u/%u,swz=%d,fn=%u,tcc=%d,flt=%u/%u) "
+                         "blend=%d(%u,%u,%u,fa=%06X,fb=%06X) st=%d(%u,%02X,%02X,op=%u/%u/%u)\n",
                          cmd_pc, cmd, data, ge.fb_address, ge.fb_stride, ge.fb_format, ge.vertex_type,
-                         ge.material_ambient, ge.dither_enabled ? 1 : 0,
+                         ge.vertex_address, ge.index_address, ge.material_ambient,
+                         ge.clear_mode ? 1 : 0,
+                         (ge.clear_color ? 1u : 0u) | (ge.clear_alpha ? 2u : 0u) | (ge.clear_depth ? 4u : 0u),
+                         ge.cull_enabled ? 1 : 0, ge.cull_cw ? 1 : 0,
+                         ge.depth_test_enabled ? 1 : 0, ge.depth_func, ge.depth_write_enabled ? 1 : 0,
+                         ge.alpha_test_enabled ? 1 : 0, ge.alpha_func, ge.alpha_ref, ge.alpha_mask,
+                         (ge.regs[0x17u] & 1u) != 0u ? 1 : 0, (ge.regs[0x1Fu] & 1u) != 0u ? 1 : 0,
+                         ge.regs[0xC0u] & 0xFFFFu, ge.regs[0xC5u],
+                         ge.dither_enabled ? 1 : 0, ge.color_write_mask,
                          ge.texture.enabled ? 1 : 0, ge.texture.address, static_cast<unsigned>(ge.texture.format),
                          ge.texture.width, ge.texture.height, ge.texture.buffer_width, ge.texture.swizzled ? 1 : 0,
                          ge.texture.function, ge.texture.alpha_from_texture ? 1 : 0,
                          ge.texture.min_filter, ge.texture.mag_filter,
-                         ge.blend_enabled ? 1 : 0, ge.blend_op, ge.blend_src, ge.blend_dst, ge.blend_fixb,
+                         ge.blend_enabled ? 1 : 0, ge.blend_op, ge.blend_src, ge.blend_dst,
+                         ge.blend_fixa, ge.blend_fixb,
                          ge.stencil_test_enabled ? 1 : 0, ge.stencil_func, ge.stencil_ref, ge.stencil_mask,
                          ge.stencil_sfail, ge.stencil_zfail, ge.stencil_zpass);
         }

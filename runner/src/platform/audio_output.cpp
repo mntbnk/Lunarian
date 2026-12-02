@@ -27,6 +27,9 @@ namespace ff4_runner::platform {
 namespace {
 
 std::atomic<bool> g_enabled{false};
+std::atomic<bool> g_muted{false};
+std::atomic<bool> g_fast_forward{false};
+std::atomic<std::int32_t> g_volume{100};
 
 #if defined(_WIN32)
 
@@ -133,12 +136,15 @@ bool queue_one_block(AudioState &state) {
     }
 
     block.samples.resize(kBlockFrames * kOutputChannels);
+    const std::int32_t master_vol =
+        g_muted.load(std::memory_order_relaxed) ? 0 : std::clamp(g_volume.load(std::memory_order_relaxed), 0, 100);
     for (std::size_t frame = 0u; frame < kBlockFrames; ++frame) {
         const std::size_t slot =
             static_cast<std::size_t>((state.output_frame + frame) % kRingFrames) * kOutputChannels;
         for (std::size_t ch = 0u; ch < kOutputChannels; ++ch) {
-            block.samples[frame * kOutputChannels + ch] =
-                static_cast<std::int16_t>(std::clamp(state.ring[slot + ch], -32768, 32767));
+            const std::int32_t mixed = std::clamp(state.ring[slot + ch], -32768, 32767);
+            const std::int32_t scaled = (master_vol == 100) ? mixed : (mixed * master_vol) / 100;
+            block.samples[frame * kOutputChannels + ch] = static_cast<std::int16_t>(scaled);
             state.ring[slot + ch] = 0;
         }
     }
@@ -196,12 +202,67 @@ void audio_output_set_enabled(bool enabled) { g_enabled.store(enabled, std::memo
 
 bool audio_output_enabled() noexcept { return g_enabled.load(std::memory_order_relaxed); }
 
+void audio_output_set_volume(std::int32_t percent) noexcept {
+    g_volume.store(std::clamp(percent, 0, 100), std::memory_order_relaxed);
+}
+
+std::int32_t audio_output_volume() noexcept { return g_volume.load(std::memory_order_relaxed); }
+
+void audio_output_set_muted(bool muted) noexcept { g_muted.store(muted, std::memory_order_relaxed); }
+
+bool audio_output_muted() noexcept { return g_muted.load(std::memory_order_relaxed); }
+
+void audio_output_set_paused(bool paused) {
+#if defined(_WIN32)
+    AudioState &state = audio_state();
+    std::lock_guard<std::mutex> guard(state.mutex);
+    if (!state.opened || state.device == nullptr || !state.playback_started) return;
+    if (paused) {
+        (void)waveOutPause(state.device);
+    } else {
+        (void)waveOutRestart(state.device);
+    }
+#else
+    (void)paused;
+#endif
+}
+
+void audio_output_set_fast_forward(bool fast_forward) {
+    const bool prev = g_fast_forward.exchange(fast_forward, std::memory_order_acq_rel);
+    if (prev == fast_forward) return;
+#if defined(_WIN32)
+    AudioState &state = audio_state();
+    std::lock_guard<std::mutex> guard(state.mutex);
+    if (state.opened && state.device != nullptr) {
+        if (!state.playback_started) (void)waveOutRestart(state.device);
+        (void)waveOutReset(state.device);
+        for (Block &block : state.blocks) {
+            if ((block.header.dwFlags & WHDR_PREPARED) != 0u) {
+                (void)waveOutUnprepareHeader(state.device, &block.header, sizeof(WAVEHDR));
+            }
+        }
+        (void)waveOutPause(state.device);
+    }
+    std::fill(state.ring.begin(), state.ring.end(), 0);
+    state.timeline_anchored = false;
+    state.playback_started = false;
+    state.output_frame = 0u;
+    state.next_block = 0u;
+    for (auto &ch : state.channels) ch = ChannelStream{};
+#endif
+}
+
+bool audio_output_fast_forward() noexcept { return g_fast_forward.load(std::memory_order_acquire); }
+
 void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames, bool stereo,
                          std::uint32_t left_vol, std::uint32_t right_vol, std::uint32_t source_rate,
                          std::uint32_t channel, std::uint64_t write_time_us,
                          std::uint64_t seal_time_us) {
 #if defined(_WIN32)
-    if (!audio_output_enabled() || frames == 0u || channel >= kGuestChannels) return;
+    if (!audio_output_enabled() || g_fast_forward.load(std::memory_order_acquire) || frames == 0u ||
+        channel >= kGuestChannels) {
+        return;
+    }
     if (source_rate == 0u) source_rate = kSampleRate;
     const std::size_t needed = static_cast<std::size_t>(frames) * (stereo ? 2u : 1u);
     if (pcm.size() < needed) return;
@@ -274,7 +335,7 @@ void audio_output_submit(std::span<const std::int16_t> pcm, std::uint32_t frames
 
 void audio_output_advance(std::uint64_t guest_time_us) {
 #if defined(_WIN32)
-    if (!audio_output_enabled()) return;
+    if (!audio_output_enabled() || g_fast_forward.load(std::memory_order_acquire)) return;
     AudioState &state = audio_state();
     std::lock_guard<std::mutex> guard(state.mutex);
     if (!state.opened) return;

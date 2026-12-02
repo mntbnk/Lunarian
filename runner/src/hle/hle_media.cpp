@@ -3,7 +3,9 @@
 #include "hle_common.hpp"
 #include "gpu/framebuffer_capture.hpp"
 #include "gpu/ge_processor.hpp"
+#include "platform/audio_output.hpp"
 #include "platform/display_window.hpp"
+#include "platform/host_options.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -12,6 +14,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <deque>
 #include <iostream>
 #include <map>
@@ -82,6 +85,23 @@ struct DisplayState {
     std::chrono::steady_clock::time_point last_frame_end{};
     std::uint64_t fps_frame_count{};
     std::uint64_t fps_work_us_sum{};
+    double last_fps{0.0};
+    double last_avg_ms{0.0};
+
+    // Live host options state (windowed mode only)
+    platform::HostOptions live_opts{};
+    std::uint64_t live_opts_version{0u};
+    std::uint32_t screenshot_counter{0u};
+
+    // Live F9 60-frame GE debug capture (windowed mode only)
+    bool ge_capture_active{false};
+    std::uint32_t ge_capture_remaining{0u};
+    std::uint32_t ge_capture_index{0u};
+    std::FILE *ge_capture_file{nullptr};
+    std::filesystem::path ge_capture_dir{"local/ge-capture"};
+    std::chrono::steady_clock::time_point ge_capture_frame_t0{};
+    std::uint64_t ge_capture_frame_ge_us{0u};
+    gpu::GeStats ge_capture_ge_prev{};
 
     // Frame profiling window (optional --profile <start>:<end>)
     bool profile_active{false};
@@ -187,6 +207,128 @@ void schedule_next_ctrl_sample() {
     kernel().schedule_event(next, &on_ctrl_sample_tick);
 }
 
+void update_window_title(DisplayState &d, bool include_stats) {
+    if (!d.options.windowed || !d.window.active()) return;
+    std::string title = "FF4-Recomp (ULUS10560)";
+    if (d.live_opts.show_fps && include_stats) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), " | %.1f FPS | %.2f ms/f", d.last_fps, d.last_avg_ms);
+        title += buf;
+    }
+    if (d.live_opts.speed != platform::EmulationSpeed::Normal) {
+        title += " | ";
+        title += platform::emulation_speed_label(d.live_opts.speed);
+    }
+    if (d.live_opts.muted) {
+        title += " | Muted";
+    }
+    if (d.ge_capture_active) {
+        char cbuf[48];
+        std::snprintf(cbuf, sizeof(cbuf), " | GE CAPTURE %u/60", static_cast<unsigned>(d.ge_capture_index));
+        title += cbuf;
+    }
+    if (d.live_opts.paused) {
+        title += " | PAUSED";
+    }
+    d.window.set_title(title);
+}
+
+void finish_ge_capture(DisplayState &d) {
+    if (!d.ge_capture_active) return;
+    if (d.ge_capture_file != nullptr) {
+        std::fflush(d.ge_capture_file);
+        std::fclose(d.ge_capture_file);
+        d.ge_capture_file = nullptr;
+    }
+    ge().ctx.trace_commands = false;
+    ge().ctx.trace_stream = nullptr;
+    const std::uint32_t captured = d.ge_capture_index;
+    d.ge_capture_active = false;
+    d.ge_capture_remaining = 0u;
+    d.ge_capture_index = 0u;
+    std::cout << "[ge-capture] finished " << captured << " frames -> " << d.ge_capture_dir.string()
+              << " (frame_00.png..frame_" << (captured > 0u ? captured - 1u : 0u) << ".png + ge_trace.txt)\n";
+    update_window_title(d, d.fps_started && d.last_fps > 0.0);
+}
+
+void start_ge_capture(DisplayState &d) {
+    if (d.ge_capture_active) return;
+    std::error_code ec;
+    std::filesystem::create_directories(d.ge_capture_dir, ec);
+    // Remove stale frame_*.png from any previous capture so the folder stays clean.
+    for (const auto &entry : std::filesystem::directory_iterator(d.ge_capture_dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".png") {
+            std::filesystem::remove(entry.path(), ec);
+        }
+    }
+    const auto trace_path = d.ge_capture_dir / "ge_trace.txt";
+    d.ge_capture_file = std::fopen(trace_path.string().c_str(), "wb");
+    if (d.ge_capture_file == nullptr) {
+        std::cerr << "[ge-capture] warning: failed to open " << trace_path.string() << "\n";
+        return;
+    }
+    d.ge_capture_active = true;
+    d.ge_capture_remaining = 60u;
+    d.ge_capture_index = 0u;
+    d.ge_capture_frame_t0 = std::chrono::steady_clock::now();
+    d.ge_capture_frame_ge_us = 0u;
+    d.ge_capture_ge_prev = ge().ctx.stats;
+    std::fprintf(d.ge_capture_file,
+                 "# FF4-Recomp F9 GE Capture (60 frames starting after presented frame #%llu)\n",
+                 static_cast<unsigned long long>(d.frames_presented));
+    std::fflush(d.ge_capture_file);
+    std::cout << "[ge-capture] started 60-frame capture -> " << d.ge_capture_dir.string() << "\n";
+    update_window_title(d, d.fps_started && d.last_fps > 0.0);
+}
+
+void save_live_screenshot(DisplayState &d, std::uint32_t width, std::uint32_t height) {
+    if (d.rgba_scratch.empty() || width == 0u || height == 0u) return;
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_val{};
+#if defined(_WIN32)
+    localtime_s(&tm_val, &tt);
+#else
+    localtime_r(&tt, &tm_val);
+#endif
+    char name[96];
+    std::snprintf(name, sizeof(name), "ff4_%04d%02d%02d_%02d%02d%02d_%03u.png",
+                  tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday,
+                  tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec,
+                  static_cast<unsigned>(++d.screenshot_counter % 1000u));
+    const auto dir = d.options.screenshot_dir.empty() ? std::filesystem::path("local/screenshots")
+                                                    : d.options.screenshot_dir;
+    const auto path = dir / name;
+    if (gpu::write_png_rgba(path, d.rgba_scratch, width, height)) {
+        std::cout << "[screenshot] wrote " << path.string() << "\n";
+    } else {
+        std::cerr << "[screenshot] warning: failed to write " << path.string() << "\n";
+    }
+}
+
+void sync_live_options(DisplayState &d) {
+    if (!d.options.windowed || !d.window.active()) return;
+    const std::uint64_t ver = d.window.options_version();
+    if (ver != d.live_opts_version) {
+        const auto prev = d.live_opts;
+        d.live_opts = d.window.options();
+        d.live_opts_version = ver;
+        platform::audio_output_set_volume(d.live_opts.volume);
+        platform::audio_output_set_muted(d.live_opts.muted);
+        platform::audio_output_set_fast_forward(d.live_opts.speed != platform::EmulationSpeed::Normal);
+        if (d.live_opts.speed != prev.speed) {
+            d.pacing_started = false;
+        }
+        if (d.live_opts.show_fps != prev.show_fps || d.live_opts.speed != prev.speed ||
+            d.live_opts.muted != prev.muted || d.live_opts.paused != prev.paused) {
+            update_window_title(d, d.fps_started && d.last_fps > 0.0);
+        }
+    }
+    if (d.window.consume_persistent_dirty() && !d.options.options_ini_path.empty()) {
+        (void)platform::save_host_options_file(d.options.options_ini_path, d.live_opts);
+    }
+}
+
 void present_current_framebuffer() {
     auto &d = display();
     if (d.options.windowed && d.window.close_requested()) {
@@ -194,6 +336,8 @@ void present_current_framebuffer() {
         return;
     }
     if (!d.current_fb) return;
+
+    sync_live_options(d);
 
     ++d.frames_presented;
     const auto present_t0 = std::chrono::steady_clock::now();
@@ -205,6 +349,9 @@ void present_current_framebuffer() {
         gpu::decode_framebuffer_rgba_into(kernel().runtime().memory(), desc, d.rgba_scratch);
         if (d.options.windowed && d.window.active()) {
             d.window.present_rgba(d.rgba_scratch, desc.width, desc.height);
+            while (d.window.consume_screenshot_request()) {
+                save_live_screenshot(d, desc.width, desc.height);
+            }
         }
         // Only run FNV-1a/pixel summary when dumping frames (skip on live --window frames for speed).
         if (dumping) {
@@ -236,6 +383,59 @@ void present_current_framebuffer() {
     }
     const auto present_t1 = std::chrono::steady_clock::now();
 
+    if (d.ge_capture_active && d.ge_capture_file != nullptr && !d.rgba_scratch.empty()) {
+        char fname[48];
+        std::snprintf(fname, sizeof(fname), "frame_%02u.png", static_cast<unsigned>(d.ge_capture_index));
+        const auto png_path = d.ge_capture_dir / fname;
+        (void)gpu::write_png_rgba(png_path, d.rgba_scratch, desc.width, desc.height);
+
+        const auto &s1 = ge().ctx.stats;
+        const auto &s0 = d.ge_capture_ge_prev;
+        const auto frame_total_us = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - d.ge_capture_frame_t0).count());
+        const auto present_us = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - present_t0).count());
+        const std::uint64_t tex_us = s1.tex_decode_us - s0.tex_decode_us;
+        const std::uint64_t ge_us = d.ge_capture_frame_ge_us;
+        const std::uint64_t raster_us = ge_us > tex_us ? ge_us - tex_us : 0u;
+        std::fprintf(d.ge_capture_file,
+                     "=== FRAME %02u/60 (presented=#%llu fb=%08X/%u/%u) total=%.2fms ge=%.2fms "
+                     "(raster=%.2fms tex=%.2fms) present=%.2fms | lists=%llu prims=%llu tris=%llu "
+                     "sprites=%llu trxs=%llu px=%llu hits=%llu misses=%llu flushes=%llu cluts=%llu ===\n",
+                     static_cast<unsigned>(d.ge_capture_index),
+                     static_cast<unsigned long long>(d.frames_presented),
+                     desc.address, desc.stride, desc.format,
+                     frame_total_us / 1000.0, ge_us / 1000.0, raster_us / 1000.0, tex_us / 1000.0,
+                     present_us / 1000.0,
+                     static_cast<unsigned long long>(s1.lists_processed - s0.lists_processed),
+                     static_cast<unsigned long long>(s1.primitives - s0.primitives),
+                     static_cast<unsigned long long>(s1.triangles - s0.triangles),
+                     static_cast<unsigned long long>(s1.sprites - s0.sprites),
+                     static_cast<unsigned long long>(s1.transfers - s0.transfers),
+                     static_cast<unsigned long long>(s1.pixels_written - s0.pixels_written),
+                     static_cast<unsigned long long>(s1.tex_cache_hits - s0.tex_cache_hits),
+                     static_cast<unsigned long long>(s1.tex_cache_misses - s0.tex_cache_misses),
+                     static_cast<unsigned long long>(s1.tex_flushes - s0.tex_flushes),
+                     static_cast<unsigned long long>(s1.clut_loads - s0.clut_loads));
+        std::fflush(d.ge_capture_file);
+
+        ++d.ge_capture_index;
+        d.ge_capture_frame_t0 = std::chrono::steady_clock::now();
+        d.ge_capture_frame_ge_us = 0u;
+        d.ge_capture_ge_prev = s1;
+        if (d.ge_capture_remaining > 0u) --d.ge_capture_remaining;
+        if (d.ge_capture_remaining == 0u) {
+            finish_ge_capture(d);
+        } else if ((d.ge_capture_index % 10u) == 0u) {
+            update_window_title(d, d.fps_started && d.last_fps > 0.0);
+        }
+    }
+    if (d.options.windowed && d.window.active()) {
+        while (d.window.consume_ge_capture_request()) {
+            start_ge_capture(d);
+        }
+    }
+
     if (d.options.windowed && d.window.active()) {
         if (!d.fps_started) {
             d.fps_started = true;
@@ -250,13 +450,11 @@ void present_current_framebuffer() {
             const auto elapsed_us =
                 std::chrono::duration_cast<std::chrono::microseconds>(present_t1 - d.fps_window_t0).count();
             if (elapsed_us >= 500'000) {
-                const double fps = static_cast<double>(d.fps_frame_count) * 1'000'000.0 /
-                                   static_cast<double>(elapsed_us);
-                const double avg_ms = static_cast<double>(d.fps_work_us_sum) /
-                                      (static_cast<double>(d.fps_frame_count) * 1000.0);
-                char title[128];
-                std::snprintf(title, sizeof(title), "FF4-Recomp (ULUS10560) | %.1f FPS | %.2f ms/f", fps, avg_ms);
-                d.window.set_title(title);
+                d.last_fps = static_cast<double>(d.fps_frame_count) * 1'000'000.0 /
+                             static_cast<double>(elapsed_us);
+                d.last_avg_ms = static_cast<double>(d.fps_work_us_sum) /
+                                (static_cast<double>(d.fps_frame_count) * 1000.0);
+                update_window_title(d, true);
                 d.fps_window_t0 = present_t1;
                 d.fps_frame_count = 0u;
                 d.fps_work_us_sum = 0u;
@@ -311,16 +509,43 @@ void present_current_framebuffer() {
         }
     }
 
-    if (d.options.pace_realtime) {
+    // Live Pause loop (F2 / menu) in windowed mode — keeps guest RAM & clock frozen cleanly.
+    if (d.options.windowed && d.window.active() && d.live_opts.paused) {
+        platform::audio_output_set_paused(true);
+        update_window_title(d, d.fps_started && d.last_fps > 0.0);
+        while (d.live_opts.paused && !d.window.close_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            sync_live_options(d);
+            while (d.window.consume_screenshot_request()) {
+                save_live_screenshot(d, desc.width, desc.height);
+            }
+        }
+        platform::audio_output_set_paused(false);
+        d.pacing_started = false;
+        d.fps_started = false;
+        if (d.window.close_requested()) {
+            kernel().runtime().stop("Display window closed by user");
+            return;
+        }
+        update_window_title(d, false);
+    }
+
+    const platform::EmulationSpeed speed =
+        d.options.windowed ? d.live_opts.speed : platform::EmulationSpeed::Normal;
+    if (d.options.pace_realtime && speed != platform::EmulationSpeed::Uncapped) {
         using Clock = std::chrono::steady_clock;
         const auto now = Clock::now();
         const std::uint64_t now_virt = kernel().now_us();
+        const std::uint64_t speed_div = (speed == platform::EmulationSpeed::Fast4x)   ? 4u
+                                        : (speed == platform::EmulationSpeed::Fast2x) ? 2u
+                                                                                      : 1u;
         if (!d.pacing_started) {
             d.pacing_started = true;
             d.pace_real_base = now;
             d.pace_virtual_base = now_virt;
         } else {
-            const auto target = d.pace_real_base + std::chrono::microseconds(now_virt - d.pace_virtual_base);
+            const std::uint64_t scaled_us = (now_virt - d.pace_virtual_base) / speed_div;
+            const auto target = d.pace_real_base + std::chrono::microseconds(scaled_us);
             if (now > target + std::chrono::milliseconds(33)) {
                 // Re-anchor after a load stall or slow frame so we never burst fast-forward.
                 d.pace_real_base = now;
@@ -335,6 +560,8 @@ void present_current_framebuffer() {
                 }
             }
         }
+    } else if (speed == platform::EmulationSpeed::Uncapped) {
+        d.pacing_started = false;
     }
     if (d.fps_started) d.last_frame_end = std::chrono::steady_clock::now();
 
@@ -363,17 +590,27 @@ void run_ge_record(Runtime &rt, std::uint32_t list_id, GeListRecord &rec) {
         }
         return 0u;
     }();
-    ge().ctx.trace_commands = (trace_frame != 0u && display().frames_presented + 1u == trace_frame);
+    auto &d = display();
+    if (d.ge_capture_active && d.ge_capture_file != nullptr) {
+        ge().ctx.trace_commands = true;
+        ge().ctx.trace_stream = d.ge_capture_file;
+    } else {
+        ge().ctx.trace_commands = (trace_frame != 0u && d.frames_presented + 1u == trace_frame);
+        ge().ctx.trace_stream = nullptr;
+    }
 
-    const auto ge_t0 = display().profile_active ? std::chrono::steady_clock::now()
-                                                : std::chrono::steady_clock::time_point{};
+    const bool timing_ge = d.profile_active || d.ge_capture_active;
+    const auto ge_t0 = timing_ge ? std::chrono::steady_clock::now()
+                                 : std::chrono::steady_clock::time_point{};
     if (!gpu::execute_ge_list(rt.memory(), ge().ctx, rec.exec, rec.stall, cb_sink)) {
         rt.stop(rec.exec.error);
     }
-    if (display().profile_active) {
+    if (timing_ge) {
         const auto ge_t1 = std::chrono::steady_clock::now();
-        display().profile_ge_us += static_cast<std::uint64_t>(
+        const auto dt_us = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(ge_t1 - ge_t0).count());
+        if (d.profile_active) d.profile_ge_us += dt_us;
+        if (d.ge_capture_active) d.ge_capture_frame_ge_us += dt_us;
     }
 }
 
@@ -390,6 +627,8 @@ MediaSummary media_summary() noexcept {
 }
 
 void shutdown_media() {
+    finish_ge_capture(display());
+    platform::audio_output_set_fast_forward(false);
 #if defined(_WIN32)
     if (display().timer_period_active) {
         timeEndPeriod(1u);
@@ -424,9 +663,33 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
 #endif
 
     if (options.windowed) {
-        if (!display().window.start(options.window_scale)) {
+        platform::HostOptions init_opts{};
+        if (!options.options_ini_path.empty()) {
+            (void)platform::load_host_options_file(options.options_ini_path, init_opts);
+        }
+        if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
+        if (options.filter_set) {
+            init_opts.filter = options.filter_linear ? platform::ScaleFilter::Linear
+                                                     : platform::ScaleFilter::Nearest;
+        }
+        if (options.volume_set) {
+            init_opts.volume = platform::clamp_volume(options.volume);
+            init_opts.muted = false;
+        }
+        init_opts.paused = false;
+        init_opts.speed = platform::EmulationSpeed::Normal;
+        init_opts.sanitize();
+
+        display().live_opts = init_opts;
+        platform::audio_output_set_volume(init_opts.volume);
+        platform::audio_output_set_muted(init_opts.muted);
+        if (!display().window.start(init_opts)) {
             std::cerr << "[display] warning: failed to create Win32 display window\n";
         }
+        display().live_opts_version = display().window.options_version();
+    } else {
+        display().live_opts = platform::HostOptions{};
+        display().live_opts_version = 0u;
     }
 
     kernel().add_vblank_hook([]() {

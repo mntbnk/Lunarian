@@ -123,6 +123,7 @@ endif()
 add_executable(test_utility
     tests/test_utility.cpp
     src/hle/utility_store.cpp
+    src/platform/host_options.cpp
 )
 target_include_directories(test_utility PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 if(MSVC)
@@ -168,6 +169,7 @@ add_executable(ff4_recomp
     src/hle/hle_media.cpp
     src/hle/hle_audio.cpp
     src/hle/hle_psmf.cpp
+    src/platform/host_options.cpp
     src/platform/display_window.cpp
     src/profile.cpp
     src/main.cpp

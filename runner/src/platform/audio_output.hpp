@@ -95,6 +95,15 @@ private:
 void audio_output_set_enabled(bool enabled);
 [[nodiscard]] bool audio_output_enabled() noexcept;
 
+// Live host master volume (0..100), mute, pause, and fast-forward controls (zero guest impact).
+void audio_output_set_volume(std::int32_t percent) noexcept;
+[[nodiscard]] std::int32_t audio_output_volume() noexcept;
+void audio_output_set_muted(bool muted) noexcept;
+[[nodiscard]] bool audio_output_muted() noexcept;
+void audio_output_set_paused(bool paused);
+void audio_output_set_fast_forward(bool fast_forward);
+[[nodiscard]] bool audio_output_fast_forward() noexcept;
+
 // Mix one guest PCM buffer on the virtual timeline (channels 0..7 = sceAudio, 8 = Output2/SRC).
 // `write_time_us` places this channel's audio on the virtual timeline while `seal_time_us`
 // (actual kernel().now_us()) controls global mixing/sealing so one channel queued ahead never

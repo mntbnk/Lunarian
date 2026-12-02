@@ -154,7 +154,9 @@ void print_usage() {
         << "  --max-dispatches <N>     Outer dispatch limit (default: 50000000)\n"
         << "  --max-frames <N>         Stop cleanly after presenting N display frames (0 = unlimited)\n"
         << "  --window                 Open native Win32 display window (default: headless)\n"
-        << "  --scale <N>              Window integer scale factor (default: 2 -> 960x544)\n"
+        << "  --scale <N>              Window integer scale factor 1..4 (default: 2 -> 960x544)\n"
+        << "  --filter <mode>          Window scaling filter: nearest or linear (default: nearest)\n"
+        << "  --volume <0..100>        Master host audio volume percent (default: 100)\n"
         << "  --pace                   Pace VBlanks to real time 60000/1001 Hz (enabled automatically with --window)\n"
         << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
         << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
@@ -193,6 +195,23 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.media.pace_realtime = true;
         } else if (arg == "--scale") {
             out.media.window_scale = parse_u32(need_value("--scale"), "--scale");
+            out.media.window_scale_set = true;
+        } else if (arg == "--filter") {
+            std::string mode(need_value("--filter"));
+            for (char &c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (mode == "nearest") {
+                out.media.filter_linear = false;
+            } else if (mode == "linear") {
+                out.media.filter_linear = true;
+            } else {
+                throw psprecomp::Error("Expected --filter nearest|linear, got: " + mode);
+            }
+            out.media.filter_set = true;
+        } else if (arg == "--volume") {
+            const std::uint32_t vol = parse_u32(need_value("--volume"), "--volume");
+            if (vol > 100u) throw psprecomp::Error("Expected --volume 0..100, got: " + std::to_string(vol));
+            out.media.volume = static_cast<std::int32_t>(vol);
+            out.media.volume_set = true;
         } else if (arg == "--pace") {
             out.media.pace_realtime = true;
         } else if (arg == "--dump-frame") {
@@ -272,6 +291,9 @@ int main(int argc, char **argv) {
         profile_opts.trace_kernel = cli.trace_kernel;
         profile_opts.trace_io = cli.trace_io;
         profile_opts.media = cli.media;
+        if (profile_opts.media.windowed && profile_opts.media.options_ini_path.empty()) {
+            profile_opts.media.options_ini_path = cli.ms0_path / "ff4_recomp.ini";
+        }
         const std::size_t bound_count =
             ff4_runner::install_profile(runtime, module->gp, static_cast<std::uint32_t>(image_end), profile_opts);
 
