@@ -20,8 +20,15 @@ enum class EmulationSpeed : std::uint8_t {
     Uncapped = 3, // No frame pacing wait
 };
 
-// Host-side options live-editable from the Win32 menu bar and hotkeys.
-// Designed so Phase I can append a Gameplay section cleanly without breaking layout.
+enum class RewardMultiplier : std::uint8_t {
+    Zero = 0,   // 0x
+    Half = 1,   // 0.5x
+    Normal = 2, // 1x (authentic PSP default)
+    Double = 3, // 2x
+    Quad = 4,   // 4x
+};
+
+// Host-side options live-editable from the Win32 menu bar, hotkeys, and R3 overlay menu.
 struct HostOptions {
     // [Display]
     std::uint32_t scale{2u}; // 1..4
@@ -33,18 +40,33 @@ struct HostOptions {
     bool muted{false};
     std::int32_t volume{100}; // 0..100
 
+    // [Boosts] (Pixel Remaster-style QoL; authentic PSP defaults: On / 1x / 1x)
+    bool random_encounters{true};
+    RewardMultiplier exp_multiplier{RewardMultiplier::Normal};
+    RewardMultiplier gil_multiplier{RewardMultiplier::Normal};
+
     // [Emulation] (session-only; not persisted so every launch starts unpaused at 1x)
     bool paused{false};
     EmulationSpeed speed{EmulationSpeed::Normal};
     EmulationSpeed last_fast_speed{EmulationSpeed::Fast2x};
 
     void sanitize() noexcept;
+    void reset_authentic_defaults() noexcept;
+    [[nodiscard]] bool has_active_boosts() const noexcept {
+        return !random_encounters || exp_multiplier != RewardMultiplier::Normal ||
+               gil_multiplier != RewardMultiplier::Normal;
+    }
 };
 
 [[nodiscard]] std::uint32_t clamp_window_scale(std::uint32_t scale) noexcept;
 [[nodiscard]] std::int32_t clamp_volume(std::int32_t volume) noexcept;
 [[nodiscard]] const char *scale_filter_name(ScaleFilter filter) noexcept;
 [[nodiscard]] const char *emulation_speed_label(EmulationSpeed speed) noexcept;
+[[nodiscard]] const char *reward_multiplier_label(RewardMultiplier mult) noexcept;
+[[nodiscard]] const char *reward_multiplier_ini_value(RewardMultiplier mult) noexcept;
+[[nodiscard]] bool parse_reward_multiplier(const std::string &text, RewardMultiplier &out) noexcept;
+[[nodiscard]] std::uint32_t apply_reward_multiplier(std::uint32_t base_value, RewardMultiplier mult,
+                                                    std::uint32_t max_value = 9'999'999u) noexcept;
 
 // Parses INI text into `out`, preserving existing/default values for missing keys.
 void parse_host_options_ini(const std::string &text, HostOptions &out);

@@ -4,6 +4,8 @@
 // (external/framework-1/profiles/vcs/host/display_window.cpp, MIT License).
 #include "display_window.hpp"
 
+#include "platform/overlay_menu.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -38,6 +40,10 @@ constexpr std::uint32_t kPspSquare = 0x008000u;
 
 constexpr UINT kMsgPresent = WM_APP + 1u;
 constexpr UINT kMsgTitle = WM_APP + 2u;
+constexpr UINT kMsgApplyOptions = WM_APP + 3u;
+
+constexpr WPARAM kApplyFullscreenBit = 1u << 0u;
+constexpr WPARAM kApplyScaleBit = 1u << 1u;
 
 enum MenuCommand : UINT {
     kCmdDisplayFullscreen = 1001,
@@ -57,6 +63,20 @@ enum MenuCommand : UINT {
     kCmdAudioVolDown = 1120,
     kCmdAudioVolUp = 1121,
 
+    kCmdBoostRandomEncounters = 1150,
+    kCmdBoostExp0 = 1160,
+    kCmdBoostExpHalf = 1161,
+    kCmdBoostExp1 = 1162,
+    kCmdBoostExp2 = 1163,
+    kCmdBoostExp4 = 1164,
+    kCmdBoostGil0 = 1170,
+    kCmdBoostGilHalf = 1171,
+    kCmdBoostGil1 = 1172,
+    kCmdBoostGil2 = 1173,
+    kCmdBoostGil4 = 1174,
+    kCmdBoostResetDefaults = 1190,
+
+    kCmdEmuOverlayMenu = 1200,
     kCmdEmuPause = 1201,
     kCmdEmuSpeed1x = 1211,
     kCmdEmuSpeed2x = 1212,
@@ -99,7 +119,7 @@ HMENU create_menu_bar() {
     HMENU bar = CreateMenu();
 
     HMENU disp = CreatePopupMenu();
-    AppendMenuA(disp, MF_STRING, kCmdDisplayFullscreen, "&Fullscreen\tAlt+Enter");
+    AppendMenuA(disp, MF_STRING, kCmdDisplayFullscreen, "&Fullscreen\tF11 / Alt+Enter");
     AppendMenuA(disp, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(disp, MF_STRING, kCmdDisplayScale1, "Scale &1x (480x272)");
     AppendMenuA(disp, MF_STRING, kCmdDisplayScale2, "Scale &2x (960x544)");
@@ -124,7 +144,26 @@ HMENU create_menu_bar() {
     AppendMenuA(audio, MF_STRING, kCmdAudioVolUp, "Volume &Up (+10%)\t+");
     AppendMenuA(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(audio), "&Audio");
 
+    HMENU boosts = CreatePopupMenu();
+    AppendMenuA(boosts, MF_STRING, kCmdBoostRandomEncounters, "&Random Encounters");
+    AppendMenuA(boosts, MF_SEPARATOR, 0, nullptr);
+    AppendMenuA(boosts, MF_STRING, kCmdBoostExp0, "EXP Multiplier: 0x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostExpHalf, "EXP Multiplier: 0.5x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostExp1, "EXP Multiplier: 1x (Authentic)");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostExp2, "EXP Multiplier: 2x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostExp4, "EXP Multiplier: 4x");
+    AppendMenuA(boosts, MF_SEPARATOR, 0, nullptr);
+    AppendMenuA(boosts, MF_STRING, kCmdBoostGil0, "Gil Multiplier: 0x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostGilHalf, "Gil Multiplier: 0.5x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostGil1, "Gil Multiplier: 1x (Authentic)");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostGil2, "Gil Multiplier: 2x");
+    AppendMenuA(boosts, MF_STRING, kCmdBoostGil4, "Gil Multiplier: 4x");
+    AppendMenuA(boosts, MF_SEPARATOR, 0, nullptr);
+    AppendMenuA(boosts, MF_STRING, kCmdBoostResetDefaults, "Reset to &Authentic PSP Defaults");
+    AppendMenuA(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(boosts), "&Boosts");
+
     HMENU emu = CreatePopupMenu();
+    AppendMenuA(emu, MF_STRING, kCmdEmuOverlayMenu, "&Overlay Menu\tF10 / R3");
     AppendMenuA(emu, MF_STRING, kCmdEmuPause, "&Pause / Resume\tF2");
     AppendMenuA(emu, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(emu, MF_STRING, kCmdEmuSpeed1x, "Speed: &1x (Normal)");
@@ -163,10 +202,14 @@ struct DisplayWindow::Impl {
     std::atomic<bool> ready{false};
     std::atomic<bool> focused{false};
     std::atomic<bool> close_req{false};
+    std::atomic<bool> overlay_open{false};
+    std::atomic<bool> input_suppressed{false};
     std::atomic<std::uint64_t> opts_version{1u};
     std::atomic<bool> persistent_dirty{false};
     std::atomic<std::uint32_t> screenshot_requests{0u};
     std::atomic<std::uint32_t> ge_capture_requests{0u};
+    std::atomic<std::uint32_t> overlay_toggle_requests{0u};
+    std::atomic<std::uint32_t> overlay_cancel_requests{0u};
 
     void sync_menu_checks_locked() const {
         if (!menu_bar) return;
@@ -185,6 +228,13 @@ struct DisplayWindow::Impl {
         CheckMenuItem(menu_bar, kCmdAudioVol50, MF_BYCOMMAND | (opts.volume == 50 ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu_bar, kCmdAudioVol75, MF_BYCOMMAND | (opts.volume == 75 ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu_bar, kCmdAudioVol100, MF_BYCOMMAND | (opts.volume == 100 ? MF_CHECKED : MF_UNCHECKED));
+
+        CheckMenuItem(menu_bar, kCmdBoostRandomEncounters,
+                      MF_BYCOMMAND | (opts.random_encounters ? MF_CHECKED : MF_UNCHECKED));
+        const UINT exp_id = kCmdBoostExp0 + static_cast<UINT>(opts.exp_multiplier);
+        CheckMenuRadioItem(menu_bar, kCmdBoostExp0, kCmdBoostExp4, exp_id, MF_BYCOMMAND);
+        const UINT gil_id = kCmdBoostGil0 + static_cast<UINT>(opts.gil_multiplier);
+        CheckMenuRadioItem(menu_bar, kCmdBoostGil0, kCmdBoostGil4, gil_id, MF_BYCOMMAND);
 
         CheckMenuItem(menu_bar, kCmdEmuPause, MF_BYCOMMAND | (opts.paused ? MF_CHECKED : MF_UNCHECKED));
         UINT speed_id = kCmdEmuSpeed1x;
@@ -314,6 +364,47 @@ struct DisplayWindow::Impl {
                 persist_changed = true;
                 options_changed = true;
                 break;
+            case kCmdBoostRandomEncounters:
+                opts.random_encounters = !opts.random_encounters;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdBoostExp0:
+            case kCmdBoostExpHalf:
+            case kCmdBoostExp1:
+            case kCmdBoostExp2:
+            case kCmdBoostExp4:
+                opts.exp_multiplier = static_cast<RewardMultiplier>(cmd - kCmdBoostExp0);
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdBoostGil0:
+            case kCmdBoostGilHalf:
+            case kCmdBoostGil1:
+            case kCmdBoostGil2:
+            case kCmdBoostGil4:
+                opts.gil_multiplier = static_cast<RewardMultiplier>(cmd - kCmdBoostGil0);
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdBoostResetDefaults: {
+                const bool prev_fs = opts.fullscreen;
+                const std::uint32_t prev_scale = opts.scale;
+                opts.reset_authentic_defaults();
+                if (opts.fullscreen != prev_fs) {
+                    want_fullscreen_toggle = true;
+                    target_fullscreen = opts.fullscreen;
+                }
+                if (opts.scale != prev_scale) {
+                    target_scale = opts.scale;
+                }
+                persist_changed = true;
+                options_changed = true;
+                break;
+            }
+            case kCmdEmuOverlayMenu:
+                overlay_toggle_requests.fetch_add(1u, std::memory_order_acq_rel);
+                break;
             case kCmdEmuPause:
                 opts.paused = !opts.paused;
                 options_changed = true;
@@ -367,7 +458,8 @@ struct DisplayWindow::Impl {
 
         if (want_fullscreen_toggle) {
             apply_fullscreen(win, target_fullscreen);
-        } else if (target_scale != 0u) {
+        }
+        if (target_scale != 0u) {
             resize_to_scale(win, target_scale);
         } else if (options_changed) {
             InvalidateRect(win, nullptr, FALSE);
@@ -404,15 +496,32 @@ struct DisplayWindow::Impl {
                 self->handle_command(hwnd, kCmdDisplayFullscreen);
                 return 0;
             }
+            // F10 is delivered via WM_SYSKEYDOWN on Windows; intercept so it toggles
+            // our translucent PSP overlay instead of activating the Win32 menu bar.
+            if (self && wp == VK_F10) {
+                if (!repeat) {
+                    self->overlay_toggle_requests.fetch_add(1u, std::memory_order_acq_rel);
+                }
+                return 0;
+            }
             break;
         }
+        case WM_SYSKEYUP:
+            if (wp == VK_F10) return 0;
+            break;
         case WM_SYSCHAR:
-            if (wp == VK_RETURN) return 0; // Suppress Windows Alt+Enter beep
+            if (wp == VK_RETURN || wp == VK_F10) return 0; // Suppress Windows beep / menu focus
             break;
         case WM_KEYDOWN: {
             if (!self) break;
             const bool repeat = (lp & (1LL << 30)) != 0;
             if (wp == VK_ESCAPE) {
+                if (self->overlay_open.load(std::memory_order_acquire)) {
+                    if (!repeat) {
+                        self->overlay_cancel_requests.fetch_add(1u, std::memory_order_acq_rel);
+                    }
+                    return 0;
+                }
                 if (self->is_fullscreen) {
                     self->handle_command(hwnd, kCmdDisplayFullscreen);
                 } else {
@@ -422,19 +531,31 @@ struct DisplayWindow::Impl {
                 return 0;
             }
             if (!repeat) {
-                if (wp == VK_F1) { self->handle_command(hwnd, kCmdAudioMute); return 0; }
-                if (wp == VK_F2) { self->handle_command(hwnd, kCmdEmuPause); return 0; }
-                if (wp == VK_F3) { self->handle_command(hwnd, kCmdEmuFastToggle); return 0; }
-                if (wp == VK_F9) { self->handle_command(hwnd, kCmdEmuCaptureGe); return 0; }
+                if (wp == VK_F10) {
+                    self->overlay_toggle_requests.fetch_add(1u, std::memory_order_acq_rel);
+                    return 0;
+                }
+                if (wp == VK_F11) {
+                    self->handle_command(hwnd, kCmdDisplayFullscreen);
+                    return 0;
+                }
                 if (wp == VK_F12) { self->handle_command(hwnd, kCmdEmuScreenshot); return 0; }
+                if (!self->overlay_open.load(std::memory_order_acquire)) {
+                    if (wp == VK_F1) { self->handle_command(hwnd, kCmdAudioMute); return 0; }
+                    if (wp == VK_F2) { self->handle_command(hwnd, kCmdEmuPause); return 0; }
+                    if (wp == VK_F3) { self->handle_command(hwnd, kCmdEmuFastToggle); return 0; }
+                    if (wp == VK_F9) { self->handle_command(hwnd, kCmdEmuCaptureGe); return 0; }
+                }
             }
-            if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) {
-                self->handle_command(hwnd, kCmdAudioVolDown);
-                return 0;
-            }
-            if (wp == VK_OEM_PLUS || wp == VK_ADD) {
-                self->handle_command(hwnd, kCmdAudioVolUp);
-                return 0;
+            if (!self->overlay_open.load(std::memory_order_acquire)) {
+                if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) {
+                    self->handle_command(hwnd, kCmdAudioVolDown);
+                    return 0;
+                }
+                if (wp == VK_OEM_PLUS || wp == VK_ADD) {
+                    self->handle_command(hwnd, kCmdAudioVolUp);
+                    return 0;
+                }
             }
             break;
         }
@@ -459,6 +580,25 @@ struct DisplayWindow::Impl {
             if (self) {
                 std::lock_guard<std::mutex> lock(self->mutex);
                 SetWindowTextA(hwnd, self->title.c_str());
+            }
+            return 0;
+        case kMsgApplyOptions:
+            if (self) {
+                bool want_fs = false;
+                std::uint32_t want_scale = 2u;
+                {
+                    std::lock_guard<std::mutex> lock(self->mutex);
+                    self->sync_menu_checks_locked();
+                    want_fs = self->opts.fullscreen;
+                    want_scale = self->opts.scale;
+                }
+                if (wp & kApplyFullscreenBit) {
+                    self->apply_fullscreen(hwnd, want_fs);
+                }
+                if (wp & kApplyScaleBit) {
+                    self->resize_to_scale(hwnd, want_scale);
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
         case WM_ERASEBKGND:
@@ -648,6 +788,42 @@ std::uint64_t DisplayWindow::options_version() const noexcept {
     return impl_ ? impl_->opts_version.load(std::memory_order_acquire) : 0u;
 }
 
+void DisplayWindow::apply_options(const HostOptions &opts, bool persist_dirty,
+                                  bool apply_fullscreen_change, bool apply_scale_change) {
+    if (!impl_) return;
+    {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        impl_->opts = opts;
+        impl_->opts.sanitize();
+    }
+    if (persist_dirty) {
+        impl_->persistent_dirty.store(true, std::memory_order_release);
+    }
+    impl_->opts_version.fetch_add(1u, std::memory_order_release);
+    if (HWND win = impl_->hwnd.load(std::memory_order_acquire)) {
+        WPARAM flags = 0u;
+        if (apply_fullscreen_change) flags |= kApplyFullscreenBit;
+        if (apply_scale_change) flags |= kApplyScaleBit;
+        PostMessageA(win, kMsgApplyOptions, flags, 0);
+    }
+}
+
+void DisplayWindow::set_overlay_open(bool open) noexcept {
+    if (impl_) impl_->overlay_open.store(open, std::memory_order_release);
+}
+
+void DisplayWindow::set_input_suppressed(bool suppressed) noexcept {
+    if (impl_) impl_->input_suppressed.store(suppressed, std::memory_order_release);
+}
+
+void DisplayWindow::request_close() {
+    if (!impl_) return;
+    impl_->close_req.store(true, std::memory_order_release);
+    if (HWND win = impl_->hwnd.load(std::memory_order_acquire)) {
+        PostMessageA(win, WM_CLOSE, 0, 0);
+    }
+}
+
 bool DisplayWindow::consume_persistent_dirty() noexcept {
     return impl_ && impl_->persistent_dirty.exchange(false, std::memory_order_acq_rel);
 }
@@ -674,9 +850,37 @@ bool DisplayWindow::consume_ge_capture_request() noexcept {
     return false;
 }
 
+bool DisplayWindow::consume_overlay_toggle_request() noexcept {
+    if (!impl_) return false;
+    std::uint32_t cur = impl_->overlay_toggle_requests.load(std::memory_order_acquire);
+    while (cur > 0u) {
+        if (impl_->overlay_toggle_requests.compare_exchange_weak(cur, cur - 1u,
+                                                                 std::memory_order_acq_rel)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DisplayWindow::consume_overlay_cancel_request() noexcept {
+    if (!impl_) return false;
+    std::uint32_t cur = impl_->overlay_cancel_requests.load(std::memory_order_acquire);
+    while (cur > 0u) {
+        if (impl_->overlay_cancel_requests.compare_exchange_weak(cur, cur - 1u,
+                                                                 std::memory_order_acq_rel)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 LiveInput DisplayWindow::poll_input() const noexcept {
     LiveInput out{};
     if (!impl_ || !impl_->focused.load(std::memory_order_relaxed)) return out;
+    if (impl_->overlay_open.load(std::memory_order_acquire) ||
+        impl_->input_suppressed.load(std::memory_order_acquire)) {
+        return out;
+    }
 
     const bool alt_down = key_down(VK_MENU);
     if (key_down(VK_UP) || key_down('W')) out.buttons |= kPspUp;
@@ -721,6 +925,50 @@ LiveInput DisplayWindow::poll_input() const noexcept {
     return out;
 }
 
+std::uint32_t DisplayWindow::poll_overlay_raw_buttons() const noexcept {
+    std::uint32_t mask = OverlayInput::kNone;
+    if (!impl_ || !impl_->focused.load(std::memory_order_relaxed)) return mask;
+
+    const bool alt_down = key_down(VK_MENU);
+    if (key_down(VK_UP) || key_down('W')) mask |= OverlayInput::kUp;
+    if (key_down(VK_DOWN) || key_down('S')) mask |= OverlayInput::kDown;
+    if (key_down(VK_LEFT) || key_down('A')) mask |= OverlayInput::kLeft;
+    if (key_down(VK_RIGHT) || key_down('D')) mask |= OverlayInput::kRight;
+    if ((!alt_down && key_down(VK_RETURN)) || key_down('Z') || key_down(VK_SPACE)) {
+        mask |= OverlayInput::kConfirm;
+    }
+    if (key_down('X') || key_down(VK_BACK)) mask |= OverlayInput::kCancel;
+    if (key_down('Q')) mask |= OverlayInput::kPrevTab;
+    if (key_down('E')) mask |= OverlayInput::kNextTab;
+
+    if (auto xget = load_xinput()) {
+        XInputState st{};
+        if (xget(0u, &st) == 0u) {
+            const auto b = st.gamepad.buttons;
+            if ((b & 0x0001u) || st.gamepad.ly > 16000) mask |= OverlayInput::kUp;
+            if ((b & 0x0002u) || st.gamepad.ly < -16000) mask |= OverlayInput::kDown;
+            if ((b & 0x0004u) || st.gamepad.lx < -16000) mask |= OverlayInput::kLeft;
+            if ((b & 0x0008u) || st.gamepad.lx > 16000) mask |= OverlayInput::kRight;
+            if (b & 0x0100u) mask |= OverlayInput::kPrevTab;
+            if (b & 0x0200u) mask |= OverlayInput::kNextTab;
+            if (b & 0x1000u) mask |= OverlayInput::kConfirm;
+            if (b & 0x2000u) mask |= OverlayInput::kCancel;
+        }
+    }
+    return mask;
+}
+
+bool DisplayWindow::poll_r3_pressed() const noexcept {
+    if (!impl_ || !impl_->focused.load(std::memory_order_relaxed)) return false;
+    if (auto xget = load_xinput()) {
+        XInputState st{};
+        if (xget(0u, &st) == 0u) {
+            return (st.gamepad.buttons & 0x0080u) != 0u; // XINPUT_GAMEPAD_RIGHT_THUMB
+        }
+    }
+    return false;
+}
+
 bool DisplayWindow::close_requested() const noexcept {
     return impl_ != nullptr && impl_->close_req.load(std::memory_order_relaxed);
 }
@@ -750,10 +998,18 @@ void DisplayWindow::present_rgba(const std::vector<std::uint32_t> &, std::uint32
 void DisplayWindow::set_title(const std::string &) {}
 HostOptions DisplayWindow::options() const { return HostOptions{}; }
 std::uint64_t DisplayWindow::options_version() const noexcept { return 0u; }
+void DisplayWindow::apply_options(const HostOptions &, bool, bool, bool) {}
+void DisplayWindow::set_overlay_open(bool) noexcept {}
+void DisplayWindow::set_input_suppressed(bool) noexcept {}
+void DisplayWindow::request_close() {}
 bool DisplayWindow::consume_persistent_dirty() noexcept { return false; }
 bool DisplayWindow::consume_screenshot_request() noexcept { return false; }
 bool DisplayWindow::consume_ge_capture_request() noexcept { return false; }
+bool DisplayWindow::consume_overlay_toggle_request() noexcept { return false; }
+bool DisplayWindow::consume_overlay_cancel_request() noexcept { return false; }
 LiveInput DisplayWindow::poll_input() const noexcept { return {}; }
+std::uint32_t DisplayWindow::poll_overlay_raw_buttons() const noexcept { return 0u; }
+bool DisplayWindow::poll_r3_pressed() const noexcept { return false; }
 bool DisplayWindow::close_requested() const noexcept { return false; }
 bool DisplayWindow::active() const noexcept { return false; }
 void DisplayWindow::shutdown() {}

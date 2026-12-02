@@ -63,11 +63,65 @@ const char *emulation_speed_label(EmulationSpeed speed) noexcept {
     return "1x";
 }
 
+const char *reward_multiplier_label(RewardMultiplier mult) noexcept {
+    switch (mult) {
+    case RewardMultiplier::Zero: return "0x";
+    case RewardMultiplier::Half: return "0.5x";
+    case RewardMultiplier::Normal: return "1x";
+    case RewardMultiplier::Double: return "2x";
+    case RewardMultiplier::Quad: return "4x";
+    }
+    return "1x";
+}
+
+const char *reward_multiplier_ini_value(RewardMultiplier mult) noexcept {
+    switch (mult) {
+    case RewardMultiplier::Zero: return "0";
+    case RewardMultiplier::Half: return "0.5";
+    case RewardMultiplier::Normal: return "1";
+    case RewardMultiplier::Double: return "2";
+    case RewardMultiplier::Quad: return "4";
+    }
+    return "1";
+}
+
+bool parse_reward_multiplier(const std::string &text, RewardMultiplier &out) noexcept {
+    std::string low = to_lower(trim(text));
+    if (!low.empty() && low.back() == 'x') low.pop_back();
+    if (low == "0" || low == "0.0") { out = RewardMultiplier::Zero; return true; }
+    if (low == "0.5" || low == ".5" || low == "half") { out = RewardMultiplier::Half; return true; }
+    if (low == "1" || low == "1.0" || low == "normal") { out = RewardMultiplier::Normal; return true; }
+    if (low == "2" || low == "2.0" || low == "double") { out = RewardMultiplier::Double; return true; }
+    if (low == "4" || low == "4.0" || low == "quad") { out = RewardMultiplier::Quad; return true; }
+    return false;
+}
+
+std::uint32_t apply_reward_multiplier(std::uint32_t base_value, RewardMultiplier mult,
+                                      std::uint32_t max_value) noexcept {
+    std::uint64_t scaled = base_value;
+    switch (mult) {
+    case RewardMultiplier::Zero: scaled = 0u; break;
+    case RewardMultiplier::Half:
+        scaled = base_value == 0u ? 0u : std::max<std::uint64_t>(1u, static_cast<std::uint64_t>(base_value) / 2u);
+        break;
+    case RewardMultiplier::Normal: scaled = base_value; break;
+    case RewardMultiplier::Double: scaled = static_cast<std::uint64_t>(base_value) * 2u; break;
+    case RewardMultiplier::Quad: scaled = static_cast<std::uint64_t>(base_value) * 4u; break;
+    }
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(scaled, max_value));
+}
+
 void HostOptions::sanitize() noexcept {
     scale = clamp_window_scale(scale);
     volume = clamp_volume(volume);
     if (filter != ScaleFilter::Nearest && filter != ScaleFilter::Linear) {
         filter = ScaleFilter::Nearest;
+    }
+    if (static_cast<std::uint8_t>(exp_multiplier) > static_cast<std::uint8_t>(RewardMultiplier::Quad)) {
+        exp_multiplier = RewardMultiplier::Normal;
+    }
+    if (static_cast<std::uint8_t>(gil_multiplier) > static_cast<std::uint8_t>(RewardMultiplier::Quad)) {
+        gil_multiplier = RewardMultiplier::Normal;
     }
     if (static_cast<std::uint8_t>(speed) > static_cast<std::uint8_t>(EmulationSpeed::Uncapped)) {
         speed = EmulationSpeed::Normal;
@@ -76,6 +130,10 @@ void HostOptions::sanitize() noexcept {
         static_cast<std::uint8_t>(last_fast_speed) > static_cast<std::uint8_t>(EmulationSpeed::Uncapped)) {
         last_fast_speed = EmulationSpeed::Fast2x;
     }
+}
+
+void HostOptions::reset_authentic_defaults() noexcept {
+    *this = HostOptions{};
 }
 
 void parse_host_options_ini(const std::string &text, HostOptions &out) {
@@ -114,6 +172,16 @@ void parse_host_options_ini(const std::string &text, HostOptions &out) {
                 std::int32_t v = 100;
                 if (parse_int(val, v)) out.volume = clamp_volume(v);
             }
+        } else if (section == "boosts") {
+            if (key == "random_encounters") {
+                out.random_encounters = parse_bool(val, out.random_encounters);
+            } else if (key == "exp_multiplier") {
+                RewardMultiplier m = out.exp_multiplier;
+                if (parse_reward_multiplier(val, m)) out.exp_multiplier = m;
+            } else if (key == "gil_multiplier") {
+                RewardMultiplier m = out.gil_multiplier;
+                if (parse_reward_multiplier(val, m)) out.gil_multiplier = m;
+            }
         }
     }
     out.sanitize();
@@ -132,7 +200,12 @@ std::string format_host_options_ini(const HostOptions &opts) {
         << "\n"
         << "[Audio]\n"
         << "muted=" << (clean.muted ? 1 : 0) << "\n"
-        << "volume=" << clean.volume << "\n";
+        << "volume=" << clean.volume << "\n"
+        << "\n"
+        << "[Boosts]\n"
+        << "random_encounters=" << (clean.random_encounters ? 1 : 0) << "\n"
+        << "exp_multiplier=" << reward_multiplier_ini_value(clean.exp_multiplier) << "\n"
+        << "gil_multiplier=" << reward_multiplier_ini_value(clean.gil_multiplier) << "\n";
     return out.str();
 }
 

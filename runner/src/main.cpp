@@ -2,7 +2,9 @@
 // Loads decrypted ULUS10560 main.elf, binds auto-generated AOT units and
 // fail-closed HLE services, executes the game, and reports full diagnostics.
 #include "kernel/kernel.hpp"
+#include "platform/host_options.hpp"
 #include "profile.hpp"
+#include "qol/gameplay_boosts.hpp"
 
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
@@ -11,12 +13,17 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,6 +37,7 @@ struct CliOptions {
     std::filesystem::path iso_path;
     std::filesystem::path ms0_path{"local/runner-ms0"};
     std::uint64_t max_dispatches{50'000'000u};
+    bool max_dispatches_set{false};
     bool trace_hle{false};
     bool trace_kernel{false};
     bool trace_io{false};
@@ -151,15 +159,19 @@ void print_usage() {
         << "  --elf <path>             Decrypted FF4 main.elf (default: local/decrypted/main.elf)\n"
         << "  --iso <path>             Read-only FF4 PSP ISO image (mounts disc0:)\n"
         << "  --ms0 <path>             Writable Memory Stick directory (default: local/runner-ms0)\n"
-        << "  --max-dispatches <N>     Outer dispatch limit (default: 50000000)\n"
+        << "  --max-dispatches <N>     Outer dispatch limit (default: 50000000 headless, unlimited with --window; 0 = unlimited)\n"
         << "  --max-frames <N>         Stop cleanly after presenting N display frames (0 = unlimited)\n"
         << "  --window                 Open native Win32 display window (default: headless)\n"
         << "  --scale <N>              Window integer scale factor 1..4 (default: 2 -> 960x544)\n"
         << "  --filter <mode>          Window scaling filter: nearest or linear (default: nearest)\n"
         << "  --volume <0..100>        Master host audio volume percent (default: 100)\n"
+        << "  --no-encounters          Disable random encounters (scripted/boss battles remain active)\n"
+        << "  --exp-mult <0|0.5|1|2|4> Post-battle EXP multiplier (default: 1)\n"
+        << "  --gil-mult <0|0.5|1|2|4> Post-battle Gil multiplier (default: 1)\n"
         << "  --pace                   Pace VBlanks to real time 60000/1001 Hz (enabled automatically with --window)\n"
         << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
         << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
+        << "  --dump-overlay-preview <png>  Write a headless PNG preview of the R3 overlay over a live frame\n"
         << "  --inject-input <spec>    Inject PSP buttons: <v:b:d> or repeating <v:b:d:period:end>\n"
         << "  --profile <start:end>    Print per-frame timing breakdown over frame range [start, end]\n"
         << "  --watch-pc <hex>         Log first entry to guest PC (repeatable)\n"
@@ -188,6 +200,7 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.ms0_path = need_value("--ms0");
         } else if (arg == "--max-dispatches") {
             out.max_dispatches = parse_u64(need_value("--max-dispatches"), "--max-dispatches");
+            out.max_dispatches_set = true;
         } else if (arg == "--max-frames") {
             out.media.max_frames = parse_u64(need_value("--max-frames"), "--max-frames");
         } else if (arg == "--window") {
@@ -212,12 +225,32 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             if (vol > 100u) throw psprecomp::Error("Expected --volume 0..100, got: " + std::to_string(vol));
             out.media.volume = static_cast<std::int32_t>(vol);
             out.media.volume_set = true;
+        } else if (arg == "--no-encounters") {
+            out.media.no_encounters = true;
+        } else if (arg == "--exp-mult") {
+            const std::string val(need_value("--exp-mult"));
+            ff4_runner::platform::RewardMultiplier mult{};
+            if (!ff4_runner::platform::parse_reward_multiplier(val, mult)) {
+                throw psprecomp::Error("Expected --exp-mult 0|0.5|1|2|4, got: " + val);
+            }
+            out.media.exp_mult = mult;
+            out.media.exp_mult_set = true;
+        } else if (arg == "--gil-mult") {
+            const std::string val(need_value("--gil-mult"));
+            ff4_runner::platform::RewardMultiplier mult{};
+            if (!ff4_runner::platform::parse_reward_multiplier(val, mult)) {
+                throw psprecomp::Error("Expected --gil-mult 0|0.5|1|2|4, got: " + val);
+            }
+            out.media.gil_mult = mult;
+            out.media.gil_mult_set = true;
         } else if (arg == "--pace") {
             out.media.pace_realtime = true;
         } else if (arg == "--dump-frame") {
             out.media.dump_frame_dir = need_value("--dump-frame");
         } else if (arg == "--dump-every") {
             out.media.dump_every = parse_u32(need_value("--dump-every"), "--dump-every");
+        } else if (arg == "--dump-overlay-preview") {
+            out.media.dump_overlay_preview_path = need_value("--dump-overlay-preview");
         } else if (arg == "--inject-input") {
             append_input_injection(need_value("--inject-input"), out.media.injected_inputs);
         } else if (arg == "--profile") {
@@ -246,12 +279,44 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
     return true;
 }
 
+bool is_expected_stop_reason(const std::string &reason) noexcept {
+    return reason == "Display window closed by user" ||
+           reason.starts_with("Reached --max-frames limit") ||
+           reason.starts_with("Reached --stop-at-pc ");
+}
+
+void write_last_stop_log(const std::filesystem::path &ms0_path, const std::string &text) {
+    if (ms0_path.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(ms0_path, ec);
+    const auto log_path = ms0_path / "ff4_recomp_last_stop.txt";
+    std::ofstream out(log_path, std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_val{};
+#if defined(_WIN32)
+    localtime_s(&tm_val, &tt);
+#else
+    localtime_r(&tt, &tm_val);
+#endif
+    char stamp[64];
+    std::snprintf(stamp, sizeof(stamp), "%04d-%02d-%02d %02d:%02d:%02d",
+                  tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday,
+                  tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
+    out << "# FF4-Recomp diagnostic stop log (" << stamp << ")\n" << text;
+    out.flush();
+    std::cerr << "[ff4_recomp] wrote diagnostic stop log: " << log_path.string() << "\n";
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+    CliOptions cli;
+    bool args_parsed = false;
     try {
-        CliOptions cli;
         if (!parse_args(argc, argv, cli)) return 0;
+        args_parsed = true;
 
         const auto elf = psprecomp::Elf32Image::from_file(cli.elf_path);
         const std::string sha = psprecomp::sha256_file(cli.elf_path);
@@ -317,48 +382,71 @@ int main(int argc, char **argv) {
         cpu.set_gpr(5, 0u);
         ff4_runner::kernel().start_loader_thread(cpu, elf.runtime_entry());
 
-        runtime.run(cpu.pc, cli.max_dispatches);
+        const std::uint64_t effective_max_dispatches =
+            (!cli.max_dispatches_set && cli.media.windowed) || (cli.max_dispatches_set && cli.max_dispatches == 0u)
+                ? std::numeric_limits<std::uint64_t>::max()
+                : cli.max_dispatches;
+
+        runtime.run(cpu.pc, effective_max_dispatches);
 
         psprecomp::set_runtime_pre_dispatch_hook(nullptr);
         psprecomp::set_runtime_pre_chained_call_hook(nullptr);
 
-        std::cout << "\n[ff4_recomp] STOPPED: " << runtime.stop_reason() << "\n"
-                  << "[ff4_recomp] thread=\"" << psprecomp::runtime_thread_name()
-                  << "\" uid=" << psprecomp::hex32(static_cast<std::uint32_t>(psprecomp::runtime_thread_uid()))
-                  << " pc=" << psprecomp::hex32(cpu.pc)
-                  << " ra=" << psprecomp::hex32(cpu.gpr[31])
-                  << " sp=" << psprecomp::hex32(cpu.gpr[29])
-                  << " gp=" << psprecomp::hex32(cpu.gpr[28]) << "\n"
-                  << "[ff4_recomp] a0=" << psprecomp::hex32(cpu.gpr[4])
-                  << " a1=" << psprecomp::hex32(cpu.gpr[5])
-                  << " a2=" << psprecomp::hex32(cpu.gpr[6])
-                  << " a3=" << psprecomp::hex32(cpu.gpr[7])
-                  << " v0=" << psprecomp::hex32(cpu.gpr[2]) << "\n"
-                  << "[ff4_recomp] " << ff4_runner::kernel().describe_threads() << "\n";
+        std::ostringstream stop_summary;
+        stop_summary << "[ff4_recomp] STOPPED: " << runtime.stop_reason() << "\n"
+                     << "[ff4_recomp] thread=\"" << psprecomp::runtime_thread_name()
+                     << "\" uid=" << psprecomp::hex32(static_cast<std::uint32_t>(psprecomp::runtime_thread_uid()))
+                     << " pc=" << psprecomp::hex32(cpu.pc)
+                     << " ra=" << psprecomp::hex32(cpu.gpr[31])
+                     << " sp=" << psprecomp::hex32(cpu.gpr[29])
+                     << " gp=" << psprecomp::hex32(cpu.gpr[28]) << "\n"
+                     << "[ff4_recomp] a0=" << psprecomp::hex32(cpu.gpr[4])
+                     << " a1=" << psprecomp::hex32(cpu.gpr[5])
+                     << " a2=" << psprecomp::hex32(cpu.gpr[6])
+                     << " a3=" << psprecomp::hex32(cpu.gpr[7])
+                     << " v0=" << psprecomp::hex32(cpu.gpr[2]) << "\n"
+                     << "[ff4_recomp] " << ff4_runner::kernel().describe_threads() << "\n";
 
         const auto ms = ff4_runner::media_summary();
         const auto as = ff4_runner::audio_summary();
         const auto ps = ff4_runner::psmf_summary();
-        std::cout << "[ff4_recomp] gpu: lists=" << ms.ge_lists
-                  << " prims=" << ms.ge_primitives
-                  << " sprites=" << ms.ge_sprites
-                  << " tris=" << ms.ge_triangles
-                  << " transfers=" << ms.ge_transfers
-                  << " px_written=" << ms.ge_pixels_written << "\n"
-                  << "[ff4_recomp] display: presented=" << ms.frames_presented
-                  << " dumped=" << ms.frames_dumped
-                  << " first_non_black_frame=" << ms.first_non_black_frame
-                  << " (" << ms.first_non_black_pixels << " px)\n"
-                  << "[ff4_recomp] audio: out2_bufs=" << as.output2_buffers
-                  << " ch_bufs=" << as.audio_buffers
-                  << " frames=" << as.audio_frames
-                  << " sas_renders=" << as.sas_renders
-                  << " sas_key_ons=" << as.sas_key_ons
-                  << " atrac_tracks=" << as.atrac_tracks_opened
-                  << " atrac_decodes=" << as.atrac_decodes << "\n"
-                  << "[ff4_recomp] psmf: movies=" << ps.movies_opened
-                  << " video_frames=" << ps.video_frames
-                  << " audio_frames=" << ps.audio_frames << "\n";
+        stop_summary << "[ff4_recomp] gpu: lists=" << ms.ge_lists
+                     << " prims=" << ms.ge_primitives
+                     << " sprites=" << ms.ge_sprites
+                     << " tris=" << ms.ge_triangles
+                     << " transfers=" << ms.ge_transfers
+                     << " px_written=" << ms.ge_pixels_written << "\n"
+                     << "[ff4_recomp] display: presented=" << ms.frames_presented
+                     << " dumped=" << ms.frames_dumped
+                     << " first_non_black_frame=" << ms.first_non_black_frame
+                     << " (" << ms.first_non_black_pixels << " px)\n"
+                     << "[ff4_recomp] audio: out2_bufs=" << as.output2_buffers
+                     << " ch_bufs=" << as.audio_buffers
+                     << " frames=" << as.audio_frames
+                     << " sas_renders=" << as.sas_renders
+                     << " sas_key_ons=" << as.sas_key_ons
+                     << " atrac_tracks=" << as.atrac_tracks_opened
+                     << " atrac_decodes=" << as.atrac_decodes << "\n"
+                     << "[ff4_recomp] psmf: movies=" << ps.movies_opened
+                     << " video_frames=" << ps.video_frames
+                     << " audio_frames=" << ps.audio_frames << "\n";
+
+        const auto boost_cfg = ff4_runner::qol::gameplay_boosts();
+        const auto boost_st = ff4_runner::qol::gameplay_boost_stats();
+        if (boost_cfg.any_active() || boost_st.suppressed_encounters > 0u || boost_st.scaled_battles > 0u) {
+            stop_summary << "[ff4_recomp] boosts: random_encounters="
+                         << (boost_cfg.random_encounters ? "on" : "off")
+                         << " exp=" << ff4_runner::platform::reward_multiplier_label(boost_cfg.exp_multiplier)
+                         << " gil=" << ff4_runner::platform::reward_multiplier_label(boost_cfg.gil_multiplier)
+                         << " suppressed_encounters=" << boost_st.suppressed_encounters
+                         << " scaled_battles=" << boost_st.scaled_battles << "\n";
+        }
+
+        const std::string stop_text = stop_summary.str();
+        std::cout << "\n" << stop_text;
+        if (!is_expected_stop_reason(runtime.stop_reason())) {
+            write_last_stop_log(cli.ms0_path, stop_text);
+        }
 
         if (!cli.watch_pcs.empty()) {
             std::cout << "[ff4_recomp] watched PCs hit: " << g_observer.hit_watch_pcs.size()
@@ -368,7 +456,11 @@ int main(int argc, char **argv) {
         ff4_runner::shutdown_profile();
         return 0;
     } catch (const std::exception &ex) {
-        std::cerr << "[ff4_recomp] FATAL: " << ex.what() << "\n";
+        const std::string fatal_msg = std::string("[ff4_recomp] FATAL: ") + ex.what() + "\n";
+        std::cerr << fatal_msg;
+        if (args_parsed) {
+            write_last_stop_log(cli.ms0_path, fatal_msg);
+        }
         return 1;
     }
 }

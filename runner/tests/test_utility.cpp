@@ -1,7 +1,11 @@
 // Unit tests for Phase D sceUtility dialog lifecycle, host-backed savedata store,
-// and Phase H host options INI persistence.
+// Phase H/I host options INI persistence, R3 overlay menu, and Pixel Remaster gameplay boosts.
 #include "hle/utility_store.hpp"
 #include "platform/host_options.hpp"
+#include "platform/overlay_menu.hpp"
+#include "qol/gameplay_boosts.hpp"
+
+#include "psprecomp/runtime.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -77,8 +81,28 @@ void test_host_options_ini_roundtrip() {
     HostOptions defaults{};
     require(defaults.scale == 2u && !defaults.fullscreen && defaults.filter == ScaleFilter::Nearest &&
                 defaults.show_fps && !defaults.muted && defaults.volume == 100 && !defaults.paused &&
-                defaults.speed == EmulationSpeed::Normal,
+                defaults.speed == EmulationSpeed::Normal && defaults.random_encounters &&
+                defaults.exp_multiplier == RewardMultiplier::Normal &&
+                defaults.gil_multiplier == RewardMultiplier::Normal && !defaults.has_active_boosts(),
             "authentic HostOptions defaults mismatch");
+
+    // Multiplier parsing & overflow-safe scaling
+    RewardMultiplier parsed{};
+    require(parse_reward_multiplier("0", parsed) && parsed == RewardMultiplier::Zero, "parse 0 failed");
+    require(parse_reward_multiplier("0.5x", parsed) && parsed == RewardMultiplier::Half, "parse 0.5x failed");
+    require(parse_reward_multiplier("1", parsed) && parsed == RewardMultiplier::Normal, "parse 1 failed");
+    require(parse_reward_multiplier("2X", parsed) && parsed == RewardMultiplier::Double, "parse 2X failed");
+    require(parse_reward_multiplier("4", parsed) && parsed == RewardMultiplier::Quad, "parse 4 failed");
+    require(!parse_reward_multiplier("3", parsed), "invalid multiplier 3 should fail");
+
+    require(apply_reward_multiplier(42u, RewardMultiplier::Zero) == 0u, "0x should yield 0");
+    require(apply_reward_multiplier(42u, RewardMultiplier::Half) == 21u, "0.5x of 42 should yield 21");
+    require(apply_reward_multiplier(1u, RewardMultiplier::Half) == 1u, "0.5x of 1 should floor-clamp to 1");
+    require(apply_reward_multiplier(42u, RewardMultiplier::Normal) == 42u, "1x should preserve exact value");
+    require(apply_reward_multiplier(42u, RewardMultiplier::Double) == 84u, "2x of 42 should yield 84");
+    require(apply_reward_multiplier(42u, RewardMultiplier::Quad) == 168u, "4x of 42 should yield 168");
+    require(apply_reward_multiplier(8'000'000u, RewardMultiplier::Quad, 9'999'999u) == 9'999'999u,
+            "4x overflow clamp failed");
 
     // Out-of-range clamping and resilience to comments/unknown keys
     HostOptions clamped{};
@@ -92,8 +116,10 @@ void test_host_options_ini_roundtrip() {
                            "[Audio]\n"
                            "muted = yes\n"
                            "volume = 250\n"
-                           "[Gameplay]\n"
-                           "exp_multiplier = 4\n",
+                           "[Boosts]\n"
+                           "random_encounters = false\n"
+                           "exp_multiplier = 4\n"
+                           "gil_multiplier = 0.5\n",
                            clamped);
     require(clamped.scale == 4u, "scale should clamp to 4");
     require(clamped.fullscreen, "fullscreen should parse true");
@@ -101,8 +127,20 @@ void test_host_options_ini_roundtrip() {
     require(!clamped.show_fps, "show_fps should parse 0");
     require(clamped.muted, "muted should parse yes");
     require(clamped.volume == 100, "volume should clamp to 100");
+    require(!clamped.random_encounters, "random_encounters should parse false");
+    require(clamped.exp_multiplier == RewardMultiplier::Quad, "exp_multiplier should parse 4");
+    require(clamped.gil_multiplier == RewardMultiplier::Half, "gil_multiplier should parse 0.5");
+    require(clamped.has_active_boosts(), "has_active_boosts should be true");
 
-    // Disk save/load round-trip preserves persistent fields and leaves session fields normal
+    // Reset to authentic PSP defaults restores everything cleanly
+    clamped.reset_authentic_defaults();
+    require(clamped.scale == 2u && !clamped.fullscreen && clamped.filter == ScaleFilter::Nearest &&
+                clamped.show_fps && !clamped.muted && clamped.volume == 100 &&
+                clamped.random_encounters && clamped.exp_multiplier == RewardMultiplier::Normal &&
+                clamped.gil_multiplier == RewardMultiplier::Normal && !clamped.has_active_boosts(),
+            "reset_authentic_defaults failed");
+
+    // Disk save/load round-trip preserves persistent fields (including [Boosts]) and leaves session fields normal
     const auto ini_path = std::filesystem::temp_directory_path() / "ff4_recomp_test_opts" / "ff4_recomp.ini";
     std::error_code ec;
     std::filesystem::remove_all(ini_path.parent_path(), ec);
@@ -114,6 +152,9 @@ void test_host_options_ini_roundtrip() {
     saved.show_fps = false;
     saved.muted = true;
     saved.volume = 50;
+    saved.random_encounters = false;
+    saved.exp_multiplier = RewardMultiplier::Double;
+    saved.gil_multiplier = RewardMultiplier::Quad;
     saved.paused = true;
     saved.speed = EmulationSpeed::Fast4x;
     require(save_host_options_file(ini_path, saved), "save_host_options_file failed");
@@ -121,12 +162,204 @@ void test_host_options_ini_roundtrip() {
     HostOptions loaded{};
     require(load_host_options_file(ini_path, loaded), "load_host_options_file failed");
     require(loaded.scale == 3u && !loaded.fullscreen && loaded.filter == ScaleFilter::Linear &&
-                !loaded.show_fps && loaded.muted && loaded.volume == 50,
+                !loaded.show_fps && loaded.muted && loaded.volume == 50 &&
+                !loaded.random_encounters && loaded.exp_multiplier == RewardMultiplier::Double &&
+                loaded.gil_multiplier == RewardMultiplier::Quad,
             "loaded HostOptions persistent fields mismatch");
     require(!loaded.paused && loaded.speed == EmulationSpeed::Normal,
             "session-only pause/speed must not persist across launches");
 
     std::filesystem::remove_all(ini_path.parent_path(), ec);
+}
+
+void test_overlay_menu_navigation_and_render() {
+    using namespace ff4_runner::platform;
+
+    OverlayMenu menu;
+    HostOptions opts{};
+    require(!menu.is_open(), "overlay should start closed");
+    menu.open(OverlayTab::Display);
+    require(menu.is_open() && menu.active_tab() == OverlayTab::Display && menu.cursor() == 0u,
+            "overlay open state mismatch");
+
+    // Display tab: toggle Fullscreen
+    auto res = menu.handle_input(OverlayInput::kConfirm, opts);
+    require(opts.fullscreen && res.options_changed && res.persistent_changed && res.fullscreen_changed,
+            "Display Fullscreen toggle failed");
+
+    // Switch to Audio tab via RB, adjust volume down 10%
+    res = menu.handle_input(OverlayInput::kNextTab, opts);
+    require(menu.active_tab() == OverlayTab::Audio && menu.cursor() == 0u, "RB tab switch to Audio failed");
+    res = menu.handle_input(OverlayInput::kLeft, opts);
+    require(opts.volume == 90 && res.options_changed && res.persistent_changed, "Audio volume -10% failed");
+
+    // Switch to Boosts tab via RB: Fast-Forward -> 2x, Random Encounters -> Off, EXP -> 2x, Gil -> 4x
+    (void)menu.handle_input(OverlayInput::kNextTab, opts);
+    require(menu.active_tab() == OverlayTab::Boosts, "RB tab switch to Boosts failed");
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.speed == EmulationSpeed::Fast2x && res.options_changed && !res.persistent_changed,
+            "Boosts Fast-Forward step failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts);
+    res = menu.handle_input(OverlayInput::kConfirm, opts);
+    require(!opts.random_encounters && res.persistent_changed, "Boosts Random Encounters toggle failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts);
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.exp_multiplier == RewardMultiplier::Double, "Boosts EXP step to 2x failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts);
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.gil_multiplier == RewardMultiplier::Quad, "Boosts Gil step to 4x failed");
+
+    // Render sanity over 480x272 green frame
+    std::vector<std::uint32_t> fb(480u * 272u, 0xFF008000u);
+    OverlayStatus st{};
+    st.fps = 60.0;
+    st.has_fps = true;
+    render_overlay_rgba(fb, 480u, 272u, menu, opts, st);
+    // Corner pixel should be dimmed (green < 0x80)
+    const std::uint8_t corner_g = static_cast<std::uint8_t>((fb[0] >> 8u) & 0xFFu);
+    require(corner_g < 0x60u, "overlay backdrop dimming did not apply");
+    // Center pixel inside panel should be midnight blue (blue > green)
+    const std::uint32_t center = fb[136u * 480u + 240u];
+    const std::uint8_t center_b = static_cast<std::uint8_t>((center >> 16u) & 0xFFu);
+    const std::uint8_t center_r = static_cast<std::uint8_t>(center & 0xFFu);
+    require(center_b > center_r, "overlay panel midnight-blue tone missing");
+
+    // System tab: Reset to Authentic PSP Defaults & Quit
+    (void)menu.handle_input(OverlayInput::kNextTab, opts);
+    require(menu.active_tab() == OverlayTab::System, "RB tab switch to System failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 1: Screenshot
+    res = menu.handle_input(OverlayInput::kConfirm, opts);
+    require(res.request_screenshot && menu.is_open(), "System Screenshot action failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 2: Capture GE
+    (void)menu.handle_input(OverlayInput::kDown, opts); // 3: Reset Defaults
+    res = menu.handle_input(OverlayInput::kConfirm, opts);
+    require(!opts.has_active_boosts() && opts.volume == 100 && !opts.fullscreen && res.persistent_changed,
+            "System Reset Defaults failed");
+    res = menu.handle_input(OverlayInput::kCancel, opts);
+    require(!menu.is_open() && res.close_overlay, "Cancel should close overlay");
+}
+
+int g_mock_ff4_enc_calls = 0;
+int g_mock_tay_enc_calls = 0;
+int g_mock_victory_calls = 0;
+
+void mock_ff4_enc(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    ++g_mock_ff4_enc_calls;
+    ctx.gpr[2] = 1u; // Simulate triggered encounter
+    ctx.pc = ctx.gpr[31];
+}
+
+void mock_tay_enc(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    ++g_mock_tay_enc_calls;
+    ctx.gpr[2] = 1u;
+    ctx.pc = ctx.gpr[31];
+}
+
+void mock_victory(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    ++g_mock_victory_calls;
+    ctx.pc = ctx.gpr[31];
+}
+
+void test_gameplay_boost_hooks() {
+    using namespace ff4_runner::platform;
+    using namespace ff4_runner::qol;
+
+    psprecomp::Runtime rt;
+    g_mock_ff4_enc_calls = 0;
+    g_mock_tay_enc_calls = 0;
+    g_mock_victory_calls = 0;
+    reset_gameplay_boost_stats();
+
+    // Authentic defaults: zero RAM/register mutation, all original functions run normally.
+    set_gameplay_boosts(GameplayBoostConfig{true, RewardMultiplier::Normal, RewardMultiplier::Normal});
+    constexpr std::uint32_t kBattleCtx = 0x08900000u;
+    rt.memory().store32(kBattleCtx + kBattleExpOffset, 42u);
+    rt.memory().store32(kBattleCtx + kBattleGilOffset, 20u);
+
+    psprecomp::AllegrexContext ctx{};
+    ctx.gpr[31] = 0x088CF999u;
+    handle_ff4_random_encounter(rt, ctx, &mock_ff4_enc);
+    require(g_mock_ff4_enc_calls == 1 && ctx.gpr[2] == 1u, "authentic FF4 encounter must pass through");
+
+    ctx = {};
+    ctx.gpr[4] = kBattleCtx;
+    ctx.gpr[31] = kBattleVictoryCallerRa;
+    handle_battle_victory_rewards(rt, ctx, &mock_victory);
+    require(g_mock_victory_calls == 1 && rt.memory().load32(kBattleCtx + kBattleExpOffset) == 42u &&
+                rt.memory().load32(kBattleCtx + kBattleGilOffset) == 20u &&
+                gameplay_boost_stats().scaled_battles == 0u,
+            "authentic battle victory must not mutate EXP/Gil");
+
+    // No random encounters: FF4 suppressed; TAY step suppressed; TAY scripted/forced preserved!
+    set_gameplay_boosts(GameplayBoostConfig{false, RewardMultiplier::Quad, RewardMultiplier::Double});
+
+    ctx = {};
+    ctx.gpr[2] = 0xDEADu;
+    ctx.gpr[31] = 0x088D1234u;
+    handle_ff4_random_encounter(rt, ctx, &mock_ff4_enc);
+    require(g_mock_ff4_enc_calls == 1 && ctx.gpr[2] == 0u && ctx.pc == 0x088D1234u,
+            "FF4 random encounter should be suppressed cleanly");
+
+    // TAY normal step encounter (a1=0, a2=0, ra=0x088A0BD0) -> suppressed
+    ctx = {};
+    ctx.gpr[5] = 0u;
+    ctx.gpr[6] = 0u;
+    ctx.gpr[31] = kTayRandomEncounterCallerRa;
+    handle_tay_random_encounter(rt, ctx, &mock_tay_enc);
+    require(g_mock_tay_enc_calls == 0 && ctx.gpr[2] == 0u && ctx.pc == kTayRandomEncounterCallerRa,
+            "TAY step random encounter should be suppressed");
+
+    // TAY scripted event battle (a1 != 0) -> MUST NOT be suppressed
+    ctx = {};
+    ctx.gpr[5] = 0x12u;
+    ctx.gpr[6] = 0u;
+    ctx.gpr[31] = 0x08899999u;
+    handle_tay_random_encounter(rt, ctx, &mock_tay_enc);
+    require(g_mock_tay_enc_calls == 1 && ctx.gpr[2] == 1u, "TAY scripted battle must pass through");
+
+    // TAY forced encounter (a2 = 1) -> MUST NOT be suppressed
+    ctx = {};
+    ctx.gpr[5] = 0u;
+    ctx.gpr[6] = 1u;
+    ctx.gpr[31] = 0x088A1111u;
+    handle_tay_random_encounter(rt, ctx, &mock_tay_enc);
+    require(g_mock_tay_enc_calls == 2 && ctx.gpr[2] == 1u, "TAY forced battle must pass through");
+
+    // Victory hook with 4x EXP and 2x Gil (42 -> 168 EXP, 20 -> 40 Gil)
+    ctx = {};
+    ctx.gpr[4] = kBattleCtx;
+    ctx.gpr[31] = kBattleVictoryCallerRa;
+    handle_battle_victory_rewards(rt, ctx, &mock_victory);
+    require(rt.memory().load32(kBattleCtx + kBattleExpOffset) == 168u &&
+                rt.memory().load32(kBattleCtx + kBattleGilOffset) == 40u &&
+                gameplay_boost_stats().scaled_battles == 1u,
+            "4x EXP / 2x Gil scaling mismatch");
+
+    // Defeat/escape caller (ra != 0x088782A4) must NOT scale rewards again
+    ctx = {};
+    ctx.gpr[4] = kBattleCtx;
+    ctx.gpr[31] = 0x08879574u;
+    handle_battle_victory_rewards(rt, ctx, &mock_victory);
+    require(rt.memory().load32(kBattleCtx + kBattleExpOffset) == 168u &&
+                rt.memory().load32(kBattleCtx + kBattleGilOffset) == 40u &&
+                gameplay_boost_stats().scaled_battles == 1u,
+            "non-victory caller must not scale rewards");
+
+    // 0x EXP & overflow-clamped 4x Gil
+    set_gameplay_boosts(GameplayBoostConfig{true, RewardMultiplier::Zero, RewardMultiplier::Quad});
+    rt.memory().store32(kBattleCtx + kBattleExpOffset, 500u);
+    rt.memory().store32(kBattleCtx + kBattleGilOffset, 5'000'000u);
+    ctx = {};
+    ctx.gpr[4] = kBattleCtx;
+    ctx.gpr[31] = kBattleVictoryCallerRa;
+    handle_battle_victory_rewards(rt, ctx, &mock_victory);
+    require(rt.memory().load32(kBattleCtx + kBattleExpOffset) == 0u &&
+                rt.memory().load32(kBattleCtx + kBattleGilOffset) == kMaxBattleReward,
+            "0x EXP / clamped 4x Gil scaling mismatch");
+
+    // Restore authentic defaults so no test state leaks
+    set_gameplay_boosts(GameplayBoostConfig{});
 }
 
 } // namespace
@@ -136,7 +369,9 @@ int main() {
         test_dialog_lifecycle();
         test_savedata_store_roundtrip();
         test_host_options_ini_roundtrip();
-        std::cout << "All Phase D/H utility, savedata, and host options unit tests passed.\n";
+        test_overlay_menu_navigation_and_render();
+        test_gameplay_boost_hooks();
+        std::cout << "All Phase D/H/I utility, savedata, overlay, and gameplay boost unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << "UTILITY TEST FAILURE: " << ex.what() << "\n";

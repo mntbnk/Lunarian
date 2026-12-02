@@ -1,6 +1,6 @@
 # FFIV PSP native Windows static recompilation
 
-Status, 2026-12-02: **playable standalone Windows AOT runner (`ff4_recomp.exe`) verified through opening FMV, Collection & Title menus, 3D Red Wings overworld, scripted & random ATB battles, Baron Castle exploration, World Map, full Save/Load round-trip, `-Interlude-` / `THE AFTER YEARS` boots, GE rendering accuracy polish, and a native Win32 Options menu (Display/Audio/Emulation, Fast-Forward, Screenshots, and `F9` live GE trace capture)** (targeting USA `ULUS10560` v1.00, 100% static AOT recompilation with zero interpreter/JIT fallback and zero external runtime DLLs).
+Status, 2026-12-02: **playable standalone Windows AOT runner (`ff4_recomp.exe`) verified through opening FMV, Collection & Title menus, 3D Red Wings overworld, scripted & random ATB battles, Baron Castle exploration, Mist Dragon boss glass-shatter transition, World Map, full Save/Load round-trip, `-Interlude-` / `THE AFTER YEARS` boots, a modern PSP-themed `R3`/`F10` in-window overlay menu, `F11` fullscreen, and Pixel Remaster-style optional Boosts (No Random Encounters, `0×–4×` EXP & Gil multipliers)** (targeting USA `ULUS10560` v1.00, 100% static AOT recompilation with zero interpreter/JIT fallback and zero external runtime DLLs).
 
 > All earlier bounded boot-probe scripts (`scripts/boot-probe.cpp`, `scripts/Build-BootProbe.ps1`, `scripts/Build-AvcodecLoadProbe.ps1`, `scripts/Test-*.ps1`) remain preserved and passing as historical regression baselines below.
 
@@ -37,10 +37,14 @@ Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `
 | `--scale <N>` | Window integer scale factor `1..4` (default: `2` → `960x544`) |
 | `--filter <mode>` | Window scaling filter: `nearest` (sharp) or `linear` (smooth; default: `nearest`) |
 | `--volume <0..100>` | Master host audio volume percent (default: `100`) |
+| `--no-encounters` | Disable random encounters (scripted/boss battles remain active; default: authentic PSP enabled) |
+| `--exp-mult <0\|0.5\|1\|2\|4>` | Post-battle EXP multiplier (default: `1`) |
+| `--gil-mult <0\|0.5\|1\|2\|4>` | Post-battle Gil multiplier (default: `1`) |
 | `--pace` | Pace VBlanks to real-time PSP `60000/1001 Hz` (enabled automatically with `--window`) |
 | `--max-frames <N>` | Stop cleanly after presenting `N` display frames (`0` = unlimited) |
 | `--dump-frame <dir>` | Write PNG frame captures into `<dir>` |
 | `--dump-every <N>` | Dump every `N`th presented frame (plus first non-black frame; default: `1`) |
+| `--dump-overlay-preview <png>` | Write a headless PNG preview of the `R3` overlay rendered over a live game frame |
 | `--inject-input <spec>` | Deterministic input injection: `<v:b:d>` or repeating `<v:b:d:period:end>` |
 | `--profile <start:end>` | Print per-frame CPU / GE / texture / present timing breakdown over `[start, end]` |
 | `--trace-hle` / `--trace-kernel` / `--trace-io` | Diagnostic HLE / kernel / I/O traces |
@@ -56,26 +60,35 @@ Prerequisites: PowerShell 7, Git, 7-Zip on `PATH`, and your own legally dumped `
 | Triangle (`△`, Menu) | `V` | `Y` |
 | `L` / `R` Trigger | `Q` / `E` | `LB` / `RB` |
 | `Start` / `Select` | `P` or `Shift` / `Tab` | `Start` / `Back` |
-| Quit window / Exit fullscreen | `Esc` | — |
+| System Overlay Menu | `F10` | `R3` (Right Stick Click) |
+| Toggle Fullscreen | `F11` or `Alt+Enter` | Via `R3` Overlay (`Display → Fullscreen`) |
+| Close overlay / Exit fullscreen / Quit | `Esc` | `B` / `R3` (closes overlay) |
 
-### Win32 Options menu & hotkeys (`--window` mode)
+### Modern PSP-themed `R3` overlay menu, Win32 Options bar & hotkeys (`--window` mode)
 
-In `--window` mode, `ff4_recomp.exe` presents a native Win32 menu bar (`Display`, `Audio`, `Emulation` — automatically hidden in fullscreen) with 100% authentic PSP defaults. Persistent Display/Audio preferences are saved to `<ms0>/ff4_recomp.ini` (CLI flags override INI for that session; headless runs never read or write `ff4_recomp.ini`).
+In `--window` mode, `ff4_recomp.exe` provides both a **modern PSP / FF4-inspired translucent in-window overlay menu** (`R3` on controller or `F10` on keyboard, working identically in windowed and fullscreen) and a synchronized native Win32 menu bar (`Display`, `Audio`, `Boosts`, `Emulation` — automatically hidden in fullscreen). All defaults are **100% authentic PSP** (zero guest RAM/register mutations when boosts are at their defaults). Persistent `[Display]`, `[Audio]`, and `[Boosts]` preferences are saved to `<ms0>/ff4_recomp.ini` (CLI flags override INI for that session; headless runs never read or write `ff4_recomp.ini`).
 
-| Menu / Action | Hotkey | Notes |
+- **Overlay navigation**: `LB`/`RB` (or `Q`/`E`) switches between **`Display`**, **`Audio`**, **`Boosts`**, and **`System`** tabs; D-Pad / Left Stick / Arrow keys move and adjust toggles/sliders; `A` / `Enter` selects; `B` / `R3` / `F10` / `Esc` closes & resumes cleanly (pausing emulation and WinMM audio while open and eating all controller/keyboard input so nothing leaks into FF4).
+
+| Menu / Action | Hotkey / Controller | Notes |
 | --- | --- | --- |
-| **Display → Fullscreen** | `Alt+Enter` | Borderless fullscreen with 16:9 (`480:272`) aspect-preserving letterboxing; `Esc` exits fullscreen |
-| **Display → Scale 1× / 2× / 3× / 4×** | Menu | Resizable window with aspect-preserving letterboxing |
-| **Display → Filter (Nearest / Linear)** | Menu / `--filter` | Sharp `COLORONCOLOR` or smooth `HALFTONE` scaling |
-| **Display → Show FPS** | Menu | Live FPS & `ms/f` readout in the window title bar |
-| **Audio → Mute** | `F1` | Live host mute (zero guest impact) |
-| **Audio → Volume 25%–100% / ±10%** | `-` / `+` / `--volume` | Live host master volume scaling |
-| **Emulation → Pause / Resume** | `F2` | Freezes guest clock & pauses WinMM audio cleanly |
-| **Emulation → Speed (1× / 2× / 4× / Uncapped)** | `F3` (toggle) | Host-side fast-forward without modifying guest RAM; cleanly flushes/mutes WinMM audio during fast-forward and resumes at `1×` with zero latency buildup |
-| **Emulation → Save Screenshot** | `F12` | Saves native `480×272` PNG into `local/screenshots/` |
-| **Emulation → Capture GE Trace (60f)** | `F9` | Captures the next 60 frames (`frame_00.png`..`frame_59.png`) + per-frame timing & compact GE command/register trace (`ge_trace.txt`) into `local/ge-capture/` for live visual/perf debugging |
+| **System Overlay Menu** | `F10` / `R3` | Frosted midnight-blue PSP overlay with `Display`, `Audio`, `Boosts`, and `System` tabs |
+| **Display → Fullscreen** | `F11` / `Alt+Enter` | Borderless fullscreen with 16:9 (`480:272`) aspect-preserving letterboxing; `Esc` exits fullscreen |
+| **Display → Scale 1× / 2× / 3× / 4×** | Overlay / Menu | Resizable window with aspect-preserving letterboxing |
+| **Display → Filter (Nearest / Linear)** | Overlay / Menu / `--filter` | Sharp `COLORONCOLOR` or smooth `HALFTONE` scaling |
+| **Display → Show FPS** | Overlay / Menu | Live FPS & `ms/f` readout in the window title bar |
+| **Audio → Mute** | `F1` / Overlay | Live host mute (zero guest impact) |
+| **Audio → Master Volume (0%–100%)** | `-` / `+` / Overlay / `--volume` | Visual 10-segment bar in 10% steps |
+| **Boosts → Fast-Forward (Off / 2× / 4× / Uncapped)** | `F3` / Overlay | Session-only host fast-forward; cleanly flushes/mutes WinMM audio and resumes at `1×` with zero latency buildup |
+| **Boosts → Random Encounters (On / Off)** | Overlay / Menu / `--no-encounters` | Suppresses field random encounters only across FF4, `-Interlude-`, and `THE AFTER YEARS` (scripted/boss battles always trigger normally) |
+| **Boosts → EXP Multiplier (`0×` / `0.5×` / `1×` / `2×` / `4×`)** | Overlay / Menu / `--exp-mult` | Scales post-battle EXP across all 3 games (clamped safely to `9,999,999`) |
+| **Boosts → Gil Multiplier (`0×` / `0.5×` / `1×` / `2×` / `4×`)** | Overlay / Menu / `--gil-mult` | Scales post-battle Gil across all 3 games (clamped safely to `9,999,999`) |
+| **System → Pause / Resume** | `F2` | Freezes guest clock & pauses WinMM audio cleanly |
+| **System → Save Screenshot** | `F12` / Overlay | Saves clean native `480×272` PNG (without overlay) into `local/screenshots/` |
+| **System → Capture GE Trace (60f)** | `F9` / Overlay | Captures the next 60 frames (`frame_00.png`..`frame_59.png`) + per-frame timing & compact GE command/register trace (`ge_trace.txt`) into `local/ge-capture/` |
+| **System → Reset to Authentic PSP Defaults** | Overlay / Menu | Restores authentic PSP defaults (`On` / `1×` / `1×`, `100%` audio, `2×` Nearest) |
 
-### Verified milestones (Phases A–H)
+### Verified milestones (Phases A–I)
 
 - **Phase A — Full AOT & Cooperative Kernel**: All 188 AOT units (`150,611` registered functions, `208` HLE imports), cooperative PSP scheduler with microsecond event clock, read-only ISO9660 `disc0:`, writable `ms0:`, and Allegrex VFPU4 RNG (`vrnds`/`vrndi`/`vrndf1`/`vrndf2`) + `madd`/`maddu`/`msub`/`msubu` 64-bit `hi:lo` carry/borrow fixes in `patches/framework-fixes.patch`.
 - **Phase B — PSP GE Software Rasterizer & Win32 Presentation**: Direct-VRAM software rasterizer (`runner/src/gpu/`) supporting 2D/3D primitives, `GU_SPRITES` mirroring, CLUT4/8/16/32 textures, `CLEARMODE`, `CALL`/`RET`/`ORIGIN`/`BASE`, stall updates, `TRXKICK`, bicubic `BEZIER` (`0x05`) and cubic `SPLINE` (`0x06`) patch tessellation, headless PNG capture, and optional Win32 `DisplayWindow`.
@@ -89,6 +102,8 @@ In `--window` mode, `ff4_recomp.exe` presents a native Win32 menu bar (`Display`
   - **Complete Collection Coverage**: Verified **`-Interlude-`** and **`THE AFTER YEARS`** both boot directly through `main.elf` (zero additional PRX overlays) into their respective title screens and in-game prologues.
 - **Phase G — GE Rendering Accuracy & Battle-Transition Polish**: Fixed `THROUGH`-mode culling (Cecil's Bedchamber night overlay), implemented PSP stencil test/ops (`0x24`/`0xDC`/`0xDD`, fixing overlapping battle menu bleed), crack-free 16.4 fixed-point rasterization, bilinear texture filtering, PSP 4×4 dithering, zero-copy linear `RGBA8888` VRAM RTT sampling, and separable Bezier tessellation.
 - **Phase H (Part 1) — External Win32 Options Menu, Fast-Forward & Live `F9` GE Capture**: Added pure-Win32 `Display`/`Audio`/`Emulation` menu bar, aspect-preserving letterboxing, `Alt+Enter` borderless fullscreen, `--filter`/`--volume` flags, `<ms0>/ff4_recomp.ini` persistence (`--window` only), glitch-free fast-forward audio reset (`F3`), `F12` screenshots, and `F9` 60-frame live GE trace + PNG capture (`local/ge-capture/`).
+- **Phase H (Part 2) — Mist Dragon Boss Glass-Shatter GPU & Mist Cave Audio Fixes**: Fixed boss glass-shatter rendering & lag (PSP hardware diffuse/specular lighting, `0x25 ANTIALIASENABLE` bounds fix eliminating Z-buffer/feedback bleed on shard edges, stencil `zpass=REPLACE` fast path, `on_texflush` union, and Mist Cave replace/additive blend fast paths) plus Mist Cave audio crackle fixes (authentic PS1/PSP SPU LFSR noise generator, pitch-sweep 2-sample lookahead continuity, and WinMM prebuffer/DAC headroom).
+- **Phase I — Modern PSP-Themed `R3` Overlay Menu, `F11` Fullscreen & Pixel Remaster Boosts**: Added `F11` fullscreen toggle, frosted midnight-blue `R3`/`F10` in-window overlay menu (`Display`/`Audio`/`Boosts`/`System` tabs, synchronized with the Win32 menu bar and `<ms0>/ff4_recomp.ini`), and zero-mutation-by-default Pixel Remaster boosts across FF4, `-Interlude-`, and `THE AFTER YEARS` (headlessly verified: `--no-encounters` suppressed 57 Overworld step rolls with 0 battles; `--exp-mult 4 --gil-mult 4` scaled Sand Worm battle rewards `82 → 328 EXP` / `41 → 164 EXP earned` per party member and `22 → 88 Gil`).
 
 ### Measured headless performance (`--profile`, unpaced Release build)
 

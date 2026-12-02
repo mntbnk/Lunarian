@@ -32,11 +32,24 @@ public:
 
     [[nodiscard]] HostOptions options() const;
     [[nodiscard]] std::uint64_t options_version() const noexcept;
+    void apply_options(const HostOptions &opts, bool persist_dirty, bool apply_fullscreen_change,
+                       bool apply_scale_change);
+    void set_overlay_open(bool open) noexcept;
+    void set_input_suppressed(bool suppressed) noexcept;
+    void request_close();
+
     [[nodiscard]] bool consume_persistent_dirty() noexcept;
     [[nodiscard]] bool consume_screenshot_request() noexcept;
     [[nodiscard]] bool consume_ge_capture_request() noexcept;
+    [[nodiscard]] bool consume_overlay_toggle_request() noexcept;
+    [[nodiscard]] bool consume_overlay_cancel_request() noexcept;
 
     [[nodiscard]] LiveInput poll_input() const noexcept;
+    // Polls current held OverlayInput bitmask (from keyboard + XInput).
+    [[nodiscard]] std::uint32_t poll_overlay_raw_buttons() const noexcept;
+    // Polls XInput R3 (Right Stick Click, 0x0080) for toggling the overlay menu.
+    [[nodiscard]] bool poll_r3_pressed() const noexcept;
+
     [[nodiscard]] bool close_requested() const noexcept;
     [[nodiscard]] bool active() const noexcept;
     void shutdown();

@@ -6,6 +6,8 @@
 #include "platform/audio_output.hpp"
 #include "platform/display_window.hpp"
 #include "platform/host_options.hpp"
+#include "platform/overlay_menu.hpp"
+#include "qol/gameplay_boosts.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -70,10 +72,12 @@ struct DisplayState {
     MediaOptions options{};
     platform::DisplayWindow window;
     std::vector<std::uint32_t> rgba_scratch;
+    std::vector<std::uint32_t> overlay_rgba_scratch;
     std::uint64_t frames_presented{};
     std::uint64_t frames_dumped{};
     std::uint64_t first_non_black_frame{};
     std::uint32_t first_non_black_pixels{};
+    bool overlay_preview_written{false};
     bool pacing_started{false};
     bool timer_period_active{false};
     std::chrono::steady_clock::time_point pace_real_base{};
@@ -88,10 +92,14 @@ struct DisplayState {
     double last_fps{0.0};
     double last_avg_ms{0.0};
 
-    // Live host options state (windowed mode only)
+    // Live host options & R3/F10 overlay state (windowed mode only)
     platform::HostOptions live_opts{};
     std::uint64_t live_opts_version{0u};
     std::uint32_t screenshot_counter{0u};
+    platform::OverlayMenu overlay_menu{};
+    platform::OverlayTab last_overlay_tab{platform::OverlayTab::Display};
+    bool prev_r3_down{false};
+    bool input_release_guard{false};
 
     // Live F9 60-frame GE debug capture (windowed mode only)
     bool ge_capture_active{false};
@@ -222,12 +230,17 @@ void update_window_title(DisplayState &d, bool include_stats) {
     if (d.live_opts.muted) {
         title += " | Muted";
     }
+    if (d.live_opts.has_active_boosts()) {
+        title += " | Boosts";
+    }
     if (d.ge_capture_active) {
         char cbuf[48];
         std::snprintf(cbuf, sizeof(cbuf), " | GE CAPTURE %u/60", static_cast<unsigned>(d.ge_capture_index));
         title += cbuf;
     }
-    if (d.live_opts.paused) {
+    if (d.overlay_menu.is_open()) {
+        title += " | MENU";
+    } else if (d.live_opts.paused) {
         title += " | PAUSED";
     }
     d.window.set_title(title);
@@ -316,17 +329,161 @@ void sync_live_options(DisplayState &d) {
         platform::audio_output_set_volume(d.live_opts.volume);
         platform::audio_output_set_muted(d.live_opts.muted);
         platform::audio_output_set_fast_forward(d.live_opts.speed != platform::EmulationSpeed::Normal);
+        qol::set_gameplay_boosts_from_options(d.live_opts);
         if (d.live_opts.speed != prev.speed) {
             d.pacing_started = false;
         }
         if (d.live_opts.show_fps != prev.show_fps || d.live_opts.speed != prev.speed ||
-            d.live_opts.muted != prev.muted || d.live_opts.paused != prev.paused) {
+            d.live_opts.muted != prev.muted || d.live_opts.paused != prev.paused ||
+            d.live_opts.has_active_boosts() != prev.has_active_boosts()) {
             update_window_title(d, d.fps_started && d.last_fps > 0.0);
         }
     }
     if (d.window.consume_persistent_dirty() && !d.options.options_ini_path.empty()) {
         (void)platform::save_host_options_file(d.options.options_ini_path, d.live_opts);
     }
+}
+
+void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t height) {
+    if (!d.options.windowed || !d.window.active() || d.rgba_scratch.empty()) return;
+
+    platform::audio_output_set_paused(true);
+    d.window.set_overlay_open(true);
+    d.window.set_input_suppressed(true);
+    d.overlay_menu.open(d.last_overlay_tab);
+    update_window_title(d, d.fps_started && d.last_fps > 0.0);
+
+    // Drain any pending toggle/cancel edges from the opening press.
+    while (d.window.consume_overlay_toggle_request()) {}
+    while (d.window.consume_overlay_cancel_request()) {}
+
+    using Clock = std::chrono::steady_clock;
+    std::uint32_t prev_raw = d.window.poll_overlay_raw_buttons();
+    bool prev_r3 = d.window.poll_r3_pressed();
+    std::uint32_t repeat_dir = 0u;
+    auto repeat_next = Clock::now();
+
+    std::string toast;
+    auto toast_until = Clock::time_point{};
+    bool needs_redraw = true;
+
+    while (d.overlay_menu.is_open() && !d.window.close_requested()) {
+        const auto now = Clock::now();
+        const std::uint64_t prev_ver = d.live_opts_version;
+        sync_live_options(d);
+        if (d.live_opts_version != prev_ver) {
+            needs_redraw = true;
+        }
+
+        while (d.window.consume_screenshot_request()) {
+            save_live_screenshot(d, width, height);
+            toast = "Screenshot saved";
+            toast_until = now + std::chrono::seconds(2);
+            needs_redraw = true;
+        }
+
+        if (!toast.empty() && now >= toast_until) {
+            toast.clear();
+            needs_redraw = true;
+        }
+
+        const bool r3_now = d.window.poll_r3_pressed();
+        const bool r3_edge = r3_now && !prev_r3;
+        prev_r3 = r3_now;
+
+        const bool toggle_edge = d.window.consume_overlay_toggle_request();
+        const bool cancel_edge = d.window.consume_overlay_cancel_request();
+
+        const std::uint32_t raw = d.window.poll_overlay_raw_buttons();
+        std::uint32_t step_mask = raw & ~prev_raw;
+        prev_raw = raw;
+
+        // Smooth key/D-pad repeat for directional movement & slider adjustments.
+        constexpr std::uint32_t kRepeatMask = platform::OverlayInput::kUp | platform::OverlayInput::kDown |
+                                              platform::OverlayInput::kLeft | platform::OverlayInput::kRight;
+        const std::uint32_t held_dirs = raw & kRepeatMask;
+        if (step_mask & kRepeatMask) {
+            repeat_dir = step_mask & kRepeatMask;
+            repeat_next = now + std::chrono::milliseconds(320);
+        } else if (repeat_dir != 0u && (held_dirs & repeat_dir) == repeat_dir) {
+            if (now >= repeat_next) {
+                step_mask |= repeat_dir;
+                repeat_next = now + std::chrono::milliseconds(90);
+            }
+        } else {
+            repeat_dir = 0u;
+        }
+
+        if (r3_edge || toggle_edge || cancel_edge) {
+            step_mask |= platform::OverlayInput::kCancel;
+        }
+
+        if (step_mask != platform::OverlayInput::kNone) {
+            const auto res = d.overlay_menu.handle_input(step_mask, d.live_opts);
+            needs_redraw = true;
+            if (res.options_changed) {
+                d.window.apply_options(d.live_opts, res.persistent_changed, res.fullscreen_changed,
+                                       res.scale_changed);
+                d.live_opts_version = d.window.options_version();
+                platform::audio_output_set_volume(d.live_opts.volume);
+                platform::audio_output_set_muted(d.live_opts.muted);
+                platform::audio_output_set_fast_forward(d.live_opts.speed !=
+                                                        platform::EmulationSpeed::Normal);
+                qol::set_gameplay_boosts_from_options(d.live_opts);
+                if (res.persistent_changed && !d.options.options_ini_path.empty()) {
+                    (void)d.window.consume_persistent_dirty();
+                    (void)platform::save_host_options_file(d.options.options_ini_path, d.live_opts);
+                }
+                update_window_title(d, d.fps_started && d.last_fps > 0.0);
+            }
+            if (res.request_screenshot) {
+                save_live_screenshot(d, width, height);
+            }
+            if (res.request_ge_capture) {
+                start_ge_capture(d);
+            }
+            if (!res.toast_message.empty()) {
+                toast = res.toast_message;
+                toast_until = now + std::chrono::seconds(2);
+            }
+            if (res.request_quit) {
+                d.window.request_close();
+                break;
+            }
+        }
+
+        if (needs_redraw && d.overlay_menu.is_open()) {
+            d.overlay_rgba_scratch = d.rgba_scratch;
+            platform::OverlayStatus st{};
+            st.fps = d.last_fps;
+            st.has_fps = d.fps_started && d.last_fps > 0.0;
+            st.ge_capture_active = d.ge_capture_active;
+            st.status_notice = toast;
+            platform::render_overlay_rgba(d.overlay_rgba_scratch, width, height, d.overlay_menu,
+                                          d.live_opts, st);
+            d.window.present_rgba(d.overlay_rgba_scratch, width, height);
+            needs_redraw = false;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+
+    d.last_overlay_tab = d.overlay_menu.active_tab();
+    d.overlay_menu.close();
+    d.window.set_overlay_open(false);
+    d.prev_r3_down = d.window.poll_r3_pressed();
+    d.input_release_guard = true;
+    d.window.set_input_suppressed(true);
+
+    // Restore clean game frame immediately so overlay disappears cleanly.
+    if (!d.window.close_requested()) {
+        d.window.present_rgba(d.rgba_scratch, width, height);
+    }
+
+    platform::audio_output_set_paused(false);
+    d.pacing_started = false;
+    d.fps_started = false;
+    update_window_title(d, false);
 }
 
 void present_current_framebuffer() {
@@ -344,9 +501,36 @@ void present_current_framebuffer() {
     const gpu::FramebufferDesc desc{d.current_fb->address, d.current_fb->stride, d.current_fb->format,
                                     d.width, d.height};
     const bool dumping = !d.options.dump_frame_dir.empty();
-    const bool need_pixels = d.options.windowed || dumping;
+    const bool want_overlay_preview =
+        !d.options.dump_overlay_preview_path.empty() && !d.overlay_preview_written &&
+        (d.options.max_frames == 0u || d.frames_presented == d.options.max_frames);
+    const bool need_pixels = d.options.windowed || dumping || want_overlay_preview;
     if (need_pixels) {
         gpu::decode_framebuffer_rgba_into(kernel().runtime().memory(), desc, d.rgba_scratch);
+        if (want_overlay_preview) {
+            const auto sum = gpu::summarize_rgba(d.rgba_scratch);
+            if (d.options.max_frames != 0u || sum.non_black_pixels > 0u) {
+                d.overlay_rgba_scratch = d.rgba_scratch;
+                platform::OverlayMenu preview_menu;
+                preview_menu.open(platform::OverlayTab::Boosts);
+                platform::HostOptions preview_opts = d.live_opts;
+                // Move cursor onto EXP Multiplier to highlight active selection styling.
+                (void)preview_menu.handle_input(platform::OverlayInput::kDown, preview_opts);
+                (void)preview_menu.handle_input(platform::OverlayInput::kDown, preview_opts);
+                platform::OverlayStatus st{};
+                st.fps = 59.9;
+                st.has_fps = true;
+                platform::render_overlay_rgba(d.overlay_rgba_scratch, desc.width, desc.height,
+                                              preview_menu, preview_opts, st);
+                if (gpu::write_png_rgba(d.options.dump_overlay_preview_path, d.overlay_rgba_scratch,
+                                        desc.width, desc.height)) {
+                    d.overlay_preview_written = true;
+                    std::cout << "[overlay-preview] wrote "
+                              << d.options.dump_overlay_preview_path.string() << " on frame #"
+                              << d.frames_presented << "\n";
+                }
+            }
+        }
         if (d.options.windowed && d.window.active()) {
             d.window.present_rgba(d.rgba_scratch, desc.width, desc.height);
             while (d.window.consume_screenshot_request()) {
@@ -509,6 +693,26 @@ void present_current_framebuffer() {
         }
     }
 
+    // Release post-overlay input suppression once all overlay buttons are released.
+    if (d.options.windowed && d.window.active()) {
+        const bool r3_now = d.window.poll_r3_pressed();
+        const bool r3_edge = r3_now && !d.prev_r3_down;
+        d.prev_r3_down = r3_now;
+
+        if (d.input_release_guard) {
+            if (!r3_now && d.window.poll_overlay_raw_buttons() == platform::OverlayInput::kNone) {
+                d.input_release_guard = false;
+                d.window.set_input_suppressed(false);
+            }
+        } else if (r3_edge || d.window.consume_overlay_toggle_request()) {
+            run_overlay_modal(d, desc.width, desc.height);
+            if (d.window.close_requested()) {
+                kernel().runtime().stop("Display window closed by user");
+                return;
+            }
+        }
+    }
+
     // Live Pause loop (F2 / menu) in windowed mode — keeps guest RAM & clock frozen cleanly.
     if (d.options.windowed && d.window.active() && d.live_opts.paused) {
         platform::audio_output_set_paused(true);
@@ -651,6 +855,10 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     display().frames_dumped = 0u;
     display().first_non_black_frame = 0u;
     display().first_non_black_pixels = 0u;
+    display().overlay_preview_written = false;
+    display().prev_r3_down = false;
+    display().input_release_guard = false;
+    display().overlay_menu.close();
     display().pacing_started = false;
     display().fps_started = false;
     display().profile_active = false;
@@ -662,25 +870,31 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     }
 #endif
 
-    if (options.windowed) {
-        platform::HostOptions init_opts{};
-        if (!options.options_ini_path.empty()) {
-            (void)platform::load_host_options_file(options.options_ini_path, init_opts);
-        }
-        if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
-        if (options.filter_set) {
-            init_opts.filter = options.filter_linear ? platform::ScaleFilter::Linear
-                                                     : platform::ScaleFilter::Nearest;
-        }
-        if (options.volume_set) {
-            init_opts.volume = platform::clamp_volume(options.volume);
-            init_opts.muted = false;
-        }
-        init_opts.paused = false;
-        init_opts.speed = platform::EmulationSpeed::Normal;
-        init_opts.sanitize();
+    platform::HostOptions init_opts{};
+    if (options.windowed && !options.options_ini_path.empty()) {
+        (void)platform::load_host_options_file(options.options_ini_path, init_opts);
+    }
+    if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
+    if (options.filter_set) {
+        init_opts.filter = options.filter_linear ? platform::ScaleFilter::Linear
+                                                 : platform::ScaleFilter::Nearest;
+    }
+    if (options.volume_set) {
+        init_opts.volume = platform::clamp_volume(options.volume);
+        init_opts.muted = false;
+    }
+    if (options.no_encounters) init_opts.random_encounters = false;
+    if (options.exp_mult_set) init_opts.exp_multiplier = options.exp_mult;
+    if (options.gil_mult_set) init_opts.gil_multiplier = options.gil_mult;
+    init_opts.paused = false;
+    init_opts.speed = platform::EmulationSpeed::Normal;
+    init_opts.sanitize();
 
-        display().live_opts = init_opts;
+    display().live_opts = init_opts;
+    qol::reset_gameplay_boost_stats();
+    qol::set_gameplay_boosts_from_options(init_opts);
+
+    if (options.windowed) {
         platform::audio_output_set_volume(init_opts.volume);
         platform::audio_output_set_muted(init_opts.muted);
         if (!display().window.start(init_opts)) {
@@ -688,7 +902,6 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
         }
         display().live_opts_version = display().window.options_version();
     } else {
-        display().live_opts = platform::HostOptions{};
         display().live_opts_version = 0u;
     }
 

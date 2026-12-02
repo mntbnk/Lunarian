@@ -124,8 +124,11 @@ add_executable(test_utility
     tests/test_utility.cpp
     src/hle/utility_store.cpp
     src/platform/host_options.cpp
+    src/platform/overlay_menu.cpp
+    src/qol/gameplay_boosts.cpp
 )
 target_include_directories(test_utility PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(test_utility PRIVATE psprecomp_core)
 if(MSVC)
     target_compile_options(test_utility PRIVATE /O2 /W4 /permissive- /EHsc)
 else()
@@ -170,7 +173,9 @@ add_executable(ff4_recomp
     src/hle/hle_audio.cpp
     src/hle/hle_psmf.cpp
     src/platform/host_options.cpp
+    src/platform/overlay_menu.cpp
     src/platform/display_window.cpp
+    src/qol/gameplay_boosts.cpp
     src/profile.cpp
     src/main.cpp
 )

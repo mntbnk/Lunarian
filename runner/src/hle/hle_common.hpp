@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kernel/kernel.hpp"
+#include "platform/host_options.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -87,8 +88,14 @@ struct MediaOptions {
     bool filter_set{false};
     std::int32_t volume{100};
     bool volume_set{false};
+    bool no_encounters{false};
+    bool exp_mult_set{false};
+    platform::RewardMultiplier exp_mult{platform::RewardMultiplier::Normal};
+    bool gil_mult_set{false};
+    platform::RewardMultiplier gil_mult{platform::RewardMultiplier::Normal};
     std::filesystem::path options_ini_path; // loaded/saved ONLY when windowed == true
     std::filesystem::path screenshot_dir{"local/screenshots"};
+    std::filesystem::path dump_overlay_preview_path; // optional headless PNG preview of R3 overlay
     bool pace_realtime{false};
     std::uint64_t max_frames{0u}; // 0 = unlimited
     std::vector<InputInjection> injected_inputs;
