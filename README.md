@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/lunarian-banner.png" alt="Lunarian" width="600" />
+</p>
+
 # Lunarian
 
 Native Windows (x64) static recompilation of **Final Fantasy IV: The Complete Collection** for PSP (USA `ULUS-10560` v1.00).
