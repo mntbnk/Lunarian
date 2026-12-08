@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace ff4_runner::movie {
@@ -97,6 +99,8 @@ void PsmfPlayer::reset_stream_state() {
     play_base_pts_ = header_.first_pts;
     current_pts_ = header_.first_pts;
     synthetic_video_pts_ = header_.first_pts;
+    video_frames_delivered_ = 0u;
+    audio_frames_delivered_ = 0u;
 }
 
 bool PsmfPlayer::start(std::uint64_t now_us, std::uint32_t init_pts) {
@@ -153,8 +157,12 @@ void PsmfPlayer::pump_demux_and_decode() {
     std::vector<DecodedPicture> freshly_decoded;
 
     // Keep bounded decoded queues ahead of playback without slurping the entire file at once.
-    int max_packs = 128;
-    while (!eof_reached_ && max_packs-- > 0 && video_queue_.size() < 4u && audio_queue_.size() < 12u) {
+    // Never stop demuxing while audio_queue_ is starving just because video_queue_ is full
+    // (dense H.264 I-frame bursts can pack several video frames ahead of the next ATRAC3+ pack).
+    int max_packs = 256;
+    while (!eof_reached_ && max_packs-- > 0 &&
+           ((video_queue_.size() < 4u && audio_queue_.size() < 12u) ||
+            (audio_queue_.size() < 6u && video_queue_.size() < 48u))) {
         const std::size_t to_read =
             static_cast<std::size_t>(std::min<std::uint64_t>(kPackSize, stream_end_ - stream_pos_));
         if (to_read < 14u) {
@@ -254,11 +262,31 @@ bool PsmfPlayer::get_video_data(std::uint8_t *dst, std::uint32_t dst_stride_px, 
 bool PsmfPlayer::get_audio_data(std::int16_t *dst_pcm) {
     if (status_ != psmf_status::kPlaying) return false;
     pump_demux_and_decode();
-    if (audio_queue_.empty()) return false;
+    static const bool audio_diag = []() noexcept {
+        const char *e = std::getenv("LUNARIAN_AUDIO_DIAG");
+        return e != nullptr && e[0] != '\0' && e[0] != '0';
+    }();
+    if (audio_queue_.empty()) {
+        if (audio_diag) {
+            std::fprintf(stderr, "[psmf-diag] get_audio_data EMPTY vq=%zu aq=0 eof=%d pts=%lld\n",
+                         video_queue_.size(), eof_reached_ ? 1 : 0, static_cast<long long>(current_pts_));
+        }
+        return false;
+    }
 
     const auto &front = audio_queue_.front();
     // Allow 200ms (18,000 ticks) audio prefetch so guest audio DMA stays fed.
-    if (audio_frames_delivered_ > 0u && front.pts > current_pts_ + 18000) return false;
+    if (audio_frames_delivered_ > 0u && front.pts > current_pts_ + 18000) {
+        if (audio_diag) {
+            static int throttle = 0;
+            if (++throttle <= 10) {
+                std::fprintf(stderr, "[psmf-diag] get_audio_data AHEAD front_pts=%lld cur_pts=%lld (diff=%lld) aq=%zu\n",
+                             static_cast<long long>(front.pts), static_cast<long long>(current_pts_),
+                             static_cast<long long>(front.pts - current_pts_), audio_queue_.size());
+            }
+        }
+        return false;
+    }
 
     if (dst_pcm != nullptr) {
         std::memcpy(dst_pcm, front.pcm.data(), front.pcm.size() * sizeof(std::int16_t));

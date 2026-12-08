@@ -59,9 +59,9 @@ Prerequisites on Windows: PowerShell 7, Git, and 7-Zip on `PATH`.
 
 - **Native Win32 Launcher (`Lunarian.exe`)**: One-click ISO validation, one-time local build with live progress bar, settings editor, and saves folder shortcut. Supports mouse, keyboard, and XInput controllers.
 - **In-Game System Overlay (`R3` / `F10`)**: Menu rendered on the host buffer (works in both windowed and fullscreen, pauses emulation & audio cleanly while open). Shares `<ms0>/lunarian.ini` with the launcher and Win32 menu bar.
-- **Display & Audio**: `1×–4×` integer scaling, aspect-preserving borderless fullscreen (`F11` / `Alt+Enter`), `Nearest` or `Linear` filtering, live FPS display, master volume & mute, and `F12` screenshots.
+- **Display & Audio**: `1×–4×` integer scaling plus `1440p` and `4K` presets with HiDPI awareness, aspect-preserving borderless fullscreen (`F11` / `Alt+Enter`), pixel-art-preserving `Sharp AA` (`SharpBilinear`), `Nearest`, or `Linear` filtering, live FPS display, master volume & mute, and `F12` screenshots.
 - **Optional Enhancements** (all off / `1×` by default):
-  - **Fast-Forward** (`Off` / `2×` / `4×` / `Uncapped`, toggleable with `F3`)
+  - **Fast-Forward** (`Off` / `2×` / `4×` / `Uncapped`; press `F3` to cycle `1× → 2× → 4× → 1×`)
   - **Random Encounters** (`On` / `Off` — suppresses field random encounters across FF4, `-Interlude-`, and `THE AFTER YEARS` while keeping scripted and boss battles active)
   - **EXP & Gil Multipliers** (`0×` / `0.5×` / `1×` / `2×` / `4×`, safely clamped against overflow)
 
@@ -78,7 +78,7 @@ Prerequisites on Windows: PowerShell 7, Git, and 7-Zip on `PATH`.
 | `Start` / `Select` | `P` or `Shift` / `Tab` | `Start` / `Back` |
 | **System Overlay Menu** | `F10` | **`R3`** (Right Stick Click) |
 | **Toggle Fullscreen** | `F11` or `Alt+Enter` | Via `R3` Overlay |
-| **Toggle Fast-Forward** | `F3` | Via `R3` Overlay |
+| **Cycle Speed (`1× → 2× → 4× → 1×`)** | `F3` | Via `R3` Overlay |
 | **Mute / Volume ±10%** | `F1` / `-` / `+` | Via `R3` Overlay |
 | **Pause / Screenshot** | `F2` / `F12` | Via `R3` Overlay |
 | Close Overlay / Exit Fullscreen / Quit | `Esc` | `B` / `R3` (closes overlay) |
@@ -88,7 +88,7 @@ Prerequisites on Windows: PowerShell 7, Git, and 7-Zip on `PATH`.
 Run `lunarian_runtime.exe --help` for the full list. Common options:
 
 - `--iso <path>` / `--ms0 <dir>` / `--elf <path>`: Override disc image, Memory Stick save directory, or decrypted ELF.
-- `--window` / `--scale <1..4>` / `--filter <nearest|linear>` / `--volume <0..100>` / `--pace`: Windowed playback options (override `lunarian.ini` for the session).
+- `--window` / `--scale <1..4|1440p|4k>` / `--filter <sharp|nearest|linear>` / `--volume <0..100>` / `--pace`: Windowed playback options (override `lunarian.ini` for the session).
 - `--no-encounters` / `--exp-mult <0|0.5|1|2|4>` / `--gil-mult <0|0.5|1|2|4>`: Enable gameplay enhancements from the command line.
 - `--max-frames <N>` / `--dump-frame <dir>` / `--inject-input <spec>` / `--profile <start:end>`: Headless testing and profiling flags.
 

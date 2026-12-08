@@ -440,18 +440,50 @@ void test_sas_vag_finite_boundary_no_spurious_loop() {
 
 void test_audio_drc_step_curve() {
     using ff4_runner::platform::drc_step_q16;
-    for (std::size_t q = 0u; q <= 10u; ++q) {
+    for (std::size_t q = 0u; q <= 12u; ++q) {
         require(drc_step_q16(q, false) == 65536u, "prebuffer DRC step must be unity");
     }
     require(drc_step_q16(0u, true) < 65536u && drc_step_q16(1u, true) < 65536u &&
-                drc_step_q16(2u, true) < 65536u && drc_step_q16(3u, true) < 65536u,
-            "low queue depth must yield step < 65536u");
-    require(drc_step_q16(4u, true) == 65536u && drc_step_q16(5u, true) == 65536u &&
-                drc_step_q16(6u, true) == 65536u,
-            "healthy deadband [4..6] must yield exact unity step");
-    require(drc_step_q16(7u, true) > 65536u && drc_step_q16(8u, true) > 65536u &&
-                drc_step_q16(12u, true) > 65536u,
-            "high queue depth (>=7) must yield step > 65536u");
+                drc_step_q16(2u, true) < 65536u,
+            "low queue depth (<=2) must yield step < 65536u");
+    for (std::size_t q = 3u; q <= 8u; ++q) {
+        require(drc_step_q16(q, true) == 65536u,
+                "healthy deadband [3..8] must yield exact unity step");
+    }
+    require(drc_step_q16(9u, true) > 65536u && drc_step_q16(12u, true) > 65536u,
+            "high queue depth (>=9) must yield step > 65536u");
+}
+
+void test_sas_abrupt_keyoff_declick_tail() {
+    psprecomp::GuestMemory mem;
+    constexpr std::uint32_t kPcm = 0x08970000u;
+    constexpr std::uint32_t kOut = 0x08971000u;
+    for (std::uint32_t i = 0u; i < 256u; ++i) {
+        mem.store16(kPcm + i * 2u, std::bit_cast<std::uint16_t>(std::int16_t{16000}));
+    }
+
+    ff4_runner::audio::SasEngine sas;
+    require(sas.init(64u, 32u, 0u, 44100u) == 0u, "SAS init failed");
+    require(sas.set_voice_pcm(0u, kPcm, 256u, -1) == 0u, "set_voice_pcm failed");
+    require(sas.key_on(0u) == 0u, "key_on failed");
+    // Render 1 grain so voice 0 is sounding steadily at +16000.
+    require(sas.render(mem, kOut, false, 0, 0) == 0u, "initial render failed");
+    require(std::bit_cast<std::int16_t>(mem.load16(kOut + 63u * 4u)) == 16000, "voice should reach +16000");
+
+    // Abrupt default key_off (no explicit ADSR): end_flag must still reflect ended immediately,
+    // while the next grain smoothly ramps from +16000 down to 0 over 32 samples with no hard step!
+    require(sas.key_off(0u) == 0u, "key_off failed");
+    require((sas.end_flag() & 1u) != 0u, "abrupt key_off must mark end_flag immediately");
+    require(sas.render(mem, kOut, false, 0, 0) == 0u, "post-keyoff render failed");
+
+    std::int32_t prev = 16000;
+    for (std::uint32_t f = 0u; f < 32u; ++f) {
+        const auto cur = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(mem.load16(kOut + f * 4u)));
+        require(cur <= prev && (prev - cur) <= 600, "de-click ramp had abrupt step or non-monotonic jump");
+        prev = cur;
+    }
+    require(std::bit_cast<std::int16_t>(mem.load16(kOut + 32u * 4u)) == 0,
+            "de-click tail should reach exact silence by sample 32");
 }
 
 } // namespace
@@ -470,6 +502,7 @@ int main() {
         test_sas_identical_voice_setup_preserves_playback();
         test_sas_vag_finite_boundary_no_spurious_loop();
         test_audio_drc_step_curve();
+        test_sas_abrupt_keyoff_declick_tail();
         std::cout << "All audio unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

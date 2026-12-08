@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace ff4_launcher {
 
@@ -56,6 +57,17 @@ struct LauncherPaths {
 
 // Returns true if `obj_path` exists, is non-empty, and has mtime >= `src_path`.
 [[nodiscard]] bool is_unit_object_up_to_date(const std::filesystem::path &src_path,
+                                             const std::filesystem::path &obj_path);
+
+// Groups generated .cpp units into deterministic, size-balanced Unity/Jumbo batches (LPT packing)
+// so GCC parses headers once per batch instead of once per unit.
+[[nodiscard]] std::vector<std::vector<std::filesystem::path>> plan_unity_batches(
+    const std::vector<std::filesystem::path> &sources, unsigned workers);
+
+// Writes `unity_cpp` only if its content changed (preserving mtime for safe resume), and
+// returns true if `obj_path` is already newer than `unity_cpp` and every included member unit.
+[[nodiscard]] bool is_unity_batch_up_to_date(const std::filesystem::path &unity_cpp,
+                                             const std::vector<std::filesystem::path> &members,
                                              const std::filesystem::path &obj_path);
 
 struct SetupProgress {

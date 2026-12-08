@@ -46,6 +46,8 @@ else()
     target_compile_options(ff4_recomp_generated PRIVATE
         -O${FF4_GENERATED_OPT_LEVEL}
         -g0
+        -fno-rtti
+        -fno-exceptions
         -Wno-unused-variable
         -Wno-unused-parameter
         -Wno-unused-label
@@ -125,6 +127,7 @@ add_executable(test_utility
     src/hle/utility_store.cpp
     src/platform/host_options.cpp
     src/platform/overlay_menu.cpp
+    src/platform/sharp_scaler.cpp
     src/qol/gameplay_boosts.cpp
 )
 target_include_directories(test_utility PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -174,6 +177,7 @@ add_library(ff4_recomp_host STATIC
     src/hle/hle_psmf.cpp
     src/platform/host_options.cpp
     src/platform/overlay_menu.cpp
+    src/platform/sharp_scaler.cpp
     src/platform/display_window.cpp
     src/qol/gameplay_boosts.cpp
     src/profile.cpp

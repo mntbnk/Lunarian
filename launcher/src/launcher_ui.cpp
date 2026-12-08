@@ -583,11 +583,11 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
         // Active Profile section
         draw_text_gdi(hdc, fonts.heading, {kInfoCard.x + 22, kInfoCard.y + 116, 480, 24},
                       "ACTIVE PROFILE", rgb_cyan);
-        char disp_line[128];
-        std::snprintf(disp_line, sizeof(disp_line), "Display: %s (%ux %s)   •   Audio: %s",
+        char disp_line[160];
+        std::snprintf(disp_line, sizeof(disp_line), "Display: %s (%s %s)   •   Audio: %s",
                       model.opts.fullscreen ? "Fullscreen" : "Windowed",
-                      static_cast<unsigned>(model.opts.scale),
-                      model.opts.filter == ScaleFilter::Linear ? "Linear" : "Nearest",
+                      ff4_runner::platform::window_scale_short_label(model.opts.scale),
+                      ff4_runner::platform::scale_filter_label(model.opts.filter),
                       model.opts.muted ? "Muted" : (std::to_string(model.opts.volume) + "%").c_str());
         draw_text_gdi(hdc, fonts.body, {kInfoCard.x + 22, kInfoCard.y + 144, 480, 22}, disp_line,
                       rgb_white);
@@ -618,7 +618,7 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
         draw_text_gdi(hdc, fonts.small, {kInfoCard.x + 272, kInfoCard.y + 236, 236, 20},
                       "F11 / Alt+Enter   Fullscreen", rgb_white);
         draw_text_gdi(hdc, fonts.small, {kInfoCard.x + 22, kInfoCard.y + 260, 240, 20},
-                      "F3            Toggle Fast-Forward", rgb_white);
+                      "F3            Cycle Speed (1x/2x/4x)", rgb_white);
         draw_text_gdi(hdc, fonts.small, {kInfoCard.x + 272, kInfoCard.y + 260, 236, 20},
                       "F12               Screenshot", rgb_white);
         draw_text_gdi(hdc, fonts.small, {kInfoCard.x + 22, kInfoCard.y + 286, 480, 20},
@@ -647,16 +647,18 @@ void render_launcher_onto_dc(HDC hdc, std::uint32_t *dib_pixels, const FontPack 
         };
 
         if (model.settings_tab == SettingsTab::Display) {
-            char scale_str[48];
-            const std::uint32_t s = ff4_runner::platform::clamp_window_scale(model.opts.scale);
-            std::snprintf(scale_str, sizeof(scale_str), "<  %ux (%ux%u)  >", s, 480u * s, 272u * s);
+            const std::string scale_str =
+                std::string("<  ") + ff4_runner::platform::window_scale_label(model.opts.scale) + "  >";
+            const char *filter_desc =
+                (model.opts.filter == ScaleFilter::SharpBilinear)
+                    ? "<  Sharp AA (Recommended)  >"
+                    : (model.opts.filter == ScaleFilter::Linear ? "<  Linear (Smooth)  >"
+                                                                : "<  Nearest (Crisp)  >");
             draw_row_text(0, "Fullscreen", model.opts.fullscreen ? "<  On  >" : "<  Off  >",
                           model.opts.fullscreen);
             draw_row_text(1, "Window Scale", scale_str, false);
-            draw_row_text(2, "Scale Filter",
-                          model.opts.filter == ScaleFilter::Linear ? "<  Linear (Smooth)  >"
-                                                                   : "<  Nearest (Sharp)  >",
-                          model.opts.filter == ScaleFilter::Linear);
+            draw_row_text(2, "Scale Filter", filter_desc,
+                          model.opts.filter == ScaleFilter::SharpBilinear);
             draw_row_text(3, "Show FPS Counter", model.opts.show_fps ? "<  On  >" : "<  Off  >",
                           false);
         } else if (model.settings_tab == SettingsTab::Audio) {
@@ -817,13 +819,15 @@ void adjust_setting_row(LauncherModel &model, int row, int dir, bool is_confirm)
             break;
         case 1: {
             int s = static_cast<int>(ff4_runner::platform::clamp_window_scale(o.scale));
-            s = (dir < 0) ? (s <= 1 ? 4 : s - 1) : (s >= 4 ? 1 : s + 1);
+            constexpr int kMin = static_cast<int>(ff4_runner::platform::kMinWindowScale);
+            constexpr int kMax = static_cast<int>(ff4_runner::platform::kMaxWindowScale);
+            s = (dir < 0) ? (s <= kMin ? kMax : s - 1) : (s >= kMax ? kMin : s + 1);
             o.scale = static_cast<std::uint32_t>(s);
             changed = true;
             break;
         }
         case 2:
-            o.filter = (o.filter == ScaleFilter::Nearest) ? ScaleFilter::Linear : ScaleFilter::Nearest;
+            o.filter = ff4_runner::platform::step_scale_filter(o.filter, dir < 0 ? -1 : 1);
             changed = true;
             break;
         case 3:

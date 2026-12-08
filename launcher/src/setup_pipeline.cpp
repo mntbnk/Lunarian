@@ -4,6 +4,7 @@
 #include "iso_inspect.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string_view>
@@ -237,11 +238,11 @@ unsigned compute_compile_workers(unsigned hw_threads, std::uint64_t total_ram_by
     if (total_ram_bytes == 0u && avail_ram_bytes == 0u) {
         return std::min(cpus, 8u);
     }
-    // Each -Og g++ process compiling a large generated AOT unit peaks around 220-320 MiB.
-    // Reserve headroom for the OS and budget 350 MiB per concurrent compiler instance.
+    // Each -Og -fno-exceptions g++ process compiling a size-balanced unity batch peaks around
+    // 400-550 MiB. Reserve headroom for the OS and budget 550 MiB per concurrent compiler instance.
     constexpr std::uint64_t kMiB = 1024ull * 1024ull;
     constexpr std::uint64_t kOsReserve = 1536ull * kMiB;
-    constexpr std::uint64_t kPerWorker = 350ull * kMiB;
+    constexpr std::uint64_t kPerWorker = 550ull * kMiB;
     // Use the more generous of available RAM or 75% of total RAM (since Windows standby cache
     // is reclaimable on demand, while still respecting hard memory pressure).
     const std::uint64_t soft_total = (total_ram_bytes * 3u) / 4u;
@@ -295,6 +296,62 @@ bool is_unit_object_up_to_date(const std::filesystem::path &src_path,
     const auto src_time = std::filesystem::last_write_time(src_path, ec);
     if (ec) return false;
     return obj_time >= src_time;
+}
+
+std::vector<std::vector<std::filesystem::path>> plan_unity_batches(
+    const std::vector<std::filesystem::path> &sources, unsigned workers) {
+    if (sources.empty()) return {};
+
+    struct SizedFile {
+        std::filesystem::path path;
+        std::uint64_t bytes{0u};
+    };
+    std::vector<SizedFile> ordered;
+    ordered.reserve(sources.size());
+    for (const auto &src : sources) {
+        std::error_code ec;
+        const auto sz = std::filesystem::file_size(src, ec);
+        ordered.push_back(SizedFile{src, ec ? 0u : static_cast<std::uint64_t>(sz)});
+    }
+    // Largest files first (LPT bin packing) with deterministic filename tie-break.
+    std::sort(ordered.begin(), ordered.end(), [](const SizedFile &a, const SizedFile &b) {
+        if (a.bytes != b.bytes) return a.bytes > b.bytes;
+        return a.path.filename() < b.path.filename();
+    });
+
+    const std::size_t target_k =
+        sources.size() <= 4u
+            ? sources.size()
+            : std::clamp<std::size_t>(std::max<unsigned>(workers, 16u), 1u,
+                                      std::min<std::size_t>(sources.size(), 32u));
+
+    std::vector<std::vector<std::filesystem::path>> batches(target_k);
+    std::vector<std::uint64_t> bucket_bytes(target_k, 0u);
+    for (const auto &item : ordered) {
+        std::size_t best = 0u;
+        for (std::size_t i = 1u; i < target_k; ++i) {
+            if (bucket_bytes[i] < bucket_bytes[best]) best = i;
+        }
+        batches[best].push_back(item.path);
+        bucket_bytes[best] += item.bytes;
+    }
+    // Keep member list order deterministic inside each batch for stable wrapper content.
+    for (auto &batch : batches) {
+        std::sort(batch.begin(), batch.end(), [](const std::filesystem::path &a, const std::filesystem::path &b) {
+            return a.filename() < b.filename();
+        });
+    }
+    return batches;
+}
+
+bool is_unity_batch_up_to_date(const std::filesystem::path &unity_cpp,
+                               const std::vector<std::filesystem::path> &members,
+                               const std::filesystem::path &obj_path) {
+    if (!is_unit_object_up_to_date(unity_cpp, obj_path)) return false;
+    for (const auto &m : members) {
+        if (!is_unit_object_up_to_date(m, obj_path)) return false;
+    }
+    return true;
 }
 
 std::filesystem::path resolve_gpp_exe(const LauncherPaths &paths) {
@@ -573,17 +630,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         }
         std::filesystem::create_directories(paths.obj_dir, ec);
 
-        // Compile flags signature for safe resume invalidation.
-        // Note: -Og gives ~2x faster compilation than -O1 with virtually identical runtime
-        // AOT CPU performance (0.41 vs 0.38 ms/f on the 3D overworld, ~200 FPS) and smaller
-        // objects (49 MiB vs 134 MiB at -O0). MinGW GCC .gch PCH is intentionally omitted
-        // because Windows High-Entropy ASLR causes mingw32_gt_pch_use_address MapViewOfFileEx
-        // allocation failures on w64devkit GCC 15.2.
-        const auto gpp_size = std::filesystem::file_size(gpp, ec);
-        const std::string compile_sig =
-            "v2|-std=c++20|-Og|-g0|-pipe|FASTPATHS|NO_WRITE_WATCH|gpp=" +
-            gpp.generic_string() + "|sz=" + std::to_string(ec ? 0u : gpp_size) + "\n";
-        (void)check_and_update_compile_stamp(paths.obj_dir, compile_sig);
+        const unsigned workers = detect_compile_workers_for_host();
 
         std::vector<std::filesystem::path> sources;
         for (const auto &entry : std::filesystem::directory_iterator(paths.generated_dir, ec)) {
@@ -595,19 +642,50 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
             fail("No generated C++ units found in " + paths.generated_dir.string());
             return;
         }
-        // Sort largest files first (LPT scheduling) so big units start immediately and
-        // never create long tail stragglers at the end of the parallel build.
-        std::sort(sources.begin(), sources.end(),
-                  [](const std::filesystem::path &a, const std::filesystem::path &b) {
-                      std::error_code e1, e2;
-                      const auto sa = std::filesystem::file_size(a, e1);
-                      const auto sb = std::filesystem::file_size(b, e2);
-                      if (sa != sb) return sa > sb;
-                      return a.filename() < b.filename();
-                  });
+
+        // Group generated units into deterministic, size-balanced Unity/Jumbo batches so GCC
+        // parses runtime.hpp once per batch (~16-24x) instead of ~140-189x, and compile with
+        // -Og -fno-rtti -fno-exceptions for ~2x faster compilation with full runtime speed.
+        const auto batches = plan_unity_batches(sources, workers);
+        const std::size_t total = batches.size();
+
+        const auto gpp_size = std::filesystem::file_size(gpp, ec);
+        const std::string compile_sig =
+            "v3|unity|K=" + std::to_string(total) +
+            "|-std=c++20|-Og|-g0|-pipe|-fno-rtti|-fno-exceptions|FASTPATHS|NO_WRITE_WATCH|gpp=" +
+            gpp.generic_string() + "|sz=" + std::to_string(ec ? 0u : gpp_size) + "\n";
+        (void)check_and_update_compile_stamp(paths.obj_dir, compile_sig);
+
+        const auto unity_dir = paths.obj_dir / "unity";
+        std::filesystem::create_directories(unity_dir, ec);
+        std::vector<std::filesystem::path> unity_sources(total);
+        for (std::size_t i = 0u; i < total; ++i) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "unity_%02zu.cpp", i);
+            const auto u_path = unity_dir / name;
+            unity_sources[i] = u_path;
+
+            std::string body;
+            body.reserve(batches[i].size() * 64u);
+            for (const auto &member : batches[i]) {
+                body += "#include \"";
+                body += member.filename().generic_string();
+                body += "\"\n";
+            }
+            bool unchanged = false;
+            if (file_exists(u_path)) {
+                std::ifstream in(u_path, std::ios::binary);
+                std::string old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                unchanged = (old == body);
+            }
+            if (!unchanged) {
+                std::ofstream out(u_path, std::ios::binary | std::ios::trunc);
+                out.write(body.data(), static_cast<std::streamsize>(body.size()));
+            }
+        }
 
         const auto inc_dir = paths.runtime_dir / "include";
-        std::vector<std::filesystem::path> objects(sources.size());
+        std::vector<std::filesystem::path> objects(total);
         std::atomic<std::size_t> next_idx{0u};
         std::atomic<std::size_t> done_cnt{0u};
         std::atomic<std::size_t> skipped_cnt{0u};
@@ -615,10 +693,9 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
         std::mutex err_mutex;
         std::string first_err;
 
-        const unsigned workers = detect_compile_workers_for_host();
-        const std::size_t total = sources.size();
         set_progress(4, 24, "Step 5/5: Compiling recompiled units",
-                     "Compiling 0 / " + std::to_string(total) + " units (" + std::to_string(workers) +
+                     "Compiling 0 / " + std::to_string(total) + " batches (" +
+                         std::to_string(sources.size()) + " units, " + std::to_string(workers) +
                          " threads)...");
 
         std::vector<std::thread> pool;
@@ -633,17 +710,17 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                     const std::size_t idx = next_idx.fetch_add(1u);
                     if (idx >= total) return;
 
-                    const auto &src = sources[idx];
+                    const auto &src = unity_sources[idx];
                     const auto obj = paths.obj_dir / (src.stem().string() + ".o");
                     objects[idx] = obj;
 
-                    if (is_unit_object_up_to_date(src, obj)) {
+                    if (is_unity_batch_up_to_date(src, batches[idx], obj)) {
                         const std::size_t skipped = skipped_cnt.fetch_add(1u) + 1u;
                         const std::size_t done = done_cnt.fetch_add(1u) + 1u;
                         const int pct = 24 + static_cast<int>((done * 68u) / total);
                         set_progress(4, pct, "Step 5/5: Compiling recompiled units",
                                      "Compiled " + std::to_string(done) + " / " +
-                                         std::to_string(total) + " units (" +
+                                         std::to_string(total) + " batches (" +
                                          std::to_string(skipped) + " cached)...");
                         continue;
                     }
@@ -653,6 +730,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                     DWORD local_code = 0u;
                     const bool ok = run_subprocess_sync(
                         {gpp.wstring(), L"-std=c++20", L"-Og", L"-g0", L"-pipe",
+                         L"-fno-rtti", L"-fno-exceptions",
                          L"-DPSPRECOMP_AOT_PRODUCTION_FASTPATHS",
                          L"-DPSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH",
                          L"-Wno-unused-variable", L"-Wno-unused-parameter", L"-Wno-unused-label",
@@ -683,7 +761,7 @@ void SetupPipeline::run_worker(LauncherPaths paths, std::filesystem::path iso_pa
                     const std::size_t skipped = skipped_cnt.load(std::memory_order_relaxed);
                     const int pct = 24 + static_cast<int>((done * 68u) / total);
                     std::string msg =
-                        "Compiled " + std::to_string(done) + " / " + std::to_string(total) + " units";
+                        "Compiled " + std::to_string(done) + " / " + std::to_string(total) + " batches";
                     if (skipped > 0u) msg += " (" + std::to_string(skipped) + " cached)";
                     msg += "...";
                     set_progress(4, pct, "Step 5/5: Compiling recompiled units", std::move(msg));

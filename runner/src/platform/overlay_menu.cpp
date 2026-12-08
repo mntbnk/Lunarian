@@ -405,18 +405,17 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.persistent_changed = true;
             res.fullscreen_changed = true;
             break;
-        case 1u: // Filter
-            opts.filter =
-                (opts.filter == ScaleFilter::Nearest) ? ScaleFilter::Linear : ScaleFilter::Nearest;
+        case 1u: // Filter (Nearest / Sharp AA / Linear)
+            opts.filter = step_scale_filter(opts.filter, dir);
             res.options_changed = true;
             res.persistent_changed = true;
             break;
-        case 2u: { // Window Scale (1x..4x)
+        case 2u: { // Window Scale (1x..4x, 1440p, 4K)
             int s = static_cast<int>(clamp_window_scale(opts.scale));
             if (left) {
-                s = (s <= 1) ? 4 : (s - 1);
+                s = (s <= static_cast<int>(kMinWindowScale)) ? static_cast<int>(kMaxWindowScale) : (s - 1);
             } else {
-                s = (s >= 4) ? 1 : (s + 1);
+                s = (s >= static_cast<int>(kMaxWindowScale)) ? static_cast<int>(kMinWindowScale) : (s + 1);
             }
             opts.scale = static_cast<std::uint32_t>(s);
             if (opts.fullscreen) {
@@ -717,15 +716,13 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
 
     switch (menu.active_tab()) {
     case OverlayTab::Display: {
-        char scale_buf[32];
-        const std::uint32_t sc = clamp_window_scale(opts.scale);
-        std::snprintf(scale_buf, sizeof(scale_buf), "< %ux (%ux%u) >", sc, 480u * sc, 272u * sc);
+        const std::string scale_str = std::string("< ") + window_scale_label(opts.scale) + " >";
+        const std::string filter_str = std::string("< ") + scale_filter_label(opts.filter) + " >";
         draw_row_shell(0, "Fullscreen", opts.fullscreen ? "< On >" : "< Off >", opts.fullscreen,
                        false, 0);
-        draw_row_shell(1, "Scale Filter",
-                       opts.filter == ScaleFilter::Linear ? "< Linear >" : "< Nearest >",
-                       opts.filter == ScaleFilter::Linear, false, 0);
-        draw_row_shell(2, "Window Scale", scale_buf, false, false, 0);
+        draw_row_shell(1, "Scale Filter", filter_str, opts.filter == ScaleFilter::SharpBilinear,
+                       false, 0);
+        draw_row_shell(2, "Window Scale", scale_str, false, false, 0);
         draw_row_shell(3, "Show FPS", opts.show_fps ? "< On >" : "< Off >", false, false, 0);
         break;
     }

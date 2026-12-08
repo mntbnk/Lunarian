@@ -162,8 +162,8 @@ void print_usage() {
         << "  --max-dispatches <N>     Outer dispatch limit (default: 50000000 headless, unlimited with --window; 0 = unlimited)\n"
         << "  --max-frames <N>         Stop cleanly after presenting N display frames (0 = unlimited)\n"
         << "  --window                 Open native Win32 display window (default: headless)\n"
-        << "  --scale <N>              Window integer scale factor 1..4 (default: 2 -> 960x544)\n"
-        << "  --filter <mode>          Window scaling filter: nearest or linear (default: nearest)\n"
+        << "  --scale <preset>         Window scale: 1..4 (1x..4x), 1440p, or 4k (default: 2 -> 960x544)\n"
+        << "  --filter <mode>          Window scaling filter: nearest, sharp, or linear (default: sharp)\n"
         << "  --volume <0..100>        Master host audio volume percent (default: 100)\n"
         << "  --no-encounters          Disable random encounters (scripted/boss battles remain active)\n"
         << "  --exp-mult <0|0.5|1|2|4> Post-battle EXP multiplier (default: 1)\n"
@@ -208,18 +208,20 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.media.windowed = true;
             out.media.pace_realtime = true;
         } else if (arg == "--scale") {
-            out.media.window_scale = parse_u32(need_value("--scale"), "--scale");
+            const std::string val(need_value("--scale"));
+            std::uint32_t sc = 2u;
+            if (!ff4_runner::platform::parse_window_scale(val, sc)) {
+                throw psprecomp::Error("Expected --scale 1..4|1440p|4k, got: " + val);
+            }
+            out.media.window_scale = sc;
             out.media.window_scale_set = true;
         } else if (arg == "--filter") {
-            std::string mode(need_value("--filter"));
-            for (char &c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (mode == "nearest") {
-                out.media.filter_linear = false;
-            } else if (mode == "linear") {
-                out.media.filter_linear = true;
-            } else {
-                throw psprecomp::Error("Expected --filter nearest|linear, got: " + mode);
+            const std::string mode(need_value("--filter"));
+            ff4_runner::platform::ScaleFilter f{};
+            if (!ff4_runner::platform::parse_scale_filter(mode, f)) {
+                throw psprecomp::Error("Expected --filter nearest|sharp|linear, got: " + mode);
             }
+            out.media.filter = f;
             out.media.filter_set = true;
         } else if (arg == "--volume") {
             const std::uint32_t vol = parse_u32(need_value("--volume"), "--volume");

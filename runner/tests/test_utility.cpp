@@ -3,6 +3,7 @@
 #include "hle/utility_store.hpp"
 #include "platform/host_options.hpp"
 #include "platform/overlay_menu.hpp"
+#include "platform/sharp_scaler.hpp"
 #include "qol/gameplay_boosts.hpp"
 
 #include "psprecomp/runtime.hpp"
@@ -79,12 +80,40 @@ void test_host_options_ini_roundtrip() {
     using namespace ff4_runner::platform;
 
     HostOptions defaults{};
-    require(defaults.scale == 2u && !defaults.fullscreen && defaults.filter == ScaleFilter::Nearest &&
+    require(defaults.scale == 2u && !defaults.fullscreen && defaults.filter == ScaleFilter::SharpBilinear &&
                 defaults.show_fps && !defaults.muted && defaults.volume == 100 && !defaults.paused &&
                 defaults.speed == EmulationSpeed::Normal && defaults.random_encounters &&
                 defaults.exp_multiplier == RewardMultiplier::Normal &&
                 defaults.gil_multiplier == RewardMultiplier::Normal && !defaults.has_active_boosts(),
             "authentic HostOptions defaults mismatch");
+
+    // F3 speed cycle: Normal (1x) -> 2x -> 4x -> Normal (1x), and Uncapped -> Normal
+    require(cycle_emulation_speed(EmulationSpeed::Normal) == EmulationSpeed::Fast2x, "F3 1x->2x failed");
+    require(cycle_emulation_speed(EmulationSpeed::Fast2x) == EmulationSpeed::Fast4x, "F3 2x->4x failed");
+    require(cycle_emulation_speed(EmulationSpeed::Fast4x) == EmulationSpeed::Normal, "F3 4x->1x failed");
+    require(cycle_emulation_speed(EmulationSpeed::Uncapped) == EmulationSpeed::Normal, "F3 Uncapped->1x failed");
+
+    // 1440p and 4K scale presets & SharpBilinear filter parsing
+    std::uint32_t parsed_scale = 0u;
+    require(parse_window_scale("1440p", parsed_scale) && parsed_scale == kWindowScale1440p, "parse 1440p failed");
+    require(window_scale_dimensions(parsed_scale).width == 2560u &&
+                window_scale_dimensions(parsed_scale).height == 1440u,
+            "1440p dimensions mismatch");
+    require(parse_window_scale("4K", parsed_scale) && parsed_scale == kWindowScale4K, "parse 4K failed");
+    require(window_scale_dimensions(parsed_scale).width == 3840u &&
+                window_scale_dimensions(parsed_scale).height == 2160u,
+            "4K dimensions mismatch");
+    require(parse_window_scale("3x", parsed_scale) && parsed_scale == 3u, "parse 3x failed");
+
+    ScaleFilter parsed_filter{};
+    require(parse_scale_filter("sharp", parsed_filter) && parsed_filter == ScaleFilter::SharpBilinear,
+            "parse sharp filter failed");
+    require(parse_scale_filter("sharp_bilinear", parsed_filter) && parsed_filter == ScaleFilter::SharpBilinear,
+            "parse sharp_bilinear filter failed");
+    require(step_scale_filter(ScaleFilter::Nearest, 1) == ScaleFilter::SharpBilinear &&
+                step_scale_filter(ScaleFilter::SharpBilinear, 1) == ScaleFilter::Linear &&
+                step_scale_filter(ScaleFilter::Linear, 1) == ScaleFilter::Nearest,
+            "step_scale_filter cycle mismatch");
 
     // Multiplier parsing & overflow-safe scaling
     RewardMultiplier parsed{};
@@ -121,7 +150,7 @@ void test_host_options_ini_roundtrip() {
                            "exp_multiplier = 4\n"
                            "gil_multiplier = 0.5\n",
                            clamped);
-    require(clamped.scale == 4u, "scale should clamp to 4");
+    require(clamped.scale == kWindowScale4K, "scale should clamp to 4K (6)");
     require(clamped.fullscreen, "fullscreen should parse true");
     require(clamped.filter == ScaleFilter::Linear, "filter should parse linear case-insensitively");
     require(!clamped.show_fps, "show_fps should parse 0");
@@ -134,7 +163,7 @@ void test_host_options_ini_roundtrip() {
 
     // Reset to authentic PSP defaults restores everything cleanly
     clamped.reset_authentic_defaults();
-    require(clamped.scale == 2u && !clamped.fullscreen && clamped.filter == ScaleFilter::Nearest &&
+    require(clamped.scale == 2u && !clamped.fullscreen && clamped.filter == ScaleFilter::SharpBilinear &&
                 clamped.show_fps && !clamped.muted && clamped.volume == 100 &&
                 clamped.random_encounters && clamped.exp_multiplier == RewardMultiplier::Normal &&
                 clamped.gil_multiplier == RewardMultiplier::Normal && !clamped.has_active_boosts(),
@@ -148,9 +177,9 @@ void test_host_options_ini_roundtrip() {
     std::filesystem::remove_all(ini_dir, ec);
 
     HostOptions saved{};
-    saved.scale = 3u;
+    saved.scale = kWindowScale1440p;
     saved.fullscreen = false;
-    saved.filter = ScaleFilter::Linear;
+    saved.filter = ScaleFilter::SharpBilinear;
     saved.show_fps = false;
     saved.muted = true;
     saved.volume = 50;
@@ -164,7 +193,7 @@ void test_host_options_ini_roundtrip() {
     require(save_host_options_file(legacy_ini_path, saved), "save legacy ini failed");
     HostOptions from_legacy{};
     require(load_host_options_with_fallback(ini_path, from_legacy), "legacy fallback load failed");
-    require(from_legacy.scale == 3u && from_legacy.exp_multiplier == RewardMultiplier::Double &&
+    require(from_legacy.scale == kWindowScale1440p && from_legacy.exp_multiplier == RewardMultiplier::Double &&
                 from_legacy.iso_path == "D:/games/ff4.iso",
             "legacy fallback values mismatch");
 
@@ -172,7 +201,7 @@ void test_host_options_ini_roundtrip() {
 
     HostOptions loaded{};
     require(load_host_options_with_fallback(ini_path, loaded), "load_host_options_with_fallback failed");
-    require(loaded.scale == 3u && !loaded.fullscreen && loaded.filter == ScaleFilter::Linear &&
+    require(loaded.scale == kWindowScale1440p && !loaded.fullscreen && loaded.filter == ScaleFilter::SharpBilinear &&
                 !loaded.show_fps && loaded.muted && loaded.volume == 50 &&
                 !loaded.random_encounters && loaded.exp_multiplier == RewardMultiplier::Double &&
                 loaded.gil_multiplier == RewardMultiplier::Quad &&
@@ -196,10 +225,26 @@ void test_overlay_menu_navigation_and_render() {
     require(menu.is_open() && menu.active_tab() == OverlayTab::Display && menu.cursor() == 0u,
             "overlay open state mismatch");
 
-    // Display tab: toggle Fullscreen
+    // Display tab: toggle Fullscreen, step Filter (Sharp -> Linear -> Nearest), step Scale up to 4K
     auto res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(opts.fullscreen && res.options_changed && res.persistent_changed && res.fullscreen_changed,
             "Display Fullscreen toggle failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // Filter
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.filter == ScaleFilter::Linear && res.persistent_changed, "Display filter step -> Linear failed");
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.filter == ScaleFilter::Nearest, "Display filter step -> Nearest failed");
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.filter == ScaleFilter::SharpBilinear, "Display filter step -> SharpBilinear failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // Window Scale (default 2 -> 3 -> 4 -> 1440p -> 4K)
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.scale == kWindowScale1440p && !opts.fullscreen, "Display scale step -> 1440p failed");
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.scale == kWindowScale4K, "Display scale step -> 4K failed");
+    (void)menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.scale == 1u, "Display scale wrap 4K -> 1x failed");
 
     // Switch to Audio tab via RB, adjust volume down 10%
     res = menu.handle_input(OverlayInput::kNextTab, opts);
@@ -379,6 +424,37 @@ void test_gameplay_boost_hooks() {
     set_gameplay_boosts(GameplayBoostConfig{});
 }
 
+void test_sharp_bilinear_scaler() {
+    using namespace ff4_runner::platform;
+
+    // 1. At exact integer scale (2x), SharpBilinear must be bit-identical to Nearest (zero blur!).
+    const std::uint32_t sw = 4u, sh = 4u;
+    std::vector<std::uint32_t> src(sw * sh, 0xFF000000u);
+    for (std::uint32_t y = 0u; y < sh; ++y) {
+        for (std::uint32_t x = 0u; x < sw; ++x) {
+            src[y * sw + x] = ((x + y) & 1u) ? 0xFFFFFFFFu : 0xFF000000u;
+        }
+    }
+    SharpBilinearScaler scaler;
+    std::vector<std::uint32_t> out_sharp(8u * 8u, 0u);
+    std::vector<std::uint32_t> out_nearest(8u * 8u, 0u);
+    scaler.scale(src.data(), sw, sh, out_sharp.data(), 8u, 8u, 8u, ScaleFilter::SharpBilinear);
+    scaler.scale(src.data(), sw, sh, out_nearest.data(), 8u, 8u, 8u, ScaleFilter::Nearest);
+    require(out_sharp == out_nearest, "SharpBilinear at exact 2x integer scale must match Nearest bit-for-bit");
+
+    // 2. At non-integer scale (2x1 black|white step -> 7x1), interiors stay crisp (pure 0x00 and 0xFF)
+    //    and ONLY the single boundary pixel at x=3 blends cleanly to ~0x80!
+    std::vector<std::uint32_t> step_src = {0xFF000000u, 0xFFFFFFFFu};
+    std::vector<std::uint32_t> step_out(7u, 0u);
+    scaler.scale(step_src.data(), 2u, 1u, step_out.data(), 7u, 1u, 7u, ScaleFilter::SharpBilinear);
+    require(step_out[0] == 0xFF000000u && step_out[1] == 0xFF000000u && step_out[2] == 0xFF000000u,
+            "SharpBilinear left texel interior must stay pure black");
+    const std::uint32_t mid_ch = step_out[3] & 0xFFu;
+    require(mid_ch >= 120u && mid_ch <= 136u, "SharpBilinear boundary pixel should anti-alias smoothly near 50%");
+    require(step_out[4] == 0xFFFFFFFFu && step_out[5] == 0xFFFFFFFFu && step_out[6] == 0xFFFFFFFFu,
+            "SharpBilinear right texel interior must stay pure white");
+}
+
 } // namespace
 
 int main() {
@@ -387,6 +463,7 @@ int main() {
         test_savedata_store_roundtrip();
         test_host_options_ini_roundtrip();
         test_overlay_menu_navigation_and_render();
+        test_sharp_bilinear_scaler();
         test_gameplay_boost_hooks();
         std::cout << "All utility, savedata, overlay, and gameplay boost unit tests passed.\n";
         return 0;

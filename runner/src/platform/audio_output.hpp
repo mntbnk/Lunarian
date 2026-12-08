@@ -107,15 +107,15 @@ private:
 }
 
 // Q16 source-step rate for adaptive WinMM Dynamic Rate Control (DRC).
-// Steers queue depth gently toward 4..6 blocks without audible pitch wobble.
+// Wide [3..8] unity deadband absorbs normal 16.68ms VBlank + WinMM callback jitter
+// at bit-exact 1.0x (no unnecessary linear resampling), while gently steering true drift.
 [[nodiscard]] inline constexpr std::uint32_t drc_step_q16(std::size_t outstanding_blocks,
                                                           bool playback_started) noexcept {
     if (!playback_started) return 65536u;
-    if (outstanding_blocks <= 1u) return 64225u;
-    if (outstanding_blocks == 2u) return 64880u;
-    if (outstanding_blocks == 3u) return 65208u;
-    if (outstanding_blocks <= 6u) return 65536u;
-    if (outstanding_blocks == 7u) return 65864u;
+    if (outstanding_blocks <= 1u) return 64880u;
+    if (outstanding_blocks == 2u) return 65208u;
+    if (outstanding_blocks <= 8u) return 65536u;
+    if (outstanding_blocks == 9u) return 65864u;
     return 66191u;
 }
 

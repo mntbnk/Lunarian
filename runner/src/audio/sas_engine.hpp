@@ -78,6 +78,14 @@ public:
         std::int16_t prev_sample{};
         std::int16_t curr_sample{};
         bool primed{false};
+
+        // Short (~0.72 ms) de-click fade-out tail armed only when an actively sounding voice
+        // is abruptly cut, cleared, or restarted mid-waveform.
+        std::int32_t last_dry_l{0};
+        std::int32_t last_dry_r{0};
+        std::int32_t declick_l{0};
+        std::int32_t declick_r{0};
+        std::uint32_t declick_rem{0u};
     };
 
     struct ReverbState {

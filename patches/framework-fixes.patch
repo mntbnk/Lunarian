@@ -133,6 +133,125 @@ index 2a896d0..1a61ac2 100644
      Syscall,
      Vflush,
      Vfpu,
+diff --git a/include/psprecomp/runtime.hpp b/include/psprecomp/runtime.hpp
+index 6c426e0..9ffe305 100644
+--- a/include/psprecomp/runtime.hpp
++++ b/include/psprecomp/runtime.hpp
+@@ -95,6 +95,7 @@ public:
+     [[nodiscard]] const std::string &stop_reason() const noexcept;
+ 
+     void unsupported(std::uint32_t pc, std::uint32_t instruction, const std::string &reason);
++    void unsupported(std::uint32_t pc, std::uint32_t instruction, const char *reason);
+     void arithmetic_overflow(std::uint32_t pc, std::uint32_t instruction);
+     void invoke_import(std::string_view library, std::uint32_t nid, AllegrexContext &ctx);
+     // Generated import wrappers have a stable numeric slot. Resolve the
+@@ -148,94 +149,27 @@ public:
+     // overlays an import/HLE/host replacement in that bucket, registration
+     // poisons generated_units_[UnitIndex].  We then fall back to the old exact
+     // path and unwind to outer dispatch instead of bypassing the replacement.
++    // Non-template out-of-line fast path for compile-time direct unit chaining.
++    // Avoids instantiating and inlining tens of thousands of template bodies and
++    // RAII DepthGuard blocks across giant generated AOT switches while keeping
++    // the exact same runtime safety and scheduler semantics.
++    [[nodiscard]] bool invoke_chained_direct_fast(RecompiledEntryFunction fn, std::uint32_t unit_index,
++                                                  std::uint16_t direct_entry_id, std::uint32_t direct_target_pc,
++                                                  AllegrexContext &ctx,
++                                                  GuestMemory::AotFastView *shared_aot_mem = nullptr);
++
+     template <auto Function, std::uint32_t UnitIndex, std::uint16_t DirectEntryId = 0u,
+               std::uint32_t DirectTargetPc = 0u>
+     [[nodiscard]] PSPRECOMP_RUNTIME_FORCEINLINE bool invoke_chained_direct(
+         AllegrexContext &ctx, GuestMemory::AotFastView *shared_aot_mem = nullptr) {
+-#if defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
+-        if (UnitIndex >= kGeneratedUnitFastCapacity || !generated_unit_layout_valid_) {
+-#else
+-        if (g_runtime_chain_observers_active ||
+-            UnitIndex >= kGeneratedUnitFastCapacity ||
+-            !generated_unit_layout_valid_) {
+-#endif
+-            if constexpr (DirectTargetPc != 0u) ctx.pc = DirectTargetPc;
+-            return invoke_chained_unit(ctx, UnitIndex, shared_aot_mem);
+-        }
+-        if (generated_unit_disabled_[UnitIndex] != 0u) {
+-            // A unit can be poisoned because it contains PSP import stubs while
+-            // other exact entries in the same 16 KiB bucket remain ordinary AOT.
+-            // codegen sends known import targets straight to outer
+-            // dispatch, so for the remaining fixed targets use the exact per-PC
+-            // chain table rather than pessimistically abandoning all chaining in
+-            // the mixed bucket. Host/HLE overrides are still non-chainable there.
+-            if constexpr (DirectTargetPc != 0u) {
+-                ctx.pc = DirectTargetPc;
+-                return invoke_chained_call(ctx, shared_aot_mem);
+-            } else {
+-                return false;
+-            }
+-        }
+-        if (chain_depth_ >= chain_depth_limit_) {
+-            // The caller removed the ordinary ctx.pc=target store from the hot
+-            // path. Restore it only on the rare depth-limit unwind so the outer
+-            // dispatcher still enters the exact guest destination.
+-            if constexpr (DirectTargetPc != 0u) ctx.pc = DirectTargetPc;
+-            return false;
+-        }
+-
+-        // compile-time direct chains also carry their exact target
+-        // PC/entry id as template constants. The generated caller therefore does
+-        // not dirty AllegrexContext::pc before every successful native call; the
+-        // target PC is materialized only if chaining must unwind/fallback.
+-        //
+-        // compile-time direct chains no longer load the global PSP
+-        // thread generation before and after every native unit call.  The only
+-        // safe point able to switch PSP ownership while generated frames remain
+-        // nested is run_starvation_boundary(), which raises one Runtime-local
+-        // invalidation flag.  All active direct ancestors see that same hot
+-        // byte and unwind. This replaces two process-global 64-bit loads on
+-        // every fixed cross-unit transfer with one normally-false local load.
+-        struct DepthGuard {
+-            std::uint32_t &depth;
+-            explicit DepthGuard(std::uint32_t &value) : depth(value) { ++depth; }
+-            ~DepthGuard() { --depth; }
+-        } guard(chain_depth_);
+         if constexpr (DirectEntryId != 0u &&
+                       std::is_invocable_v<decltype(Function), Runtime &, AllegrexContext &, std::uint16_t,
+                                           GuestMemory::AotFastView &>) {
+-            if (shared_aot_mem != nullptr) {
+-                Function(*this, ctx, DirectEntryId, *shared_aot_mem);
+-            } else {
+-                auto local_aot_mem = memory_.aot_fast_view();
+-                Function(*this, ctx, DirectEntryId, local_aot_mem);
+-            }
+-        } else if constexpr (DirectEntryId != 0u &&
+-                             std::is_invocable_v<decltype(Function), Runtime &, AllegrexContext &, std::uint16_t>) {
+-            Function(*this, ctx, DirectEntryId);
++            return invoke_chained_direct_fast(Function, UnitIndex, DirectEntryId, DirectTargetPc, ctx, shared_aot_mem);
+         } else {
+-            Function(*this, ctx);
+-        }
+-#if !defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
+-        if (track_dispatch_counters_) {
+-            ++chained_dispatches_;
+-            ++dispatch_work_count_;
+-        }
+-#endif
+-
+-        // A scheduler boundary in any descendant switched PSP ownership.
+-        // Unwind every still-live native caller without touching another global
+-        // generation counter or scheduling from stale guest registers.
+-        if (chain_context_invalidated_) {
+-            const std::uint64_t interval = g_runtime_starvation_interval_fast;
+-            if (interval != 0u) ++dispatches_since_import_;
+-            return false;
++            if constexpr (DirectTargetPc != 0u) ctx.pc = DirectTargetPc;
++            return invoke_chained_unit(ctx, UnitIndex, shared_aot_mem);
+         }
+-
+-        const std::uint64_t starvation_interval = g_runtime_starvation_interval_fast;
+-        if (starvation_interval == 0u) return true;
+-        if (++dispatches_since_import_ < starvation_interval) return true;
+-        return run_starvation_boundary(ctx);
+     }
+ 
+     void register_generated_unit(std::uint32_t unit_index, std::uint32_t unit_address,
 diff --git a/src/decoder.cpp b/src/decoder.cpp
 index 8a11aff..af88e28 100644
 --- a/src/decoder.cpp
@@ -250,6 +369,131 @@ index 92585ef..d86fc10 100644
      if (!memory.contains(addr, sizeof(ModuleInfo32))) return std::nullopt;
  
      char name[28]{};
+diff --git a/src/program_analysis.cpp b/src/program_analysis.cpp
+index 6442e69..6ec1784 100644
+--- a/src/program_analysis.cpp
++++ b/src/program_analysis.cpp
+@@ -14,16 +14,42 @@ namespace {
+ 
+ std::vector<ExecutableRange> executable_ranges_for(const Elf32Image &elf, std::uint32_t load_base) {
+     std::vector<ExecutableRange> ranges;
+-    for (std::size_t i = 0; i < elf.segments().size(); ++i) {
+-        const auto &segment = elf.segments()[i];
+-        if (segment.type != 1u || (segment.flags & 1u) == 0u || segment.file_size == 0u) continue;
+-        const std::uint32_t start = elf.segment_runtime_address(i, load_base);
+-        const std::uint64_t end64 = static_cast<std::uint64_t>(start) + segment.file_size;
++    // Prefer exact SHF_ALLOC | SHF_EXECINSTR PROGBITS sections when present so PRX
++    // binaries that pack .text + .rodata + .data into one rwx PT_LOAD segment do not
++    // waste codegen/compile time translating read-only data tables as instructions.
++    constexpr std::uint32_t kShtProgbits = 1u;
++    constexpr std::uint32_t kShfAllocExec = 0x2u | 0x4u;
++    for (const auto &section : elf.sections()) {
++        if (section.type != kShtProgbits || (section.flags & kShfAllocExec) != kShfAllocExec ||
++            section.size == 0u) {
++            continue;
++        }
++        const std::uint32_t start = elf.section_runtime_address(section, load_base);
++        const std::uint64_t end64 = static_cast<std::uint64_t>(start) + section.size;
+         if (end64 > std::numeric_limits<std::uint32_t>::max()) continue;
+         ranges.push_back({start, static_cast<std::uint32_t>(end64)});
+     }
++    if (ranges.empty()) {
++        for (std::size_t i = 0; i < elf.segments().size(); ++i) {
++            const auto &segment = elf.segments()[i];
++            if (segment.type != 1u || (segment.flags & 1u) == 0u || segment.file_size == 0u) continue;
++            const std::uint32_t start = elf.segment_runtime_address(i, load_base);
++            const std::uint64_t end64 = static_cast<std::uint64_t>(start) + segment.file_size;
++            if (end64 > std::numeric_limits<std::uint32_t>::max()) continue;
++            ranges.push_back({start, static_cast<std::uint32_t>(end64)});
++        }
++    }
+     std::sort(ranges.begin(), ranges.end(), [](const auto &a, const auto &b) { return a.start < b.start; });
+-    return ranges;
++    std::vector<ExecutableRange> merged;
++    merged.reserve(ranges.size());
++    for (const auto &r : ranges) {
++        if (!merged.empty() && r.start <= merged.back().end) {
++            merged.back().end = std::max(merged.back().end, r.end);
++        } else {
++            merged.push_back(r);
++        }
++    }
++    return merged;
+ }
+ 
+ std::uint32_t direct_jump_target(std::uint32_t pc, const DecodedInstruction &decoded) {
+diff --git a/src/runtime.cpp b/src/runtime.cpp
+index c4c9d99..23eb176 100644
+--- a/src/runtime.cpp
++++ b/src/runtime.cpp
+@@ -286,6 +286,55 @@ bool Runtime::invoke_chained_call(AllegrexContext &ctx, GuestMemory::AotFastView
+     return account_dispatch_work(ctx, true);
+ }
+ 
++bool Runtime::invoke_chained_direct_fast(RecompiledEntryFunction fn, std::uint32_t unit_index,
++                                         std::uint16_t direct_entry_id, std::uint32_t direct_target_pc,
++                                         AllegrexContext &ctx, GuestMemory::AotFastView *shared_aot_mem) {
++    if (g_runtime_chain_observers_active || unit_index >= kGeneratedUnitFastCapacity ||
++        !generated_unit_layout_valid_ || fn == nullptr) {
++        if (direct_target_pc != 0u) ctx.pc = direct_target_pc;
++        return invoke_chained_unit(ctx, unit_index, shared_aot_mem);
++    }
++    if (generated_unit_disabled_[unit_index] != 0u) {
++        if (direct_target_pc != 0u) {
++            ctx.pc = direct_target_pc;
++            return invoke_chained_call(ctx, shared_aot_mem);
++        }
++        return false;
++    }
++    if (chain_depth_ >= chain_depth_limit_) {
++        if (direct_target_pc != 0u) ctx.pc = direct_target_pc;
++        return false;
++    }
++
++    struct DepthGuard {
++        std::uint32_t &depth;
++        explicit DepthGuard(std::uint32_t &value) : depth(value) { ++depth; }
++        ~DepthGuard() { --depth; }
++    } guard(chain_depth_);
++
++    if (shared_aot_mem != nullptr) {
++        fn(*this, ctx, direct_entry_id, *shared_aot_mem);
++    } else {
++        auto local_aot_mem = memory_.aot_fast_view();
++        fn(*this, ctx, direct_entry_id, local_aot_mem);
++    }
++    if (track_dispatch_counters_) {
++        ++chained_dispatches_;
++        ++dispatch_work_count_;
++    }
++
++    if (chain_context_invalidated_) {
++        const std::uint64_t interval = g_runtime_starvation_interval_fast;
++        if (interval != 0u) ++dispatches_since_import_;
++        return false;
++    }
++
++    const std::uint64_t starvation_interval = g_runtime_starvation_interval_fast;
++    if (starvation_interval == 0u) return true;
++    if (++dispatches_since_import_ < starvation_interval) return true;
++    return run_starvation_boundary(ctx);
++}
++
+ bool Runtime::invoke_chained_unit(AllegrexContext &ctx, std::uint32_t unit_index,
+                                   GuestMemory::AotFastView *shared_aot_mem) {
+ #if !defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
+@@ -1098,6 +1147,11 @@ void Runtime::unsupported(std::uint32_t pc, std::uint32_t instruction, const std
+     stop("Unsupported Allegrex instruction " + hex32(instruction) + " at " + hex32(pc) + ": " + reason);
+ }
+ 
++void Runtime::unsupported(std::uint32_t pc, std::uint32_t instruction, const char *reason) {
++    stop("Unsupported Allegrex instruction " + hex32(instruction) + " at " + hex32(pc) + ": " +
++         (reason != nullptr ? reason : ""));
++}
++
+ void Runtime::arithmetic_overflow(std::uint32_t pc, std::uint32_t instruction) {
+     stop("Allegrex arithmetic overflow for " + hex32(instruction) + " at " + hex32(pc));
+ }
 diff --git a/tests/test_main.cpp b/tests/test_main.cpp
 index 79d190a..48419aa 100644
 --- a/tests/test_main.cpp

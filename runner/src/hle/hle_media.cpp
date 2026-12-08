@@ -909,8 +909,7 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
     }
     if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
     if (options.filter_set) {
-        init_opts.filter = options.filter_linear ? platform::ScaleFilter::Linear
-                                                 : platform::ScaleFilter::Nearest;
+        init_opts.filter = options.filter;
     }
     if (options.volume_set) {
         init_opts.volume = platform::clamp_volume(options.volume);

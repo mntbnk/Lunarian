@@ -180,6 +180,77 @@ void test_player_lifecycle_and_eof() {
     require(player.status() == ff4_runner::movie::psmf_status::kNone, "destroy status not NONE");
 }
 
+void test_psmf_video_burst_does_not_starve_audio() {
+    // Construct a 7-pack PSMF where packs 0..5 contain ONLY video (filling video_queue_ past 4 frames)
+    // and pack 6 carries an ATRAC3+ audio packet. get_audio_data() MUST demux through the video burst
+    // instead of starving audio when video_queue_.size() >= 4.
+    constexpr std::size_t kPacks = 7u;
+    std::vector<std::uint8_t> file(0x800u * (1u + kPacks), 0u);
+    std::memcpy(file.data(), "PSMF0015", 8u);
+    put_be32(file.data() + 0x08u, 0x800u);
+    put_be32(file.data() + 0x0Cu, static_cast<std::uint32_t>(0x800u * kPacks));
+    put_ts6(file.data() + 0x54u, 90000u);
+    put_ts6(file.data() + 0x5Au, 270000u);
+
+    const std::uint8_t vid_payload[] = {
+        0x00u, 0x00u, 0x00u, 0x01u, 0x09u, 0x10u, 0xAAu, 0xBBu,
+        0x00u, 0x00u, 0x00u, 0x01u, 0x09u, 0x30u, 0xCCu, 0xDDu,
+    };
+    for (std::size_t p = 0u; p < 6u; ++p) {
+        std::uint8_t *pack = file.data() + 0x800u * (1u + p);
+        pack[0] = 0x00u; pack[1] = 0x00u; pack[2] = 0x01u; pack[3] = 0xBAu;
+        pack[13] = 0xF8u;
+        std::size_t off = 14u;
+        pack[off + 0u] = 0x00u; pack[off + 1u] = 0x00u; pack[off + 2u] = 0x01u; pack[off + 3u] = 0xE0u;
+        put_be16(pack + off + 4u, static_cast<std::uint16_t>(8u + sizeof(vid_payload)));
+        pack[off + 6u] = 0x80u;
+        pack[off + 7u] = 0x80u;
+        pack[off + 8u] = 5u;
+        put_pes_pts(pack + off + 9u, 90000u + p * 6006u);
+        std::memcpy(pack + off + 14u, vid_payload, sizeof(vid_payload));
+    }
+    // Pack 6: audio packet
+    {
+        std::uint8_t *pack = file.data() + 0x800u * 7u;
+        pack[0] = 0x00u; pack[1] = 0x00u; pack[2] = 0x01u; pack[3] = 0xBAu;
+        pack[13] = 0xF8u;
+        const std::uint8_t aud_payload[] = {
+            0x00u, 0x00u, 0x00u, 0x00u,
+            0x0Fu, 0xD0u, 0x08u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+            0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u, 0x77u, 0x88u,
+        };
+        std::size_t off = 14u;
+        pack[off + 0u] = 0x00u; pack[off + 1u] = 0x00u; pack[off + 2u] = 0x01u; pack[off + 3u] = 0xBDu;
+        put_be16(pack + off + 4u, static_cast<std::uint16_t>(8u + sizeof(aud_payload)));
+        pack[off + 6u] = 0x80u;
+        pack[off + 7u] = 0x80u;
+        pack[off + 8u] = 5u;
+        put_pes_pts(pack + off + 9u, 90000u);
+        std::memcpy(pack + off + 14u, aud_payload, sizeof(aud_payload));
+    }
+
+    auto reader = [&file](std::uint64_t off, std::span<std::uint8_t> out) -> std::size_t {
+        if (off >= file.size()) return 0u;
+        const std::size_t n = std::min<std::size_t>(out.size(), file.size() - static_cast<std::size_t>(off));
+        std::memcpy(out.data(), file.data() + off, n);
+        return n;
+    };
+
+    ff4_runner::movie::PsmfPlayer player;
+    player.create();
+    require(player.set_psmf(reader, file.size()), "burst set_psmf failed");
+    require(player.start(0u, 0u), "burst start failed");
+
+    std::array<std::int16_t, ff4_runner::movie::kAtracFrameSamples * 2u> pcm{};
+    require(player.get_audio_data(pcm.data()), "video burst starved audio_queue_");
+    require(player.audio_frames_delivered() == 1u, "expected 1 delivered audio frame");
+
+    // Restarting the player must cleanly reset delivered counters
+    player.stop();
+    require(player.audio_frames_delivered() == 0u && player.video_frames_delivered() == 0u,
+            "stop/reset_stream_state did not reset delivered frame counters");
+}
+
 } // namespace
 
 int main() {
@@ -187,6 +258,7 @@ int main() {
         test_header_and_demuxer();
         test_nv12_conversion();
         test_player_lifecycle_and_eof();
+        test_psmf_video_burst_does_not_starve_audio();
         std::cout << "All PSMF movie unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

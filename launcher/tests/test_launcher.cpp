@@ -123,6 +123,21 @@ void test_settings_and_render() {
     ff4_launcher::LauncherModel model{};
     model.paths.ini_path.clear(); // in-memory test
     model.screen = ff4_launcher::LauncherScreen::Settings;
+    model.settings_tab = ff4_launcher::SettingsTab::Display;
+    // Scale cycles 2 -> 3 -> 4 -> 1440p -> 4K; Filter cycles SharpBilinear -> Linear -> Nearest -> SharpBilinear
+    ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    require(model.opts.scale == ff4_runner::platform::kWindowScale1440p, "launcher scale -> 1440p failed");
+    ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    require(model.opts.scale == ff4_runner::platform::kWindowScale4K, "launcher scale -> 4K failed");
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    require(model.opts.filter == ff4_runner::platform::ScaleFilter::Linear, "launcher filter -> Linear failed");
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    require(model.opts.filter == ff4_runner::platform::ScaleFilter::Nearest, "launcher filter -> Nearest failed");
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    require(model.opts.filter == ff4_runner::platform::ScaleFilter::SharpBilinear, "launcher filter -> SharpBilinear failed");
+
     model.settings_tab = ff4_launcher::SettingsTab::Enhancements;
 
     ff4_launcher::adjust_setting_row(model, 0, 1, true); // Fast-Forward -> 2x
@@ -193,6 +208,28 @@ void test_compile_workers_and_safe_resume() {
     // Changing compiler flags invalidates stamp and removes stale .o
     require(!ff4_launcher::check_and_update_compile_stamp(tmp, "sig-v2"), "changed stamp should return false");
     require(!std::filesystem::exists(obj), "changed stamp must clear stale .o");
+
+    // Unity batch planner: deterministic size-balanced LPT partitioning & member mtime check
+    std::vector<std::filesystem::path> fake_units;
+    for (int i = 0; i < 40; ++i) {
+        const auto p = tmp / ("generated_unit_" + std::to_string(i) + ".cpp");
+        std::ofstream(p, std::ios::binary) << std::string(static_cast<std::size_t>((i + 1) * 100), 'a');
+        fake_units.push_back(p);
+    }
+    const auto batches = ff4_launcher::plan_unity_batches(fake_units, 16u);
+    require(batches.size() == 16u, "expected 16 unity batches for 40 units / 16 workers");
+    std::size_t total_members = 0u;
+    for (const auto &b : batches) {
+        require(!b.empty(), "every unity batch must be non-empty");
+        total_members += b.size();
+    }
+    require(total_members == fake_units.size(), "unity batch planner must include every unit exactly once");
+    const auto u0 = tmp / "unity_00.cpp";
+    const auto u0_obj = tmp / "unity_00.o";
+    { std::ofstream(u0, std::ios::binary) << "#include \"x.cpp\"\n"; }
+    { std::ofstream(u0_obj, std::ios::binary) << "OBJ"; }
+    require(ff4_launcher::is_unity_batch_up_to_date(u0, batches[0], u0_obj),
+            "unity batch should be up-to-date when .o is newer than wrapper and all members");
 
     std::filesystem::remove_all(tmp, ec);
 }

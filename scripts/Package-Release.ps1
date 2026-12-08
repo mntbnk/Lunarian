@@ -141,7 +141,7 @@ In-Game Controls
 ----------------
 - R3 (Right Stick Click) / F10 : Open translucent PSP System Menu (Display, Audio, Boosts, Saves)
 - F11 / Alt+Enter              : Toggle Borderless Fullscreen
-- F3                           : Toggle Fast-Forward (2x / 4x / Uncapped)
+- F3                           : Cycle Speed (1x -> 2x -> 4x -> 1x)
 - F12                          : Save Screenshot
 - Supports XInput controllers and keyboard (Arrows/WASD, Z/Enter, X/Backspace)
 

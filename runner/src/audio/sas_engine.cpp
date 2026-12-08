@@ -11,6 +11,17 @@ namespace {
 
 constexpr std::int32_t kVagPredA[5] = {0, 60, 115, 98, 122};
 constexpr std::int32_t kVagPredB[5] = {0, 0, -52, -55, -60};
+constexpr std::uint32_t kDeclickFrames = 32u; // ~0.72 ms click-free tail on abrupt voice cut/restart
+
+void arm_voice_declick(SasEngine::Voice &v) noexcept {
+    if (v.playing && (v.last_dry_l != 0 || v.last_dry_r != 0)) {
+        v.declick_l = v.last_dry_l;
+        v.declick_r = v.last_dry_r;
+        v.declick_rem = kDeclickFrames;
+        v.last_dry_l = 0;
+        v.last_dry_r = 0;
+    }
+}
 
 [[nodiscard]] std::int16_t clamp16(std::int64_t value) noexcept {
     return static_cast<std::int16_t>(std::clamp<std::int64_t>(value, -32768, 32767));
@@ -73,6 +84,7 @@ std::uint32_t SasEngine::set_voice_vag(std::uint32_t voice, std::uint32_t addr, 
     if (addr != 0u && (bytes == 0u || (bytes & 15u) != 0u)) return sas_error::kInvalidParam;
     Voice &v = voices_[voice];
     if (addr == 0u || bytes < 16u) {
+        arm_voice_declick(v);
         v.kind = SourceKind::None;
         v.address = 0u;
         v.size = 0u;
@@ -82,6 +94,7 @@ std::uint32_t SasEngine::set_voice_vag(std::uint32_t voice, std::uint32_t addr, 
     if (v.kind == SourceKind::Vag && v.address == addr && v.size == bytes && v.vag_loop == loop) {
         return 0u;
     }
+    arm_voice_declick(v);
     v.kind = SourceKind::Vag;
     v.address = addr;
     v.size = bytes;
@@ -109,6 +122,7 @@ std::uint32_t SasEngine::set_voice_pcm(std::uint32_t voice, std::uint32_t addr, 
     if (loop_start >= static_cast<std::int32_t>(samples)) return sas_error::kInvalidLoop;
     Voice &v = voices_[voice];
     if (addr == 0u || samples == 0u) {
+        arm_voice_declick(v);
         v.kind = SourceKind::None;
         v.address = 0u;
         v.size = 0u;
@@ -118,6 +132,7 @@ std::uint32_t SasEngine::set_voice_pcm(std::uint32_t voice, std::uint32_t addr, 
     if (v.kind == SourceKind::Pcm && v.address == addr && v.size == samples && v.loop_start == loop_start) {
         return 0u;
     }
+    arm_voice_declick(v);
     v.kind = SourceKind::Pcm;
     v.address = addr;
     v.size = samples;
@@ -220,6 +235,7 @@ std::uint32_t SasEngine::key_on(std::uint32_t voice) {
     Voice &v = voices_[voice];
     if (v.paused || v.keyed) return sas_error::kInvalidKeyState;
     if (v.kind == SourceKind::None) return 0u;
+    arm_voice_declick(v);
 
     v.block_offset = 0u;
     v.loop_offset = 0u;
@@ -253,6 +269,7 @@ std::uint32_t SasEngine::key_off(std::uint32_t voice) {
         if (v.envelope_explicit && v.envelope.status().phase != ff4::SasEnvelope::Phase::off) {
             v.envelope.key_off();
         } else {
+            arm_voice_declick(v);
             finish_voice(v);
         }
     }
@@ -290,6 +307,8 @@ std::uint32_t SasEngine::envelope_height(std::uint32_t voice) const noexcept {
 void SasEngine::finish_voice(Voice &v) noexcept {
     v.playing = false;
     v.keyed = false;
+    v.last_dry_l = 0;
+    v.last_dry_r = 0;
     v.envelope.end();
 }
 
@@ -415,6 +434,15 @@ std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t ou
 
     for (std::uint32_t vi = 0u; vi < max_voices_; ++vi) {
         Voice &v = voices_[vi];
+        if (v.declick_rem > 0u && !v.paused) {
+            const std::uint32_t n = std::min<std::uint32_t>(frames, v.declick_rem);
+            for (std::uint32_t f = 0u; f < n; ++f) {
+                const std::int64_t rem = static_cast<std::int64_t>(v.declick_rem);
+                buses[0][f] += (static_cast<std::int64_t>(v.declick_l) * rem) / kDeclickFrames;
+                buses[1][f] += (static_cast<std::int64_t>(v.declick_r) * rem) / kDeclickFrames;
+                --v.declick_rem;
+            }
+        }
         if (!v.playing || v.paused) continue;
 
         for (std::uint32_t f = 0u; f < frames; ++f) {
@@ -458,8 +486,12 @@ std::uint32_t SasEngine::render(psprecomp::GuestMemory &memory, std::uint32_t ou
             const std::int64_t env_q15 = (static_cast<std::int64_t>(height) + 0x4000) >> 15;
             const std::int64_t enveloped = (static_cast<std::int64_t>(sample) * env_q15 + 0x4000) >> 15;
 
-            buses[0][f] += (enveloped * v.vol_left) >> 12;
-            buses[1][f] += (enveloped * v.vol_right) >> 12;
+            const std::int64_t dry_l = (enveloped * v.vol_left) >> 12;
+            const std::int64_t dry_r = (enveloped * v.vol_right) >> 12;
+            v.last_dry_l = static_cast<std::int32_t>(std::clamp<std::int64_t>(dry_l, -65536, 65536));
+            v.last_dry_r = static_cast<std::int32_t>(std::clamp<std::int64_t>(dry_r, -65536, 65536));
+            buses[0][f] += dry_l;
+            buses[1][f] += dry_r;
             buses[2][f] += enveloped * v.send_left;
             buses[3][f] += enveloped * v.send_right;
 

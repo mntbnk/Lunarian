@@ -84,7 +84,7 @@ struct MediaOptions {
     bool windowed{false};
     std::uint32_t window_scale{2u};
     bool window_scale_set{false};
-    bool filter_linear{false};
+    platform::ScaleFilter filter{platform::ScaleFilter::SharpBilinear};
     bool filter_set{false};
     std::int32_t volume{100};
     bool volume_set{false};

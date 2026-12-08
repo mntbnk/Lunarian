@@ -11,6 +11,17 @@ namespace ff4_runner::platform {
 enum class ScaleFilter : std::uint8_t {
     Nearest = 0,
     Linear = 1,
+    SharpBilinear = 2,
+};
+
+inline constexpr std::uint32_t kMinWindowScale = 1u;
+inline constexpr std::uint32_t kMaxWindowScale = 6u;
+inline constexpr std::uint32_t kWindowScale1440p = 5u;
+inline constexpr std::uint32_t kWindowScale4K = 6u;
+
+struct WindowDimensions {
+    std::uint32_t width{960u};
+    std::uint32_t height{544u};
 };
 
 enum class EmulationSpeed : std::uint8_t {
@@ -31,9 +42,9 @@ enum class RewardMultiplier : std::uint8_t {
 // Host-side options live-editable from the Win32 menu bar, hotkeys, and R3 overlay menu.
 struct HostOptions {
     // [Display]
-    std::uint32_t scale{2u}; // 1..4
+    std::uint32_t scale{2u}; // 1..4 = 1x..4x, 5 = 1440p (2560x1440), 6 = 4K (3840x2160)
     bool fullscreen{false};
-    ScaleFilter filter{ScaleFilter::Nearest};
+    ScaleFilter filter{ScaleFilter::SharpBilinear};
     bool show_fps{true};
 
     // [Audio]
@@ -62,10 +73,19 @@ struct HostOptions {
 };
 
 [[nodiscard]] std::uint32_t clamp_window_scale(std::uint32_t scale) noexcept;
+[[nodiscard]] WindowDimensions window_scale_dimensions(std::uint32_t scale) noexcept;
+[[nodiscard]] const char *window_scale_label(std::uint32_t scale) noexcept;
+[[nodiscard]] const char *window_scale_short_label(std::uint32_t scale) noexcept;
+[[nodiscard]] const char *window_scale_ini_value(std::uint32_t scale) noexcept;
+[[nodiscard]] bool parse_window_scale(const std::string &text, std::uint32_t &out) noexcept;
 [[nodiscard]] std::int32_t clamp_volume(std::int32_t volume) noexcept;
 [[nodiscard]] const char *scale_filter_name(ScaleFilter filter) noexcept;
+[[nodiscard]] const char *scale_filter_label(ScaleFilter filter) noexcept;
+[[nodiscard]] bool parse_scale_filter(const std::string &text, ScaleFilter &out) noexcept;
+[[nodiscard]] ScaleFilter step_scale_filter(ScaleFilter current, int dir) noexcept;
 [[nodiscard]] const char *emulation_speed_label(EmulationSpeed speed) noexcept;
 [[nodiscard]] const char *emulation_speed_ini_value(EmulationSpeed speed) noexcept;
+[[nodiscard]] EmulationSpeed cycle_emulation_speed(EmulationSpeed current) noexcept;
 [[nodiscard]] bool parse_emulation_speed(const std::string &text, EmulationSpeed &out) noexcept;
 [[nodiscard]] const char *reward_multiplier_label(RewardMultiplier mult) noexcept;
 [[nodiscard]] const char *reward_multiplier_ini_value(RewardMultiplier mult) noexcept;
