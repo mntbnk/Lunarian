@@ -15,6 +15,15 @@
 
 namespace ff4_runner::gpu {
 
+class D3D11GeBackend;
+
+struct ScreenVertex {
+    float x{}, y{}, z{}, inv_w{1.0f};
+    float u{}, v{};
+    std::uint32_t color{0xFFFFFFFFu}; // 0xAABBGGRR (primary color)
+    std::uint32_t spec{0x00000000u};  // 0x00BBGGRR (separate specular color)
+};
+
 struct GeStats {
     std::uint64_t lists_processed{};
     std::uint64_t primitives{};
@@ -180,6 +189,9 @@ struct GeContext {
     };
     std::unordered_map<TexCacheKey, CachedTexture, TexCacheHash> texture_cache;
 
+    // Optional hardware D3D11 rasterizer back-end (null in 1x software/unit-test mode).
+    D3D11GeBackend *hw_backend{nullptr};
+
     GeStats stats{};
 
     GeContext() { regs[0x10] = 0x10080000u; }
@@ -245,5 +257,11 @@ void execute_block_transfer(psprecomp::GuestMemory &memory, GeContext &ge, std::
 
 // Evaluates a GE BBOX (0x07) visibility test, advancing VADDR/IADDR and updating ge.bbox_visible.
 void evaluate_bounding_box(const psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t count);
+
+// Resolves and validates the currently bound CPU-decoded texture in `ge.texture_cache`,
+// returning its cache key and raw content hash for GPU texture upload caching.
+const GeContext::CachedTexture *resolve_cached_texture_for_hw(const psprecomp::GuestMemory &memory,
+                                                              GeContext &ge,
+                                                              GeContext::TexCacheKey &out_key);
 
 } // namespace ff4_runner::gpu

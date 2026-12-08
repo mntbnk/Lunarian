@@ -117,7 +117,7 @@ constexpr std::uint32_t rgba_pack(std::uint8_t r, std::uint8_t g, std::uint8_t b
            (static_cast<std::uint32_t>(b) << 16u) | (static_cast<std::uint32_t>(a) << 24u);
 }
 
-inline std::uint32_t blend_pixel(std::uint32_t dst, std::uint32_t src) noexcept {
+inline std::uint32_t blend_pixel(std::uint32_t dst, std::uint32_t src, bool preserve_alpha) noexcept {
     const std::uint32_t a = (src >> 24u) & 0xFFu;
     if (a == 0u) return dst;
     if (a == 255u) return src | 0xFF000000u;
@@ -128,10 +128,20 @@ inline std::uint32_t blend_pixel(std::uint32_t dst, std::uint32_t src) noexcept 
     const std::uint32_t dr = dst & 0xFFu;
     const std::uint32_t dg = (dst >> 8u) & 0xFFu;
     const std::uint32_t db = (dst >> 16u) & 0xFFu;
-    const std::uint32_t r = (sr * a + dr * inv + 127u) / 255u;
-    const std::uint32_t g = (sg * a + dg * inv + 127u) / 255u;
-    const std::uint32_t b = (sb * a + db * inv + 127u) / 255u;
-    return 0xFF000000u | r | (g << 8u) | (b << 16u);
+    if (!preserve_alpha) {
+        const std::uint32_t r = (sr * a + dr * inv + 127u) / 255u;
+        const std::uint32_t g = (sg * a + dg * inv + 127u) / 255u;
+        const std::uint32_t b = (sb * a + db * inv + 127u) / 255u;
+        return 0xFF000000u | r | (g << 8u) | (b << 16u);
+    }
+    const std::uint32_t da = (dst >> 24u) & 0xFFu;
+    const std::uint32_t da_inv = (da * inv + 127u) / 255u;
+    const std::uint32_t out_a = std::min<std::uint32_t>(255u, a + da_inv);
+    if (out_a == 0u) return 0u;
+    const std::uint32_t r = (sr * a + dr * da_inv + (out_a >> 1u)) / out_a;
+    const std::uint32_t g = (sg * a + dg * da_inv + (out_a >> 1u)) / out_a;
+    const std::uint32_t b = (sb * a + db * da_inv + (out_a >> 1u)) / out_a;
+    return (out_a << 24u) | std::min(r, 255u) | (std::min(g, 255u) << 8u) | (std::min(b, 255u) << 16u);
 }
 
 inline std::uint32_t lerp_color(std::uint32_t c0, std::uint32_t c1, int num, int den) noexcept {
@@ -151,12 +161,13 @@ struct Canvas {
     std::uint32_t *pixels{nullptr};
     int w{0};
     int h{0};
+    bool preserve_alpha{false};
 
     void put(int x, int y, std::uint32_t color) noexcept {
         if (x < 0 || y < 0 || x >= w || y >= h) return;
         std::uint32_t &dst = pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
                                     static_cast<std::size_t>(x)];
-        dst = blend_pixel(dst, color);
+        dst = blend_pixel(dst, color, preserve_alpha);
     }
 
     void fill_rect(int x, int y, int rw, int rh, std::uint32_t color) noexcept {
@@ -168,7 +179,7 @@ struct Canvas {
         for (int py = y0; py < y1; ++py) {
             std::uint32_t *row = pixels + static_cast<std::size_t>(py) * static_cast<std::size_t>(w);
             for (int px = x0; px < x1; ++px) {
-                row[px] = blend_pixel(row[px], color);
+                row[px] = blend_pixel(row[px], color, preserve_alpha);
             }
         }
     }
@@ -184,7 +195,7 @@ struct Canvas {
             const std::uint32_t c = lerp_color(top, bottom, py - y, span);
             std::uint32_t *row = pixels + static_cast<std::size_t>(py) * static_cast<std::size_t>(w);
             for (int px = x0; px < x1; ++px) {
-                row[px] = blend_pixel(row[px], c);
+                row[px] = blend_pixel(row[px], c, preserve_alpha);
             }
         }
     }
@@ -201,7 +212,7 @@ struct Canvas {
             for (int py = y0; py < y1; ++py) {
                 std::uint32_t &dst = pixels[static_cast<std::size_t>(py) * static_cast<std::size_t>(w) +
                                             static_cast<std::size_t>(px)];
-                dst = blend_pixel(dst, c);
+                dst = blend_pixel(dst, c, preserve_alpha);
             }
         }
     }
@@ -339,7 +350,7 @@ void OverlayMenu::set_tab(OverlayTab tab) noexcept {
 std::uint32_t OverlayMenu::item_count(OverlayTab tab) const noexcept {
     switch (tab) {
     case OverlayTab::Display:
-        return 4u; // Fullscreen, Filter, Window Scale, Show FPS
+        return 5u; // Fullscreen, Internal Resolution, Filter, Window Scale, Show FPS
     case OverlayTab::Audio:
         return 2u; // Master Volume, Mute
     case OverlayTab::Boosts:
@@ -405,12 +416,18 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.persistent_changed = true;
             res.fullscreen_changed = true;
             break;
-        case 1u: // Filter (Nearest / Sharp AA / Linear)
+        case 1u: // Internal Resolution (1x, 2x, 3x, 4x, 5x, 8x)
+            opts.internal_scale = step_internal_scale(opts.internal_scale, dir);
+            res.options_changed = true;
+            res.persistent_changed = true;
+            res.internal_scale_changed = true;
+            break;
+        case 2u: // Filter (Nearest / Sharp AA / Linear)
             opts.filter = step_scale_filter(opts.filter, dir);
             res.options_changed = true;
             res.persistent_changed = true;
             break;
-        case 2u: { // Window Scale (1x..4x, 1440p, 4K)
+        case 3u: { // Window Scale (1x..4x, 1440p, 4K)
             int s = static_cast<int>(clamp_window_scale(opts.scale));
             if (left) {
                 s = (s <= static_cast<int>(kMinWindowScale)) ? static_cast<int>(kMaxWindowScale) : (s - 1);
@@ -427,7 +444,7 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
             res.scale_changed = true;
             break;
         }
-        case 3u: // Show FPS
+        case 4u: // Show FPS
             opts.show_fps = !opts.show_fps;
             res.options_changed = true;
             res.persistent_changed = true;
@@ -514,11 +531,13 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
         case 3u: { // Reset to Authentic PSP Defaults
             const bool prev_fs = opts.fullscreen;
             const std::uint32_t prev_scale = opts.scale;
+            const std::uint32_t prev_isc = opts.internal_scale;
             opts.reset_authentic_defaults();
             res.options_changed = true;
             res.persistent_changed = true;
             res.fullscreen_changed = (opts.fullscreen != prev_fs);
             res.scale_changed = (opts.scale != prev_scale);
+            res.internal_scale_changed = (opts.internal_scale != prev_isc);
             res.toast_message = "Restored authentic PSP defaults";
             break;
         }
@@ -542,15 +561,15 @@ OverlayStepResult OverlayMenu::handle_input(std::uint32_t input_mask, HostOption
     return res;
 }
 
-void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
+void render_overlay_impl(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
                          const OverlayMenu &menu, const HostOptions &opts,
-                         const OverlayStatus &status) {
+                         const OverlayStatus &status, bool preserve_alpha) {
     if (width < 320u || height < 200u ||
         rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
         return;
     }
 
-    Canvas cv{rgba.data(), static_cast<int>(width), static_cast<int>(height)};
+    Canvas cv{rgba.data(), static_cast<int>(width), static_cast<int>(height), preserve_alpha};
 
     // 1. Dimmed midnight game backdrop
     cv.fill_vgrad(0, 0, cv.w, cv.h, rgba_pack(4, 9, 24, 152), rgba_pack(2, 5, 16, 178));
@@ -716,14 +735,16 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
 
     switch (menu.active_tab()) {
     case OverlayTab::Display: {
+        const std::string iscale_str = std::string("< ") + internal_scale_label(opts.internal_scale) + " >";
         const std::string scale_str = std::string("< ") + window_scale_label(opts.scale) + " >";
         const std::string filter_str = std::string("< ") + scale_filter_label(opts.filter) + " >";
         draw_row_shell(0, "Fullscreen", opts.fullscreen ? "< On >" : "< Off >", opts.fullscreen,
                        false, 0);
-        draw_row_shell(1, "Scale Filter", filter_str, opts.filter == ScaleFilter::SharpBilinear,
+        draw_row_shell(1, "Internal Res", iscale_str, opts.internal_scale > 1u, false, 0);
+        draw_row_shell(2, "Scale Filter", filter_str, opts.filter == ScaleFilter::SharpBilinear,
                        false, 0);
-        draw_row_shell(2, "Window Scale", scale_str, false, false, 0);
-        draw_row_shell(3, "Show FPS", opts.show_fps ? "< On >" : "< Off >", false, false, 0);
+        draw_row_shell(3, "Window Scale", scale_str, false, false, 0);
+        draw_row_shell(4, "Show FPS", opts.show_fps ? "< On >" : "< Off >", false, false, 0);
         break;
     }
     case OverlayTab::Audio: {
@@ -778,6 +799,19 @@ void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, 
         (!status.status_notice.empty() && menu.active_tab() == OverlayTab::System) ? col_gold
                                                                                   : col_muted;
     cv.draw_text_centered(px + 4, footer_y + 7, panel_w - 8, footer_text, footer_col);
+}
+
+void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
+                         const OverlayMenu &menu, const HostOptions &opts,
+                         const OverlayStatus &status) {
+    render_overlay_impl(rgba, width, height, menu, opts, status, false);
+}
+
+void render_overlay_layer_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
+                               const OverlayMenu &menu, const HostOptions &opts,
+                               const OverlayStatus &status) {
+    rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0u);
+    render_overlay_impl(rgba, width, height, menu, opts, status, true);
 }
 
 } // namespace ff4_runner::platform

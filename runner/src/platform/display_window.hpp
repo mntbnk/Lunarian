@@ -7,6 +7,7 @@
 #include "platform/host_options.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,10 +26,19 @@ public:
     DisplayWindow(const DisplayWindow &) = delete;
     DisplayWindow &operator=(const DisplayWindow &) = delete;
 
-    bool start(const HostOptions &initial_options, const std::string &title = "Lunarian");
+    using ExternalRepaintCallback =
+        std::function<bool(int client_w, int client_h, int dst_x, int dst_y, int dst_w, int dst_h, ScaleFilter filter)>;
+
+    bool start(const HostOptions &initial_options, const std::string &title = "Lunarian",
+               bool external_d3d11_presenter = false);
     bool start(std::uint32_t scale = 2u, const std::string &title = "Lunarian");
     void present_rgba(const std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height);
     void set_title(const std::string &title);
+
+    [[nodiscard]] void *native_hwnd() const noexcept;
+    bool get_viewport_rect(std::uint32_t src_w, std::uint32_t src_h, int &client_w, int &client_h,
+                           int &dst_x, int &dst_y, int &dst_w, int &dst_h) const noexcept;
+    void set_external_repaint_callback(ExternalRepaintCallback cb);
 
     [[nodiscard]] HostOptions options() const;
     [[nodiscard]] std::uint64_t options_version() const noexcept;

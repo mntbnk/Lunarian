@@ -243,6 +243,7 @@ void register_psmf(HleRegistrar &hle) {
             return;
         }
         if (!staging.empty()) rt.memory().copy_in(disp_buf, staging);
+        if (disp_buf != 0u) notify_ge_cpu_vram_write(disp_buf);
         rt.memory().store32(vd_ptr + 8u, pts);
         ++psmf_state().summary.video_frames;
         kernel().finish(ctx, 0u);

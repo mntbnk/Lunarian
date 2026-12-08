@@ -1,6 +1,7 @@
 // Unit tests for GE processor, software VRAM rasterizer,
 // CLUT texture decoder, CALL/RET+ORIGIN stack, stall resumption, TRXKICK,
 // and headless PNG framebuffer capture.
+#include "gpu/d3d11_ge_backend.hpp"
 #include "gpu/framebuffer_capture.hpp"
 #include "gpu/ge_processor.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -1144,6 +1145,281 @@ void test_multi_flush_vram_texture_coherency() {
             "second disjoint TEXFLUSH caused stale cached VRAM texture");
 }
 
+void test_d3d11_hires_nearest_zero_bleed_rtt_and_cpu_fallback() {
+    ff4_runner::gpu::D3D11GeBackend backend;
+    if (!backend.init(nullptr, 0, 0, 4u) || !backend.ready()) {
+        std::cout << "[test_gpu] D3D11 unavailable; skipping D3D11 hardware GE backend tests.\n";
+        return;
+    }
+
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+    ge.hw_backend = &backend;
+
+    constexpr std::uint32_t kFb0 = 0x04000000u;
+    constexpr std::uint32_t kFb1 = 0x04088000u;
+    constexpr std::uint32_t kFeedback = 0x04154000u;
+    constexpr std::uint32_t kAtlas = 0x08910000u;
+    constexpr std::uint32_t kVerts = 0x08920000u;
+    constexpr std::uint32_t kList = 0x08930000u;
+
+    // 1) Build 32x16 RGBA8888 atlas: left half (x<16) pure green, right half (x>=16) pure sand.
+    constexpr std::uint32_t kGreen = 0xFF00FF00u;
+    constexpr std::uint32_t kSand = 0xFF60C0F0u; // R=0xF0, G=0xC0, B=0x60
+    for (std::uint32_t y = 0u; y < 16u; ++y) {
+        for (std::uint32_t x = 0u; x < 32u; ++x) {
+            mem.store32(kAtlas + (y * 32u + x) * 4u, x < 16u ? kGreen : kSand);
+        }
+    }
+
+    auto put_v = [&](std::uint32_t base, std::uint16_t u, std::uint16_t v, std::int16_t x, std::int16_t y) {
+        mem.store16(base + 0u, u);
+        mem.store16(base + 2u, v);
+        mem.store16(base + 4u, static_cast<std::uint16_t>(x));
+        mem.store16(base + 6u, static_cast<std::uint16_t>(y));
+        mem.store16(base + 8u, 0u);
+    };
+    // Sprite 0: sample ONLY sand half [16..32, 0..16] into full 480x272 screen with TFLT=0/0 (NEAREST).
+    put_v(kVerts + 0u, 16u, 0u, 0, 0);
+    put_v(kVerts + 10u, 32u, 16u, 480, 272);
+    // Sprite 1: downsample kFb0 [0..480, 0..272] into kFeedback [0..256, 0..256] (RGB565).
+    put_v(kVerts + 20u, 0u, 0u, 0, 0);
+    put_v(kVerts + 30u, 480u, 272u, 256, 256);
+    // Sprite 2: full-screen clear of kFb1 (black, alpha=0).
+    put_v(kVerts + 40u, 0u, 0u, 0, 0);
+    put_v(kVerts + 50u, 0u, 0u, 480, 272);
+    // Sprite 3: sample kFeedback [0..256, 0..256] as RGB565 (tcc=1) with SRC_ALPHA blend onto kFb1.
+    put_v(kVerts + 60u, 0u, 0u, 0, 0);
+    put_v(kVerts + 70u, 256u, 256u, 480, 272);
+
+    write_words(mem, kList, {
+        // Draw sand-only half of atlas onto kFb0 with TFLT=0/0 (NEAREST).
+        ge_cmd(0x9Cu, kFb0 & 0x00FFFFFFu), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD2u, 3u), ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 1u), ge_cmd(0x21u, 0u), ge_cmd(0x22u, 0u), ge_cmd(0x23u, 0u), ge_cmd(0x24u, 0u),
+        ge_cmd(0x55u, 0xFFFFFFu), ge_cmd(0x58u, 0xFFu),
+        ge_cmd(0xA0u, kAtlas & 0x00FFFFFFu), ge_cmd(0xA8u, ((kAtlas >> 8u) & 0x0F0000u) | 32u),
+        ge_cmd(0xB8u, 0x0405u), // 32x16
+        ge_cmd(0xC2u, 0u), ge_cmd(0xC3u, 3u), ge_cmd(0xC6u, 0x0000u), ge_cmd(0xC7u, 0x0101u),
+        ge_cmd(0xC9u, 0x000100u), ge_cmd(0xCBu, 0u),
+        ge_cmd(0x12u, 0x800102u), ge_cmd(0x10u, 0x080000u),
+        ge_cmd(0x01u, kVerts & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Render kFb0 -> offscreen RTT kFeedback (256x256 RGB565).
+        ge_cmd(0x9Cu, kFeedback & 0x00FFFFFFu), ge_cmd(0x9Du, 0x040100u),
+        ge_cmd(0xD2u, 0u), ge_cmd(0xD5u, (255u << 10u) | 255u),
+        ge_cmd(0xA0u, kFb0 & 0x00FFFFFFu), ge_cmd(0xA8u, 0x040200u),
+        ge_cmd(0xB8u, 0x0909u), // 512x512
+        ge_cmd(0xC3u, 3u), ge_cmd(0xC6u, 0x0101u), ge_cmd(0xCBu, 0u),
+        ge_cmd(0x01u, (kVerts + 20u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Clear kFb1 to black (alpha=0) with CLEARMODE, then alpha-blend kFeedback (RGB565, tcc=1) onto kFb1.
+        ge_cmd(0x9Cu, kFb1 & 0x00FFFFFFu), ge_cmd(0x9Du, 0x040200u),
+        ge_cmd(0xD2u, 3u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0xD3u, 0x0701u), // CLEARMODE color+alpha+depth
+        ge_cmd(0x1Eu, 0u), ge_cmd(0x55u, 0x000000u), ge_cmd(0x58u, 0x00u),
+        ge_cmd(0x01u, (kVerts + 40u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0xD3u, 0x0000u), // CLEARMODE off
+        ge_cmd(0x1Eu, 1u), ge_cmd(0x21u, 1u), ge_cmd(0xDFu, 0x0032u), // blend ADD SRC_ALPHA INV_SRC_ALPHA
+        ge_cmd(0x55u, 0xFFFFFFu), ge_cmd(0x58u, 0xFFu),
+        ge_cmd(0xA0u, kFeedback & 0x00FFFFFFu), ge_cmd(0xA8u, 0x040100u),
+        ge_cmd(0xB8u, 0x0808u), // 256x256
+        ge_cmd(0xC3u, 0u), // RGB5650!
+        ge_cmd(0xC9u, 0x000100u), // MODULATE + TCC=1
+        ge_cmd(0xCBu, 0u),
+        ge_cmd(0x01u, (kVerts + 60u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec{};
+    exec.next_pc = kList;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec, 0u), "D3D11 GE test list failed");
+
+    // Verify 4x hi-res readback of kFb0 has exact 1920x1088 size and ZERO green atlas bleed!
+    std::vector<std::uint32_t> rgba0;
+    std::uint32_t w0 = 0u, h0 = 0u;
+    require(backend.readback_framebuffer_rgba(mem, kFb0, 512u, 3u, 480u, 272u, rgba0, w0, h0),
+            "D3D11 4x readback failed");
+    require(w0 == 1920u && h0 == 1088u && rgba0.size() == 1920u * 1088u,
+            "D3D11 4x readback dimensions mismatch");
+    for (std::uint32_t px : rgba0) {
+        const std::uint32_t r = px & 0xFFu;
+        const std::uint32_t g = (px >> 8u) & 0xFFu;
+        require(r > g + 20u, "D3D11 TFLT=0/0 NEAREST bled adjacent green tile into sand quad");
+    }
+
+    // Verify offscreen RGB565 RTT kFeedback was synced back to Guest VRAM (for CPU-copied effects like battle swirl).
+    const std::uint16_t synced_565 = mem.load16(kFeedback + (64u * 256u + 64u) * 2u);
+    require(synced_565 != 0u, "D3D11 offscreen RGB565 RTT failed to sync back to Guest VRAM");
+
+    // Verify sampling RGB565 RTT kFeedback with tcc=1 + SRC_ALPHA blend onto kFb1 produced bright sand (t.a == 1.0).
+    std::vector<std::uint32_t> rgba1;
+    std::uint32_t w1 = 0u, h1 = 0u;
+    require(backend.readback_framebuffer_rgba(mem, kFb1, 512u, 3u, 480u, 272u, rgba1, w1, h1),
+            "D3D11 RTT blended readback failed");
+    const std::uint32_t center1 = rgba1[(h1 / 2u) * w1 + (w1 / 2u)];
+    require((center1 & 0xFFu) >= 0xD0u && ((center1 >> 8u) & 0xFFu) >= 0xA0u,
+            "D3D11 RGB565 RTT alpha-blended output was black or wrong color");
+
+    // Verify CPU/PSMF VRAM write invalidates GE FBO and falls back cleanly to Guest VRAM.
+    require(backend.has_ge_framebuffer(kFb0), "kFb0 should be GE-active before CPU write");
+    mem.store32(kFb0 + (10u * 512u + 10u) * 4u, 0xFFFFFF00u);
+    backend.notify_cpu_vram_write(kFb0);
+    require(!backend.has_ge_framebuffer(kFb0), "notify_cpu_vram_write should clear GE-active flag");
+    std::vector<std::uint32_t> rgba_cpu;
+    std::uint32_t wc = 0u, hc = 0u;
+    require(backend.readback_framebuffer_rgba(mem, kFb0, 512u, 3u, 480u, 272u, rgba_cpu, wc, hc),
+            "CPU fallback readback failed");
+    require(wc == 480u && hc == 272u && rgba_cpu[10u * 480u + 10u] == 0xFFFFFF00u,
+            "CPU/PSMF VRAM fallback pixel mismatch");
+
+    ge.hw_backend = nullptr;
+    backend.shutdown();
+}
+
+void test_d3d11_blend_with_stencil_replace_and_double_alpha() {
+    ff4_runner::gpu::D3D11GeBackend backend;
+    if (!backend.init(nullptr, 0, 0, 2u) || !backend.ready()) {
+        std::cout << "[test_gpu] D3D11 unavailable; skipping D3D11 blend/stencil tests.\n";
+        return;
+    }
+
+    psprecomp::GuestMemory mem;
+    ff4_runner::gpu::GeContext ge;
+    ge.hw_backend = &backend;
+
+    constexpr std::uint32_t kFb = 0x04000000u;
+    constexpr std::uint32_t kVerts = 0x08970000u;
+    constexpr std::uint32_t kList1 = 0x08971000u;
+    constexpr std::uint32_t kList2 = 0x08972000u;
+    constexpr std::uint32_t kList3 = 0x08973000u;
+
+    // VTYPE = THROUGH (1<<23) | POS_16BIT (2<<7) | COLOR_8888 (7<<2) = 0x80011C (12B stride).
+    auto put_v = [&](std::uint32_t base, std::uint32_t color, std::uint16_t x, std::uint16_t y) {
+        mem.store32(base + 0u, color);
+        mem.store16(base + 4u, x);
+        mem.store16(base + 6u, y);
+        mem.store16(base + 8u, 0u);
+    };
+    auto put_sprite = [&](std::uint32_t idx, std::uint32_t color, std::uint16_t x0, std::uint16_t y0,
+                          std::uint16_t x1, std::uint16_t y1) {
+        put_v(kVerts + (idx * 2u) * 12u, color, x0, y0);
+        put_v(kVerts + (idx * 2u + 1u) * 12u, color, x1, y1);
+    };
+
+    // Sprites for Test 1 (opaque red with stencil REPLACE + SRC_ALPHA blend over green)
+    put_sprite(0u, 0xFF00C000u, 0u, 0u, 480u, 272u);   // full green bg
+    put_sprite(1u, 0xFF0000FFu, 0u, 0u, 240u, 272u);   // left opaque red
+    put_sprite(2u, 0xFF0000FFu, 240u, 0u, 480u, 272u); // right opaque red
+    put_sprite(3u, 0xFF00FFFFu, 0u, 0u, 480u, 272u);   // full yellow (stencil EQUAL test)
+    // Sprites for Test 2 (2*SRC_ALPHA / 1-2*SRC_ALPHA)
+    put_sprite(4u, 0x80FF0000u, 0u, 0u, 240u, 272u);   // left blue a=0x80 -> 100% opaque
+    put_sprite(5u, 0x40FF0000u, 240u, 0u, 480u, 272u); // right blue a=0x40 -> ~50% blend
+    // Sprite for Test 3 (distinct FIXA/FIXB)
+    put_sprite(6u, 0xFF0000FFu, 0u, 0u, 480u, 272u);   // full red
+
+    // List 1: Stencil REPLACE (ref=0x80 left, ref=0x00 right) + SRC_ALPHA/INV_SRC_ALPHA blend.
+    write_words(mem, kList1, {
+        ge_cmd(0x9Cu, kFb & 0x00FFFFFFu), ge_cmd(0x9Du, 0x040200u), ge_cmd(0xD2u, 3u),
+        ge_cmd(0xD4u, 0u), ge_cmd(0xD5u, (271u << 10u) | 479u),
+        ge_cmd(0x1Eu, 0u), ge_cmd(0x22u, 0u), ge_cmd(0x23u, 0u), ge_cmd(0x27u, 0u), ge_cmd(0x28u, 0u),
+        ge_cmd(0xE8u, 0x000000u), ge_cmd(0xE9u, 0x00u),
+        ge_cmd(0x12u, 0x80011Cu), ge_cmd(0x10u, 0x080000u),
+        // Green background
+        ge_cmd(0x21u, 0u), ge_cmd(0x24u, 0u),
+        ge_cmd(0x01u, (kVerts + 0u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Left half: blend ADD(SRC_ALPHA, INV_SRC_ALPHA) + stencil ALWAYS REPLACE 0x80
+        ge_cmd(0x21u, 1u), ge_cmd(0xDFu, 0x0032u),
+        ge_cmd(0x24u, 1u), ge_cmd(0xDCu, 0xFF8001u), ge_cmd(0xDDu, 0x020000u),
+        ge_cmd(0x01u, (kVerts + 1u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Right half: blend ADD(SRC_ALPHA, INV_SRC_ALPHA) + stencil ALWAYS REPLACE 0x00
+        ge_cmd(0xDCu, 0xFF0001u),
+        ge_cmd(0x01u, (kVerts + 2u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+
+    ff4_runner::gpu::GeListExecution exec1{};
+    exec1.next_pc = kList1;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec1, 0u), "D3D11 stencil+blend list failed");
+
+    std::vector<std::uint32_t> rgba;
+    std::uint32_t w = 0u, h = 0u;
+    require(backend.readback_framebuffer_rgba(mem, kFb, 512u, 3u, 480u, 272u, rgba, w, h),
+            "D3D11 stencil+blend readback failed");
+    const std::uint32_t left_px = rgba[(h / 2u) * w + (w / 4u)];
+    const std::uint32_t right_px = rgba[(h / 2u) * w + (3u * w / 4u)];
+    require((left_px & 0xFFu) >= 250u && ((left_px >> 8u) & 0xFFu) <= 5u && ((left_px >> 16u) & 0xFFu) <= 5u,
+            "D3D11 opaque sprite with stencil REPLACE 0x80 rendered translucent");
+    require((right_px & 0xFFu) >= 250u && ((right_px >> 8u) & 0xFFu) <= 5u && ((right_px >> 16u) & 0xFFu) <= 5u,
+            "D3D11 opaque sprite with stencil REPLACE 0x00 vanished/rendered translucent");
+
+    // Verify hardware stencil buffer stored 0x80 on left and 0x00 on right.
+    write_words(mem, kList2, {
+        ge_cmd(0x21u, 0u), ge_cmd(0x24u, 1u),
+        ge_cmd(0xDCu, 0xFF8002u), ge_cmd(0xDDu, 0x000000u), // EQUAL 0x80, KEEP
+        ge_cmd(0x01u, (kVerts + 3u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        // Follow up with Double-Alpha test (List 2 ends after verifying first)
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+    ff4_runner::gpu::GeListExecution exec2{};
+    exec2.next_pc = kList2;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec2, 0u), "D3D11 stencil EQUAL check failed");
+    require(backend.readback_framebuffer_rgba(mem, kFb, 512u, 3u, 480u, 272u, rgba, w, h),
+            "D3D11 stencil EQUAL readback failed");
+    const std::uint32_t eq_left = rgba[(h / 2u) * w + (w / 4u)];
+    const std::uint32_t eq_right = rgba[(h / 2u) * w + (3u * w / 4u)];
+    require((eq_left & 0xFFu) >= 250u && ((eq_left >> 8u) & 0xFFu) >= 250u && ((eq_left >> 16u) & 0xFFu) <= 5u,
+            "D3D11 stencil EQUAL 0x80 did not pass on left half");
+    require((eq_right & 0xFFu) >= 250u && ((eq_right >> 8u) & 0xFFu) <= 5u && ((eq_right >> 16u) & 0xFFu) <= 5u,
+            "D3D11 stencil EQUAL 0x80 wrongly overwrote right half");
+
+    // List 3: Test 2 (2*SRC_ALPHA [6], 1-2*SRC_ALPHA [7]) and Test 3 (FIXA [10], FIXB [10]).
+    write_words(mem, kList3, {
+        // Test 2
+        ge_cmd(0x21u, 0u), ge_cmd(0x24u, 0u),
+        ge_cmd(0x01u, (kVerts + 0u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x21u, 1u), ge_cmd(0xDFu, 0x0076u), // ADD(2*SRC_ALPHA, 1-2*SRC_ALPHA)
+        ge_cmd(0x01u, (kVerts + 4u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x01u, (kVerts + 5u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+    ff4_runner::gpu::GeListExecution exec3{};
+    exec3.next_pc = kList3;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec3, 0u), "D3D11 double-alpha list failed");
+    require(backend.readback_framebuffer_rgba(mem, kFb, 512u, 3u, 480u, 272u, rgba, w, h),
+            "D3D11 double-alpha readback failed");
+    const std::uint32_t da_left = rgba[(h / 2u) * w + (w / 4u)];
+    const std::uint32_t da_right = rgba[(h / 2u) * w + (3u * w / 4u)];
+    const std::uint32_t da_rg = (da_right >> 8u) & 0xFFu;
+    const std::uint32_t da_rb = (da_right >> 16u) & 0xFFu;
+    require((da_left & 0xFFu) <= 5u && ((da_left >> 8u) & 0xFFu) <= 5u && ((da_left >> 16u) & 0xFFu) >= 250u,
+            "D3D11 2*SRC_ALPHA with alpha=0x80 did not reach 100% opacity");
+    require((da_right & 0xFFu) <= 5u && da_rg >= 85u && da_rg <= 105u && da_rb >= 115u && da_rb <= 140u,
+            "D3D11 2*SRC_ALPHA with alpha=0x40 did not produce ~50/50 blend");
+
+    // Test 3: Distinct FIXA=0x808080 + FIXB=0x404040
+    write_words(mem, kList3, {
+        ge_cmd(0x21u, 0u), ge_cmd(0x24u, 0u),
+        ge_cmd(0x01u, (kVerts + 0u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x21u, 1u), ge_cmd(0xDFu, 0x00AAu), // ADD(FIXA, FIXB)
+        ge_cmd(0xE0u, 0x808080u), ge_cmd(0xE1u, 0x404040u),
+        ge_cmd(0x01u, (kVerts + 6u * 24u) & 0x00FFFFFFu), ge_cmd(0x04u, (6u << 16u) | 2u),
+        ge_cmd(0x0Fu, 0u), ge_cmd(0x0Cu, 0u),
+    });
+    ff4_runner::gpu::GeListExecution exec4{};
+    exec4.next_pc = kList3;
+    require(ff4_runner::gpu::execute_ge_list(mem, ge, exec4, 0u), "D3D11 FIXA/FIXB list failed");
+    require(backend.readback_framebuffer_rgba(mem, kFb, 512u, 3u, 480u, 272u, rgba, w, h),
+            "D3D11 FIXA/FIXB readback failed");
+    const std::uint32_t fix_px = rgba[(h / 2u) * w + (w / 2u)];
+    const std::uint32_t fx_r = fix_px & 0xFFu;
+    const std::uint32_t fx_g = (fix_px >> 8u) & 0xFFu;
+    const std::uint32_t fx_b = (fix_px >> 16u) & 0xFFu;
+    require(fx_r >= 124u && fx_r <= 132u && fx_g >= 44u && fx_g <= 52u && fx_b <= 4u,
+            "D3D11 distinct FIXA+FIXB blend mismatch");
+
+    ge.hw_backend = nullptr;
+    backend.shutdown();
+}
+
 } // namespace
 
 int main() {
@@ -1164,6 +1440,8 @@ int main() {
         test_antialias_line_fb_texture_no_zbuf_bleed();
         test_hardware_lighting_diffuse_specular_and_unlit_2d();
         test_multi_flush_vram_texture_coherency();
+        test_d3d11_hires_nearest_zero_bleed_rtt_and_cpu_fallback();
+        test_d3d11_blend_with_stencil_replace_and_double_alpha();
         std::cout << "All GPU unit tests passed.\n";
         return 0;
     } catch (const std::exception &ex) {

@@ -43,6 +43,7 @@ enum class RewardMultiplier : std::uint8_t {
 struct HostOptions {
     // [Display]
     std::uint32_t scale{2u}; // 1..4 = 1x..4x, 5 = 1440p (2560x1440), 6 = 4K (3840x2160)
+    std::uint32_t internal_scale{4u}; // 1, 2, 3, 4 (default), 5 (1440p), 8 (4K)
     bool fullscreen{false};
     ScaleFilter filter{ScaleFilter::SharpBilinear};
     bool show_fps{true};
@@ -78,6 +79,11 @@ struct HostOptions {
 [[nodiscard]] const char *window_scale_short_label(std::uint32_t scale) noexcept;
 [[nodiscard]] const char *window_scale_ini_value(std::uint32_t scale) noexcept;
 [[nodiscard]] bool parse_window_scale(const std::string &text, std::uint32_t &out) noexcept;
+[[nodiscard]] std::uint32_t clamp_internal_scale(std::uint32_t scale) noexcept;
+[[nodiscard]] std::uint32_t step_internal_scale(std::uint32_t current, int dir) noexcept;
+[[nodiscard]] const char *internal_scale_label(std::uint32_t scale) noexcept;
+[[nodiscard]] const char *internal_scale_short_label(std::uint32_t scale) noexcept;
+[[nodiscard]] bool parse_internal_scale(const std::string &text, std::uint32_t &out) noexcept;
 [[nodiscard]] std::int32_t clamp_volume(std::int32_t volume) noexcept;
 [[nodiscard]] const char *scale_filter_name(ScaleFilter filter) noexcept;
 [[nodiscard]] const char *scale_filter_label(ScaleFilter filter) noexcept;

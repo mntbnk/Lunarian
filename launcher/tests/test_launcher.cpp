@@ -124,18 +124,26 @@ void test_settings_and_render() {
     model.paths.ini_path.clear(); // in-memory test
     model.screen = ff4_launcher::LauncherScreen::Settings;
     model.settings_tab = ff4_launcher::SettingsTab::Display;
-    // Scale cycles 2 -> 3 -> 4 -> 1440p -> 4K; Filter cycles SharpBilinear -> Linear -> Nearest -> SharpBilinear
+    // Row 1: Internal Resolution cycles 4 -> 5 -> 8 -> 1
+    require(model.opts.internal_scale == 4u, "default internal_scale should be 4x");
     ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    require(model.opts.internal_scale == 5u, "launcher internal_scale -> 5x failed");
     ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    require(model.opts.internal_scale == 8u, "launcher internal_scale -> 8x failed");
     ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    require(model.opts.internal_scale == 1u, "launcher internal_scale wrap 8x -> 1x failed");
+    // Row 2: Scale cycles 2 -> 3 -> 4 -> 1440p -> 4K; Row 3: Filter cycles SharpBilinear -> Linear -> Nearest -> SharpBilinear
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
     require(model.opts.scale == ff4_runner::platform::kWindowScale1440p, "launcher scale -> 1440p failed");
-    ff4_launcher::adjust_setting_row(model, 1, 1, true);
+    ff4_launcher::adjust_setting_row(model, 2, 1, true);
     require(model.opts.scale == ff4_runner::platform::kWindowScale4K, "launcher scale -> 4K failed");
-    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    ff4_launcher::adjust_setting_row(model, 3, 1, true);
     require(model.opts.filter == ff4_runner::platform::ScaleFilter::Linear, "launcher filter -> Linear failed");
-    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    ff4_launcher::adjust_setting_row(model, 3, 1, true);
     require(model.opts.filter == ff4_runner::platform::ScaleFilter::Nearest, "launcher filter -> Nearest failed");
-    ff4_launcher::adjust_setting_row(model, 2, 1, true);
+    ff4_launcher::adjust_setting_row(model, 3, 1, true);
     require(model.opts.filter == ff4_runner::platform::ScaleFilter::SharpBilinear, "launcher filter -> SharpBilinear failed");
 
     model.settings_tab = ff4_launcher::SettingsTab::Enhancements;

@@ -81,9 +81,13 @@ struct InputInjection {
 struct MediaOptions {
     std::filesystem::path dump_frame_dir;
     std::uint32_t dump_every{1u};
+    std::uint64_t dump_start_frame{0u};
+    std::uint64_t dump_end_frame{0u};
     bool windowed{false};
     std::uint32_t window_scale{2u};
     bool window_scale_set{false};
+    std::uint32_t internal_scale{4u};
+    bool internal_scale_set{false};
     platform::ScaleFilter filter{platform::ScaleFilter::SharpBilinear};
     bool filter_set{false};
     std::int32_t volume{100};
@@ -151,6 +155,7 @@ void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image,
                  const std::filesystem::path &memory_stick, bool trace_io);
 void register_system(HleRegistrar &hle);
 void register_media(HleRegistrar &hle, const MediaOptions &options);
+void notify_ge_cpu_vram_write(std::uint32_t addr) noexcept;
 void shutdown_media();
 [[nodiscard]] MediaSummary media_summary() noexcept;
 void register_audio(HleRegistrar &hle, bool enable_host_output);

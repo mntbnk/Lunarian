@@ -1,5 +1,6 @@
 // PSP GE software VRAM rasterizer implementation (raw-VRAM fast paths + early-Z).
 #include "software_rasterizer.hpp"
+#include "d3d11_ge_backend.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -8,13 +9,6 @@
 
 namespace ff4_runner::gpu {
 namespace {
-
-struct ScreenVertex {
-    float x{}, y{}, z{}, inv_w{1.0f};
-    float u{}, v{};
-    std::uint32_t color{0xFFFFFFFFu}; // 0xAABBGGRR (primary color)
-    std::uint32_t spec{0x00000000u};  // 0x00BBGGRR (separate specular color)
-};
 
 constexpr std::uint32_t kFieldSize[4]{0u, 1u, 2u, 4u};
 
@@ -1917,11 +1911,17 @@ void rasterize_primitive(psprecomp::GuestMemory &memory, GeContext &ge, std::uin
         ge.index_address += count * isize;
     }
 
-    const FastSampler sampler = resolve_sampler(memory, ge);
     const RenderTargets rt = resolve_render_targets(memory, ge);
     ++ge.stats.primitives;
     const std::uint32_t fb_rows = static_cast<std::uint32_t>(std::max<std::int32_t>(ge.scissor_y2 + 1, 1));
     ge.mark_vram_written(ge.fb_address, fb_rows * rt.fb_stride * rt.fb_bpp);
+
+    if (ge.hw_backend != nullptr && ge.hw_backend->ready()) {
+        ge.hw_backend->submit_primitive(memory, ge, prim_type, verts, layout.through);
+        return;
+    }
+
+    const FastSampler sampler = resolve_sampler(memory, ge);
 
     switch (prim_type) {
     case 0u: // POINTS
@@ -2110,7 +2110,8 @@ void rasterize_patch_surface(psprecomp::GuestMemory &memory, GeContext &ge, std:
     float mvp[16]{};
     if (!layout.through) build_mvp_matrix(ge, mvp);
 
-    const FastSampler sampler = resolve_sampler(memory, ge);
+    const bool use_hw = (ge.hw_backend != nullptr && ge.hw_backend->ready());
+    const FastSampler sampler = use_hw ? FastSampler{} : resolve_sampler(memory, ge);
     const RenderTargets rt = resolve_render_targets(memory, ge);
     ++ge.stats.primitives;
     const std::uint32_t fb_rows = static_cast<std::uint32_t>(std::max<std::int32_t>(ge.scissor_y2 + 1, 1));
@@ -2231,6 +2232,11 @@ void rasterize_patch_surface(psprecomp::GuestMemory &memory, GeContext &ge, std:
                 }
             }
 
+            if (use_hw) {
+                ge.hw_backend->submit_patch_grid(memory, ge, patch_prim, u_div, v_div, reverse_facing, grid,
+                                                 layout.through);
+                continue;
+            }
             if (patch_prim == 2u) {
                 for (const ScreenVertex &sv : grid) {
                     std::uint32_t rgba = sv.color;
@@ -2321,7 +2327,32 @@ void execute_block_transfer(psprecomp::GuestMemory &memory, GeContext &ge, std::
         }
     }
     ge.invalidate_texture_cache();
+    if (ge.hw_backend != nullptr && ge.hw_backend->ready()) {
+        ge.hw_backend->on_block_transfer(src_base, src_stride, src_x, src_y, dst_base, dst_stride, dst_x, dst_y,
+                                         width, height, bpp);
+    }
     ++ge.stats.transfers;
+}
+
+const GeContext::CachedTexture *resolve_cached_texture_for_hw(const psprecomp::GuestMemory &memory,
+                                                              GeContext &ge,
+                                                              GeContext::TexCacheKey &out_key) {
+    if (!ge.texture.enabled || ge.clear_mode) return nullptr;
+    const bool clut = is_clut_format(ge.texture.format);
+    out_key = GeContext::TexCacheKey{};
+    out_key.address = ge.texture.address;
+    out_key.stride = ge.texture.buffer_width;
+    out_key.width = ge.texture.width;
+    out_key.height = ge.texture.height;
+    out_key.format = static_cast<std::uint8_t>(ge.texture.format);
+    out_key.swizzled = ge.texture.swizzled;
+    out_key.clut_hash = clut
+        ? (ge.clut_ram_bytes != 0u ? ge.clut_ram_hash : static_cast<std::uint64_t>(ge.texture.clut_address))
+        : 0u;
+    out_key.clut_format_word = clut ? ge.regs[0xC5u] : 0u;
+    if (get_bound_texture(memory, ge) == nullptr) return nullptr;
+    const auto it = ge.texture_cache.find(out_key);
+    return it != ge.texture_cache.end() ? &it->second : nullptr;
 }
 
 void evaluate_bounding_box(const psprecomp::GuestMemory &memory, GeContext &ge, std::uint32_t count) {

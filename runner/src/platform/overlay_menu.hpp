@@ -39,6 +39,7 @@ struct OverlayStepResult {
     bool persistent_changed{false};
     bool fullscreen_changed{false};
     bool scale_changed{false};
+    bool internal_scale_changed{false};
     bool request_screenshot{false};
     bool request_open_saves{false};
     bool request_quit{false};
@@ -79,5 +80,11 @@ private:
 void render_overlay_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
                          const OverlayMenu &menu, const HostOptions &opts,
                          const OverlayStatus &status = {});
+
+// Renders the overlay onto a transparent RGBA buffer (straight alpha) for GPU compositing
+// over a hi-res game framebuffer without downscaling the game behind the menu.
+void render_overlay_layer_rgba(std::vector<std::uint32_t> &rgba, std::uint32_t width, std::uint32_t height,
+                               const OverlayMenu &menu, const HostOptions &opts,
+                               const OverlayStatus &status = {});
 
 } // namespace ff4_runner::platform

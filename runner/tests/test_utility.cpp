@@ -163,11 +163,27 @@ void test_host_options_ini_roundtrip() {
 
     // Reset to authentic PSP defaults restores everything cleanly
     clamped.reset_authentic_defaults();
-    require(clamped.scale == 2u && !clamped.fullscreen && clamped.filter == ScaleFilter::SharpBilinear &&
+    require(clamped.scale == 2u && clamped.internal_scale == 4u && !clamped.fullscreen &&
+                clamped.filter == ScaleFilter::SharpBilinear &&
                 clamped.show_fps && !clamped.muted && clamped.volume == 100 &&
                 clamped.random_encounters && clamped.exp_multiplier == RewardMultiplier::Normal &&
                 clamped.gil_multiplier == RewardMultiplier::Normal && !clamped.has_active_boosts(),
             "reset_authentic_defaults failed");
+
+    // Internal scale parser & clamping sanity
+    {
+        std::uint32_t parsed = 0u;
+        require(parse_internal_scale("4x", parsed) && parsed == 4u, "parse_internal_scale 4x failed");
+        require(parse_internal_scale("1440p", parsed) && parsed == 5u, "parse_internal_scale 1440p failed");
+        require(parse_internal_scale("4k", parsed) && parsed == 8u, "parse_internal_scale 4k failed");
+        require(parse_internal_scale("native", parsed) && parsed == 1u, "parse_internal_scale native failed");
+        require(!parse_internal_scale("bogus", parsed), "parse_internal_scale should reject bogus");
+        require(clamp_internal_scale(6u) == 5u && clamp_internal_scale(7u) == 8u,
+                "clamp_internal_scale nearest-preset snap failed");
+        require(step_internal_scale(4u, 1) == 5u && step_internal_scale(8u, 1) == 1u &&
+                    step_internal_scale(1u, -1) == 8u,
+                "step_internal_scale failed");
+    }
 
     // Disk save/load round-trip preserves persistent fields (including [Boosts]) and leaves session fields normal
     const auto ini_dir = std::filesystem::temp_directory_path() / "lunarian_test_opts";
@@ -178,6 +194,7 @@ void test_host_options_ini_roundtrip() {
 
     HostOptions saved{};
     saved.scale = kWindowScale1440p;
+    saved.internal_scale = 8u;
     saved.fullscreen = false;
     saved.filter = ScaleFilter::SharpBilinear;
     saved.show_fps = false;
@@ -201,7 +218,8 @@ void test_host_options_ini_roundtrip() {
 
     HostOptions loaded{};
     require(load_host_options_with_fallback(ini_path, loaded), "load_host_options_with_fallback failed");
-    require(loaded.scale == kWindowScale1440p && !loaded.fullscreen && loaded.filter == ScaleFilter::SharpBilinear &&
+    require(loaded.scale == kWindowScale1440p && loaded.internal_scale == 8u && !loaded.fullscreen &&
+                loaded.filter == ScaleFilter::SharpBilinear &&
                 !loaded.show_fps && loaded.muted && loaded.volume == 50 &&
                 !loaded.random_encounters && loaded.exp_multiplier == RewardMultiplier::Double &&
                 loaded.gil_multiplier == RewardMultiplier::Quad &&
@@ -225,10 +243,17 @@ void test_overlay_menu_navigation_and_render() {
     require(menu.is_open() && menu.active_tab() == OverlayTab::Display && menu.cursor() == 0u,
             "overlay open state mismatch");
 
-    // Display tab: toggle Fullscreen, step Filter (Sharp -> Linear -> Nearest), step Scale up to 4K
+    // Display tab: toggle Fullscreen, step Internal Res (4 -> 5 -> 8), Filter (Sharp -> Linear -> Nearest), Scale -> 4K
     auto res = menu.handle_input(OverlayInput::kConfirm, opts);
     require(opts.fullscreen && res.options_changed && res.persistent_changed && res.fullscreen_changed,
             "Display Fullscreen toggle failed");
+    (void)menu.handle_input(OverlayInput::kDown, opts); // Internal Res
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.internal_scale == 5u && res.persistent_changed && res.internal_scale_changed,
+            "Display internal_scale step -> 5x failed");
+    res = menu.handle_input(OverlayInput::kRight, opts);
+    require(opts.internal_scale == 8u && res.internal_scale_changed,
+            "Display internal_scale step -> 8x failed");
     (void)menu.handle_input(OverlayInput::kDown, opts); // Filter
     res = menu.handle_input(OverlayInput::kRight, opts);
     require(opts.filter == ScaleFilter::Linear && res.persistent_changed, "Display filter step -> Linear failed");

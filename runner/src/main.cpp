@@ -163,6 +163,7 @@ void print_usage() {
         << "  --max-frames <N>         Stop cleanly after presenting N display frames (0 = unlimited)\n"
         << "  --window                 Open native Win32 display window (default: headless)\n"
         << "  --scale <preset>         Window scale: 1..4 (1x..4x), 1440p, or 4k (default: 2 -> 960x544)\n"
+        << "  --internal-scale <N>     D3D11 GE internal resolution: 1, 2, 3, 4, 5 (1440p), or 8 (4K) (default: 4 in --window)\n"
         << "  --filter <mode>          Window scaling filter: nearest, sharp, or linear (default: sharp)\n"
         << "  --volume <0..100>        Master host audio volume percent (default: 100)\n"
         << "  --no-encounters          Disable random encounters (scripted/boss battles remain active)\n"
@@ -171,6 +172,7 @@ void print_usage() {
         << "  --pace                   Pace VBlanks to real time 60000/1001 Hz (enabled automatically with --window)\n"
         << "  --dump-frame <dir>       Write headless PNG frames into directory\n"
         << "  --dump-every <N>         Dump every Nth presented frame (plus first non-black frame; default: 1)\n"
+        << "  --dump-range <start:end> Restrict --dump-frame output to frames in [start, end]\n"
         << "  --dump-overlay-preview <png>  Write a headless PNG preview of the R3 overlay over a live frame\n"
         << "  --inject-input <spec>    Inject PSP buttons: <v:b:d> or repeating <v:b:d:period:end>\n"
         << "  --profile <start:end>    Print per-frame timing breakdown over frame range [start, end]\n"
@@ -215,6 +217,14 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             }
             out.media.window_scale = sc;
             out.media.window_scale_set = true;
+        } else if (arg == "--internal-scale") {
+            const std::string val(need_value("--internal-scale"));
+            std::uint32_t isc = 4u;
+            if (!ff4_runner::platform::parse_internal_scale(val, isc)) {
+                throw psprecomp::Error("Expected --internal-scale 1|2|3|4|5|8 (or 1440p/4k), got: " + val);
+            }
+            out.media.internal_scale = isc;
+            out.media.internal_scale_set = true;
         } else if (arg == "--filter") {
             const std::string mode(need_value("--filter"));
             ff4_runner::platform::ScaleFilter f{};
@@ -252,6 +262,13 @@ bool parse_args(int argc, char **argv, CliOptions &out) {
             out.media.dump_frame_dir = need_value("--dump-frame");
         } else if (arg == "--dump-every") {
             out.media.dump_every = parse_u32(need_value("--dump-every"), "--dump-every");
+        } else if (arg == "--dump-range") {
+            const std::string spec(need_value("--dump-range"));
+            const std::size_t colon = spec.find(':');
+            if (colon == std::string::npos)
+                throw psprecomp::Error("Expected --dump-range <start>:<end>, got: " + spec);
+            out.media.dump_start_frame = parse_u64(spec.substr(0u, colon).c_str(), "--dump-range");
+            out.media.dump_end_frame = parse_u64(spec.substr(colon + 1u).c_str(), "--dump-range");
         } else if (arg == "--dump-overlay-preview") {
             out.media.dump_overlay_preview_path = need_value("--dump-overlay-preview");
         } else if (arg == "--inject-input") {

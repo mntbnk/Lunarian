@@ -111,6 +111,88 @@ bool parse_window_scale(const std::string &text, std::uint32_t &out) noexcept {
     return true;
 }
 
+std::uint32_t clamp_internal_scale(std::uint32_t scale) noexcept {
+    switch (scale) {
+    case 1u:
+    case 2u:
+    case 3u:
+    case 4u:
+    case 5u:
+    case 8u:
+        return scale;
+    default:
+        if (scale <= 1u) return 1u;
+        if (scale == 6u) return 5u;
+        if (scale >= 7u) return 8u;
+        return 4u;
+    }
+}
+
+std::uint32_t step_internal_scale(std::uint32_t current, int dir) noexcept {
+    static constexpr std::uint32_t kOrder[6] = {1u, 2u, 3u, 4u, 5u, 8u};
+    const std::uint32_t cur = clamp_internal_scale(current);
+    int idx = 3;
+    for (int i = 0; i < 6; ++i) {
+        if (kOrder[i] == cur) {
+            idx = i;
+            break;
+        }
+    }
+    idx = (idx + (dir < 0 ? -1 : 1) + 6) % 6;
+    return kOrder[idx];
+}
+
+const char *internal_scale_label(std::uint32_t scale) noexcept {
+    switch (clamp_internal_scale(scale)) {
+    case 1u: return "1x (PSP 480x272)";
+    case 2u: return "2x (960x544)";
+    case 3u: return "3x (1440x816)";
+    case 4u: return "4x (1920x1088)";
+    case 5u: return "5x (1440p)";
+    case 8u: return "8x (4K)";
+    default: return "4x (1920x1088)";
+    }
+}
+
+const char *internal_scale_short_label(std::uint32_t scale) noexcept {
+    switch (clamp_internal_scale(scale)) {
+    case 1u: return "1x";
+    case 2u: return "2x";
+    case 3u: return "3x";
+    case 4u: return "4x";
+    case 5u: return "5x (1440p)";
+    case 8u: return "8x (4K)";
+    default: return "4x";
+    }
+}
+
+bool parse_internal_scale(const std::string &text, std::uint32_t &out) noexcept {
+    const std::string low = to_lower(trim(text));
+    if (low == "native" || low == "psp" || low == "480x272") {
+        out = 1u;
+        return true;
+    }
+    if (low == "1080p" || low == "1920x1088") {
+        out = 4u;
+        return true;
+    }
+    if (low == "1440p" || low == "2400x1360" || low == "qhd") {
+        out = 5u;
+        return true;
+    }
+    if (low == "4k" || low == "2160p" || low == "3840x2176" || low == "uhd") {
+        out = 8u;
+        return true;
+    }
+    std::string num = low;
+    if (!num.empty() && num.back() == 'x') num.pop_back();
+    std::int32_t v = 0;
+    if (!parse_int(num, v)) return false;
+    if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 8) return false;
+    out = static_cast<std::uint32_t>(v);
+    return true;
+}
+
 std::int32_t clamp_volume(std::int32_t volume) noexcept {
     return std::clamp(volume, 0, 100);
 }
@@ -269,6 +351,7 @@ std::uint32_t apply_reward_multiplier(std::uint32_t base_value, RewardMultiplier
 
 void HostOptions::sanitize() noexcept {
     scale = clamp_window_scale(scale);
+    internal_scale = clamp_internal_scale(internal_scale);
     volume = clamp_volume(volume);
     if (filter != ScaleFilter::Nearest && filter != ScaleFilter::Linear &&
         filter != ScaleFilter::SharpBilinear) {
@@ -315,6 +398,9 @@ void parse_host_options_ini(const std::string &text, HostOptions &out) {
             if (key == "scale") {
                 std::uint32_t s = out.scale;
                 if (parse_window_scale(val, s)) out.scale = s;
+            } else if (key == "internal_scale") {
+                std::uint32_t isc = out.internal_scale;
+                if (parse_internal_scale(val, isc)) out.internal_scale = isc;
             } else if (key == "fullscreen") {
                 out.fullscreen = parse_bool(val, out.fullscreen);
             } else if (key == "filter") {
@@ -362,6 +448,7 @@ std::string format_host_options_ini(const HostOptions &opts) {
     out << "# Lunarian configuration (shared by launcher and windowed runtime; CLI flags override per session)\n"
         << "[Display]\n"
         << "scale=" << window_scale_ini_value(clean.scale) << "\n"
+        << "internal_scale=" << clean.internal_scale << "\n"
         << "fullscreen=" << (clean.fullscreen ? 1 : 0) << "\n"
         << "filter=" << scale_filter_name(clean.filter) << "\n"
         << "show_fps=" << (clean.show_fps ? 1 : 0) << "\n"

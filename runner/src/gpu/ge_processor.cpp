@@ -1,5 +1,6 @@
 // PSP GE display-list processor implementation.
 #include "ge_processor.hpp"
+#include "d3d11_ge_backend.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -439,6 +440,9 @@ bool execute_ge_list(psprecomp::GuestMemory &memory, GeContext &ge, GeListExecut
             state.finish_token = data & 0xFFFFu;
             continue;
         case 0x0Cu: // END
+            if (ge.hw_backend != nullptr && ge.hw_backend->ready()) {
+                ge.hw_backend->flush(&memory);
+            }
             state.next_pc = pc;
             state.finished = true;
             ++ge.stats.lists_processed;

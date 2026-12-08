@@ -57,6 +57,12 @@ enum MenuCommand : UINT {
     kCmdDisplayScale4 = 1014,
     kCmdDisplayScale1440p = 1015,
     kCmdDisplayScale4K = 1016,
+    kCmdDisplayIntScale1 = 1041,
+    kCmdDisplayIntScale2 = 1042,
+    kCmdDisplayIntScale3 = 1043,
+    kCmdDisplayIntScale4 = 1044,
+    kCmdDisplayIntScale5 = 1045,
+    kCmdDisplayIntScale8 = 1046,
     kCmdDisplayFilterNearest = 1020,
     kCmdDisplayFilterSharp = 1021,
     kCmdDisplayFilterLinear = 1022,
@@ -582,6 +588,15 @@ HMENU create_menu_bar() {
     AppendMenuA(disp, MF_STRING, kCmdDisplayScale1440p, "Resolution: 1&440p (2560x1440)");
     AppendMenuA(disp, MF_STRING, kCmdDisplayScale4K, "Resolution: 4&K (3840x2160)");
     AppendMenuA(disp, MF_SEPARATOR, 0, nullptr);
+    HMENU int_res = CreatePopupMenu();
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale1, "&1x (PSP Native 480x272)");
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale2, "&2x (960x544)");
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale3, "&3x (1440x816)");
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale4, "&4x (1920x1088, Recommended)");
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale5, "&5x (1440p / 2400x1360)");
+    AppendMenuA(int_res, MF_STRING, kCmdDisplayIntScale8, "&8x (4K / 3840x2176)");
+    AppendMenuA(disp, MF_POPUP, reinterpret_cast<UINT_PTR>(int_res), "&Internal Resolution");
+    AppendMenuA(disp, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(disp, MF_STRING, kCmdDisplayFilterSharp, "Filter: &Sharp AA (Recommended)");
     AppendMenuA(disp, MF_STRING, kCmdDisplayFilterNearest, "Filter: &Nearest (Crisp)");
     AppendMenuA(disp, MF_STRING, kCmdDisplayFilterLinear, "Filter: &Linear (Smooth)");
@@ -656,6 +671,8 @@ struct DisplayWindow::Impl {
     DWORD windowed_style{WS_OVERLAPPEDWINDOW};
     D3D11Presenter d3d;
     SoftwareDibPresenter sw_presenter;
+    bool external_d3d11{false};
+    ExternalRepaintCallback external_repaint;
 
     std::atomic<HWND> hwnd{nullptr};
     std::atomic<bool> ready{false};
@@ -678,6 +695,17 @@ struct DisplayWindow::Impl {
                       MF_BYCOMMAND | (opts.fullscreen ? MF_CHECKED : MF_UNCHECKED));
         const UINT scale_id = kCmdDisplayScale1 + (clamp_window_scale(opts.scale) - 1u);
         CheckMenuRadioItem(menu_bar, kCmdDisplayScale1, kCmdDisplayScale4K, scale_id, MF_BYCOMMAND);
+        UINT int_id = kCmdDisplayIntScale4;
+        switch (clamp_internal_scale(opts.internal_scale)) {
+        case 1u: int_id = kCmdDisplayIntScale1; break;
+        case 2u: int_id = kCmdDisplayIntScale2; break;
+        case 3u: int_id = kCmdDisplayIntScale3; break;
+        case 4u: int_id = kCmdDisplayIntScale4; break;
+        case 5u: int_id = kCmdDisplayIntScale5; break;
+        case 8u: int_id = kCmdDisplayIntScale8; break;
+        default: break;
+        }
+        CheckMenuRadioItem(menu_bar, kCmdDisplayIntScale1, kCmdDisplayIntScale8, int_id, MF_BYCOMMAND);
         UINT filter_id = kCmdDisplayFilterSharp;
         if (opts.filter == ScaleFilter::Nearest) filter_id = kCmdDisplayFilterNearest;
         else if (opts.filter == ScaleFilter::Linear) filter_id = kCmdDisplayFilterLinear;
@@ -776,6 +804,36 @@ struct DisplayWindow::Impl {
                 opts.scale = (cmd - kCmdDisplayScale1) + 1u;
                 opts.fullscreen = false;
                 target_scale = opts.scale;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale1:
+                opts.internal_scale = 1u;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale2:
+                opts.internal_scale = 2u;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale3:
+                opts.internal_scale = 3u;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale4:
+                opts.internal_scale = 4u;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale5:
+                opts.internal_scale = 5u;
+                persist_changed = true;
+                options_changed = true;
+                break;
+            case kCmdDisplayIntScale8:
+                opts.internal_scale = 8u;
                 persist_changed = true;
                 options_changed = true;
                 break;
@@ -1092,49 +1150,77 @@ struct DisplayWindow::Impl {
             const int cw = std::max<int>(1, client.right - client.left);
             const int ch = std::max<int>(1, client.bottom - client.top);
             if (self) {
-                std::lock_guard<std::mutex> lock(self->mutex);
-                const bool has_frame = !self->bgra_pixels.empty() && self->width > 0u && self->height > 0u;
+                ExternalRepaintCallback ext_cb;
+                ScaleFilter filter = ScaleFilter::SharpBilinear;
                 int dx = 0, dy = 0, dw = cw, dh = ch;
-                if (has_frame) {
-                    const int sw = static_cast<int>(self->width);
-                    const int sh = static_cast<int>(self->height);
-                    // Aspect-preserving 480:272 letterboxing/pillarboxing inside resizable window.
-                    if (static_cast<std::int64_t>(cw) * sh > static_cast<std::int64_t>(ch) * sw) {
-                        dh = ch;
-                        dw = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(ch) * sw) / sh));
-                    } else {
-                        dw = cw;
-                        dh = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(cw) * sh) / sw));
+                bool use_ext = false;
+                {
+                    std::lock_guard<std::mutex> lock(self->mutex);
+                    filter = self->opts.filter;
+                    if (self->external_repaint) {
+                        ext_cb = self->external_repaint;
+                        use_ext = true;
+                        const int sw = static_cast<int>(self->width > 0u ? self->width : 480u);
+                        const int sh = static_cast<int>(self->height > 0u ? self->height : 272u);
+                        if (static_cast<std::int64_t>(cw) * sh > static_cast<std::int64_t>(ch) * sw) {
+                            dh = ch;
+                            dw = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(ch) * sw) / sh));
+                        } else {
+                            dw = cw;
+                            dh = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(cw) * sh) / sw));
+                        }
+                        dx = (cw - dw) / 2;
+                        dy = (ch - dh) / 2;
                     }
-                    dx = (cw - dw) / 2;
-                    dy = (ch - dh) / 2;
                 }
-
                 bool presented = false;
-                if (self->d3d.ready()) {
-                    presented = self->d3d.render(has_frame ? self->bgra_pixels.data() : nullptr,
-                                                 self->width, self->height, cw, ch, dx, dy, dw, dh,
-                                                 self->opts.filter);
+                if (use_ext && ext_cb) {
+                    presented = ext_cb(cw, ch, dx, dy, dw, dh, filter);
                 }
                 if (!presented) {
-                    HBRUSH black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+                    std::lock_guard<std::mutex> lock(self->mutex);
+                    const bool has_frame = !self->bgra_pixels.empty() && self->width > 0u && self->height > 0u;
+                    dx = 0; dy = 0; dw = cw; dh = ch;
                     if (has_frame) {
-                        if (dy > 0) {
-                            RECT top{0, 0, cw, dy};
-                            RECT bot{0, dy + dh, cw, ch};
-                            FillRect(hdc, &top, black);
-                            FillRect(hdc, &bot, black);
+                        const int sw = static_cast<int>(self->width);
+                        const int sh = static_cast<int>(self->height);
+                        // Aspect-preserving 480:272 letterboxing/pillarboxing inside resizable window.
+                        if (static_cast<std::int64_t>(cw) * sh > static_cast<std::int64_t>(ch) * sw) {
+                            dh = ch;
+                            dw = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(ch) * sw) / sh));
+                        } else {
+                            dw = cw;
+                            dh = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(cw) * sh) / sw));
                         }
-                        if (dx > 0) {
-                            RECT left{0, dy, dx, dy + dh};
-                            RECT right{dx + dw, dy, cw, dy + dh};
-                            FillRect(hdc, &left, black);
-                            FillRect(hdc, &right, black);
+                        dx = (cw - dw) / 2;
+                        dy = (ch - dh) / 2;
+                    }
+
+                    if (!self->external_d3d11 && self->d3d.ready()) {
+                        presented = self->d3d.render(has_frame ? self->bgra_pixels.data() : nullptr,
+                                                     self->width, self->height, cw, ch, dx, dy, dw, dh,
+                                                     self->opts.filter);
+                    }
+                    if (!presented) {
+                        HBRUSH black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+                        if (has_frame) {
+                            if (dy > 0) {
+                                RECT top{0, 0, cw, dy};
+                                RECT bot{0, dy + dh, cw, ch};
+                                FillRect(hdc, &top, black);
+                                FillRect(hdc, &bot, black);
+                            }
+                            if (dx > 0) {
+                                RECT left{0, dy, dx, dy + dh};
+                                RECT right{dx + dw, dy, cw, dy + dh};
+                                FillRect(hdc, &left, black);
+                                FillRect(hdc, &right, black);
+                            }
+                            self->sw_presenter.present(hdc, self->bgra_pixels.data(), self->width, self->height,
+                                                       dx, dy, dw, dh, self->opts.filter);
+                        } else {
+                            FillRect(hdc, &client, black);
                         }
-                        self->sw_presenter.present(hdc, self->bgra_pixels.data(), self->width, self->height,
-                                                   dx, dy, dw, dh, self->opts.filter);
-                    } else {
-                        FillRect(hdc, &client, black);
                     }
                 }
             }
@@ -1183,10 +1269,12 @@ struct DisplayWindow::Impl {
                                    ww, wh, nullptr, menu_bar, hinst, this);
         hwnd.store(win, std::memory_order_release);
         if (win != nullptr) {
-            RECT client{};
-            GetClientRect(win, &client);
-            (void)d3d.init(win, std::max<int>(1, client.right - client.left),
-                           std::max<int>(1, client.bottom - client.top));
+            if (!external_d3d11) {
+                RECT client{};
+                GetClientRect(win, &client);
+                (void)d3d.init(win, std::max<int>(1, client.right - client.left),
+                               std::max<int>(1, client.bottom - client.top));
+            }
             ShowWindow(win, SW_SHOW);
             UpdateWindow(win);
             if (init_fullscreen) apply_fullscreen(win, true);
@@ -1215,12 +1303,14 @@ struct DisplayWindow::Impl {
 
 DisplayWindow::~DisplayWindow() { shutdown(); }
 
-bool DisplayWindow::start(const HostOptions &initial_options, const std::string &title) {
+bool DisplayWindow::start(const HostOptions &initial_options, const std::string &title,
+                          bool external_d3d11_presenter) {
     shutdown();
     impl_ = new Impl();
     impl_->opts = initial_options;
     impl_->opts.sanitize();
     impl_->title = title;
+    impl_->external_d3d11 = external_d3d11_presenter;
     impl_->ui_thread = std::thread([this]() { impl_->run_loop(); });
     std::unique_lock<std::mutex> lock(impl_->mutex);
     impl_->ready_cv.wait(lock, [this]() { return impl_->ready.load(std::memory_order_acquire); });
@@ -1230,7 +1320,41 @@ bool DisplayWindow::start(const HostOptions &initial_options, const std::string 
 bool DisplayWindow::start(std::uint32_t scale, const std::string &title) {
     HostOptions opts{};
     opts.scale = clamp_window_scale(scale);
-    return start(opts, title);
+    return start(opts, title, false);
+}
+
+void *DisplayWindow::native_hwnd() const noexcept {
+    return impl_ ? static_cast<void *>(impl_->hwnd.load(std::memory_order_acquire)) : nullptr;
+}
+
+bool DisplayWindow::get_viewport_rect(std::uint32_t src_w, std::uint32_t src_h, int &client_w,
+                                      int &client_h, int &dst_x, int &dst_y, int &dst_w,
+                                      int &dst_h) const noexcept {
+    if (!impl_) return false;
+    HWND win = impl_->hwnd.load(std::memory_order_acquire);
+    if (!win) return false;
+    RECT client{};
+    if (!GetClientRect(win, &client)) return false;
+    client_w = std::max<int>(1, client.right - client.left);
+    client_h = std::max<int>(1, client.bottom - client.top);
+    const int sw = static_cast<int>(src_w > 0u ? src_w : 480u);
+    const int sh = static_cast<int>(src_h > 0u ? src_h : 272u);
+    if (static_cast<std::int64_t>(client_w) * sh > static_cast<std::int64_t>(client_h) * sw) {
+        dst_h = client_h;
+        dst_w = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(client_h) * sw) / sh));
+    } else {
+        dst_w = client_w;
+        dst_h = std::max<int>(1, static_cast<int>((static_cast<std::int64_t>(client_w) * sh) / sw));
+    }
+    dst_x = (client_w - dst_w) / 2;
+    dst_y = (client_h - dst_h) / 2;
+    return true;
+}
+
+void DisplayWindow::set_external_repaint_callback(ExternalRepaintCallback cb) {
+    if (!impl_) return;
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->external_repaint = std::move(cb);
 }
 
 void DisplayWindow::present_rgba(const std::vector<std::uint32_t> &rgba, std::uint32_t width,
@@ -1494,10 +1618,13 @@ void DisplayWindow::shutdown() {
 namespace ff4_runner::platform {
 struct DisplayWindow::Impl {};
 DisplayWindow::~DisplayWindow() = default;
-bool DisplayWindow::start(const HostOptions &, const std::string &) { return false; }
+bool DisplayWindow::start(const HostOptions &, const std::string &, bool) { return false; }
 bool DisplayWindow::start(std::uint32_t, const std::string &) { return false; }
 void DisplayWindow::present_rgba(const std::vector<std::uint32_t> &, std::uint32_t, std::uint32_t) {}
 void DisplayWindow::set_title(const std::string &) {}
+void *DisplayWindow::native_hwnd() const noexcept { return nullptr; }
+bool DisplayWindow::get_viewport_rect(std::uint32_t, std::uint32_t, int &, int &, int &, int &, int &, int &) const noexcept { return false; }
+void DisplayWindow::set_external_repaint_callback(ExternalRepaintCallback) {}
 HostOptions DisplayWindow::options() const { return HostOptions{}; }
 std::uint64_t DisplayWindow::options_version() const noexcept { return 0u; }
 void DisplayWindow::apply_options(const HostOptions &, bool, bool, bool) {}

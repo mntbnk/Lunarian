@@ -1,5 +1,6 @@
 // sceCtrl, sceDisplay, and software-VRAM sceGe_user HLE bindings.
 #include "hle_common.hpp"
+#include "gpu/d3d11_ge_backend.hpp"
 #include "gpu/framebuffer_capture.hpp"
 #include "gpu/ge_processor.hpp"
 #include "platform/audio_output.hpp"
@@ -19,6 +20,7 @@
 #include <deque>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <thread>
 
@@ -138,6 +140,7 @@ struct GeListRecord {
 
 struct GeState {
     gpu::GeContext ctx{};
+    std::unique_ptr<gpu::D3D11GeBackend> hw_backend;
     std::array<std::optional<GeCallbackDescriptor>, 16> callbacks{};
     std::map<std::uint32_t, GeListRecord> lists;
     std::uint32_t next_list_id{0x35000000u};
@@ -295,7 +298,20 @@ void start_ge_capture(DisplayState &d) {
 }
 
 void save_live_screenshot(DisplayState &d, std::uint32_t width, std::uint32_t height) {
-    if (d.rgba_scratch.empty() || width == 0u || height == 0u) return;
+    if (width == 0u || height == 0u) return;
+    std::vector<std::uint32_t> shot_rgba;
+    const std::vector<std::uint32_t> *src_rgba = &d.rgba_scratch;
+    std::uint32_t shot_w = width;
+    std::uint32_t shot_h = height;
+    if (ge().hw_backend && ge().hw_backend->ready() && d.current_fb) {
+        if (ge().hw_backend->readback_framebuffer_rgba(kernel().runtime().memory(),
+                                                       d.current_fb->address, d.current_fb->stride,
+                                                       d.current_fb->format, width, height,
+                                                       shot_rgba, shot_w, shot_h)) {
+            src_rgba = &shot_rgba;
+        }
+    }
+    if (src_rgba->empty()) return;
     const auto now = std::chrono::system_clock::now();
     const std::time_t tt = std::chrono::system_clock::to_time_t(now);
     std::tm tm_val{};
@@ -312,8 +328,8 @@ void save_live_screenshot(DisplayState &d, std::uint32_t width, std::uint32_t he
     const auto dir = d.options.screenshot_dir.empty() ? std::filesystem::path("local/screenshots")
                                                     : d.options.screenshot_dir;
     const auto path = dir / name;
-    if (gpu::write_png_rgba(path, d.rgba_scratch, width, height)) {
-        std::cout << "[screenshot] wrote " << path.string() << "\n";
+    if (gpu::write_png_rgba(path, *src_rgba, shot_w, shot_h)) {
+        std::cout << "[screenshot] wrote " << path.string() << " (" << shot_w << "x" << shot_h << ")\n";
     } else {
         std::cerr << "[screenshot] warning: failed to write " << path.string() << "\n";
     }
@@ -355,6 +371,10 @@ void sync_live_options(DisplayState &d) {
         if (d.live_opts.speed != prev.speed) {
             d.pacing_started = false;
         }
+        if (d.live_opts.internal_scale != prev.internal_scale && ge().hw_backend && ge().hw_backend->ready() &&
+            !d.overlay_menu.is_open()) {
+            ge().hw_backend->set_internal_scale(d.live_opts.internal_scale);
+        }
         if (d.live_opts.show_fps != prev.show_fps || d.live_opts.speed != prev.speed ||
             d.live_opts.muted != prev.muted || d.live_opts.paused != prev.paused ||
             d.live_opts.has_active_boosts() != prev.has_active_boosts()) {
@@ -367,8 +387,10 @@ void sync_live_options(DisplayState &d) {
 }
 
 void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t height) {
-    if (!d.options.windowed || !d.window.active() || d.rgba_scratch.empty()) return;
+    const bool use_hw_swap = ge().hw_backend && ge().hw_backend->has_swapchain() && d.current_fb.has_value();
+    if (!d.options.windowed || !d.window.active() || (!use_hw_swap && d.rgba_scratch.empty())) return;
 
+    const std::uint32_t initial_internal_scale = d.live_opts.internal_scale;
     platform::audio_output_set_paused(true);
     d.window.set_overlay_open(true);
     d.window.set_input_suppressed(true);
@@ -481,14 +503,26 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
         }
 
         if (needs_redraw && d.overlay_menu.is_open()) {
-            d.overlay_rgba_scratch = d.rgba_scratch;
             platform::OverlayStatus st{};
             st.fps = d.last_fps;
             st.has_fps = d.fps_started && d.last_fps > 0.0;
             st.status_notice = toast;
-            platform::render_overlay_rgba(d.overlay_rgba_scratch, width, height, d.overlay_menu,
-                                          d.live_opts, st);
-            d.window.present_rgba(d.overlay_rgba_scratch, width, height);
+            if (use_hw_swap) {
+                platform::render_overlay_layer_rgba(d.overlay_rgba_scratch, width, height, d.overlay_menu,
+                                                    d.live_opts, st);
+                int cw = 1, ch = 1, dx = 0, dy = 0, dw = 1, dh = 1;
+                if (d.window.get_viewport_rect(width, height, cw, ch, dx, dy, dw, dh)) {
+                    (void)ge().hw_backend->present_to_swapchain(
+                        kernel().runtime().memory(), d.current_fb->address, d.current_fb->stride,
+                        d.current_fb->format, width, height, cw, ch, dx, dy, dw, dh, d.live_opts.filter,
+                        d.overlay_rgba_scratch.data(), width, height);
+                }
+            } else {
+                d.overlay_rgba_scratch = d.rgba_scratch;
+                platform::render_overlay_rgba(d.overlay_rgba_scratch, width, height, d.overlay_menu,
+                                              d.live_opts, st);
+                d.window.present_rgba(d.overlay_rgba_scratch, width, height);
+            }
             needs_redraw = false;
         }
 
@@ -502,9 +536,22 @@ void run_overlay_modal(DisplayState &d, std::uint32_t width, std::uint32_t heigh
     d.input_release_guard = true;
     d.window.set_input_suppressed(true);
 
+    if (ge().hw_backend && ge().hw_backend->ready() && d.live_opts.internal_scale != initial_internal_scale) {
+        ge().hw_backend->set_internal_scale(d.live_opts.internal_scale);
+    }
+
     // Restore clean game frame immediately so overlay disappears cleanly.
     if (!d.window.close_requested()) {
-        d.window.present_rgba(d.rgba_scratch, width, height);
+        if (use_hw_swap) {
+            int cw = 1, ch = 1, dx = 0, dy = 0, dw = 1, dh = 1;
+            if (d.window.get_viewport_rect(width, height, cw, ch, dx, dy, dw, dh)) {
+                (void)ge().hw_backend->present_to_swapchain(
+                    kernel().runtime().memory(), d.current_fb->address, d.current_fb->stride,
+                    d.current_fb->format, width, height, cw, ch, dx, dy, dw, dh, d.live_opts.filter);
+            }
+        } else {
+            d.window.present_rgba(d.rgba_scratch, width, height);
+        }
     }
 
     platform::audio_output_set_paused(false);
@@ -531,10 +578,48 @@ void present_current_framebuffer() {
     const bool want_overlay_preview =
         !d.options.dump_overlay_preview_path.empty() && !d.overlay_preview_written &&
         (d.options.max_frames == 0u || d.frames_presented == d.options.max_frames);
-    const bool need_pixels = d.options.windowed || dumping || want_overlay_preview;
-    if (need_pixels) {
-        gpu::decode_framebuffer_rgba_into(kernel().runtime().memory(), desc, d.rgba_scratch);
-        if (want_overlay_preview) {
+    const bool hw_ready = ge().hw_backend && ge().hw_backend->ready();
+    const bool hw_swap = hw_ready && ge().hw_backend->has_swapchain();
+    const bool need_cpu_pixels = (!hw_swap && d.options.windowed) || dumping || want_overlay_preview ||
+                                 (d.ge_capture_active && d.ge_capture_file != nullptr);
+
+    if (d.options.windowed && d.window.active() && hw_swap) {
+        int cw = 1, ch = 1, dx = 0, dy = 0, dw = 1, dh = 1;
+        if (d.window.get_viewport_rect(desc.width, desc.height, cw, ch, dx, dy, dw, dh)) {
+            (void)ge().hw_backend->present_to_swapchain(
+                kernel().runtime().memory(), desc.address, desc.stride, desc.format,
+                desc.width, desc.height, cw, ch, dx, dy, dw, dh, d.live_opts.filter);
+        }
+        while (d.window.consume_screenshot_request()) {
+            save_live_screenshot(d, desc.width, desc.height);
+        }
+        while (d.window.consume_open_saves_request()) {
+            open_live_saves_folder(d);
+        }
+    }
+
+    std::uint32_t out_w = desc.width;
+    std::uint32_t out_h = desc.height;
+    if (need_cpu_pixels) {
+        const std::uint32_t every = std::max<std::uint32_t>(1u, d.options.dump_every);
+        const bool has_dump_range = (d.options.dump_end_frame > 0u &&
+                                     d.options.dump_end_frame >= d.options.dump_start_frame);
+        const bool in_dump_range = !has_dump_range ||
+                                   (d.frames_presented >= d.options.dump_start_frame &&
+                                    d.frames_presented <= d.options.dump_end_frame);
+        const bool dump_this_frame =
+            dumping && in_dump_range &&
+            ((!has_dump_range && d.first_non_black_frame == 0u) || (d.frames_presented % every) == 0u);
+        if (hw_ready) {
+            if (dump_this_frame || want_overlay_preview || (d.ge_capture_active && d.ge_capture_file != nullptr)) {
+                (void)ge().hw_backend->readback_framebuffer_rgba(
+                    kernel().runtime().memory(), desc.address, desc.stride, desc.format,
+                    desc.width, desc.height, d.rgba_scratch, out_w, out_h);
+            }
+        } else {
+            gpu::decode_framebuffer_rgba_into(kernel().runtime().memory(), desc, d.rgba_scratch);
+        }
+        if (want_overlay_preview && !d.rgba_scratch.empty()) {
             const auto sum = gpu::summarize_rgba(d.rgba_scratch);
             if (d.options.max_frames != 0u || sum.non_black_pixels > 0u) {
                 d.overlay_rgba_scratch = d.rgba_scratch;
@@ -547,10 +632,37 @@ void present_current_framebuffer() {
                 platform::OverlayStatus st{};
                 st.fps = 59.9;
                 st.has_fps = true;
-                platform::render_overlay_rgba(d.overlay_rgba_scratch, desc.width, desc.height,
-                                              preview_menu, preview_opts, st);
+                if (out_w == desc.width && out_h == desc.height) {
+                    platform::render_overlay_rgba(d.overlay_rgba_scratch, out_w, out_h,
+                                                  preview_menu, preview_opts, st);
+                } else {
+                    std::vector<std::uint32_t> layer;
+                    platform::render_overlay_layer_rgba(layer, desc.width, desc.height,
+                                                        preview_menu, preview_opts, st);
+                    for (std::uint32_t y = 0u; y < out_h; ++y) {
+                        const std::uint32_t sy = (y * desc.height) / out_h;
+                        const std::uint32_t *srow = layer.data() + static_cast<std::size_t>(sy) * desc.width;
+                        std::uint32_t *drow = d.overlay_rgba_scratch.data() + static_cast<std::size_t>(y) * out_w;
+                        for (std::uint32_t x = 0u; x < out_w; ++x) {
+                            const std::uint32_t sx = (x * desc.width) / out_w;
+                            const std::uint32_t ov = srow[sx];
+                            const std::uint32_t a = (ov >> 24u) & 0xFFu;
+                            if (a == 0u) continue;
+                            if (a == 255u) {
+                                drow[x] = ov;
+                                continue;
+                            }
+                            const std::uint32_t bg = drow[x];
+                            const std::uint32_t ia = 255u - a;
+                            const std::uint32_t r = ((ov & 0xFFu) * a + (bg & 0xFFu) * ia + 127u) / 255u;
+                            const std::uint32_t g = (((ov >> 8u) & 0xFFu) * a + ((bg >> 8u) & 0xFFu) * ia + 127u) / 255u;
+                            const std::uint32_t b = (((ov >> 16u) & 0xFFu) * a + ((bg >> 16u) & 0xFFu) * ia + 127u) / 255u;
+                            drow[x] = 0xFF000000u | (b << 16u) | (g << 8u) | r;
+                        }
+                    }
+                }
                 if (gpu::write_png_rgba(d.options.dump_overlay_preview_path, d.overlay_rgba_scratch,
-                                        desc.width, desc.height)) {
+                                        out_w, out_h)) {
                     d.overlay_preview_written = true;
                     std::cout << "[overlay-preview] wrote "
                               << d.options.dump_overlay_preview_path.string() << " on frame #"
@@ -558,7 +670,7 @@ void present_current_framebuffer() {
                 }
             }
         }
-        if (d.options.windowed && d.window.active()) {
+        if (d.options.windowed && d.window.active() && !hw_swap) {
             d.window.present_rgba(d.rgba_scratch, desc.width, desc.height);
             while (d.window.consume_screenshot_request()) {
                 save_live_screenshot(d, desc.width, desc.height);
@@ -568,7 +680,7 @@ void present_current_framebuffer() {
             }
         }
         // Only run FNV-1a/pixel summary when dumping frames (skip on live --window frames for speed).
-        if (dumping) {
+        if (dump_this_frame && !d.rgba_scratch.empty()) {
             const auto sum = gpu::summarize_rgba(d.rgba_scratch);
             if (sum.non_black_pixels > 0u && d.first_non_black_frame == 0u) {
                 d.first_non_black_frame = d.frames_presented;
@@ -577,18 +689,19 @@ void present_current_framebuffer() {
                           << " non_black_px=" << sum.non_black_pixels
                           << " fb=" << psprecomp::hex32(desc.address)
                           << " fmt=" << desc.format
+                          << " size=" << out_w << "x" << out_h
                           << " t=" << kernel().now_us() << "us\n";
             }
-            const std::uint32_t every = std::max<std::uint32_t>(1u, d.options.dump_every);
             const bool is_first_non_black = (d.frames_presented == d.first_non_black_frame);
             if (is_first_non_black || (d.frames_presented % every) == 0u) {
                 char filename[64];
                 std::snprintf(filename, sizeof(filename), "frame_%05llu.png",
                               static_cast<unsigned long long>(d.frames_presented));
                 const auto path = d.options.dump_frame_dir / filename;
-                if (gpu::write_png_rgba(path, d.rgba_scratch, desc.width, desc.height)) {
+                if (gpu::write_png_rgba(path, d.rgba_scratch, out_w, out_h)) {
                     ++d.frames_dumped;
                     std::cout << "[capture] wrote " << path.string()
+                              << " (" << out_w << "x" << out_h << ")"
                               << " non_black_px=" << sum.non_black_pixels
                               << " hash=0x" << std::hex << sum.fnv1a_hash << std::dec << "\n";
                 }
@@ -601,7 +714,7 @@ void present_current_framebuffer() {
         char fname[48];
         std::snprintf(fname, sizeof(fname), "frame_%02u.png", static_cast<unsigned>(d.ge_capture_index));
         const auto png_path = d.ge_capture_dir / fname;
-        (void)gpu::write_png_rgba(png_path, d.rgba_scratch, desc.width, desc.height);
+        (void)gpu::write_png_rgba(png_path, d.rgba_scratch, out_w, out_h);
 
         const auto &s1 = ge().ctx.stats;
         const auto &s0 = d.ge_capture_ge_prev;
@@ -863,6 +976,12 @@ MediaSummary media_summary() noexcept {
     };
 }
 
+void notify_ge_cpu_vram_write(std::uint32_t addr) noexcept {
+    if (ge().hw_backend && ge().hw_backend->ready()) {
+        ge().hw_backend->notify_cpu_vram_write(addr);
+    }
+}
+
 void shutdown_media() {
     finish_ge_capture(display());
     platform::audio_output_set_fast_forward(false);
@@ -872,6 +991,12 @@ void shutdown_media() {
         display().timer_period_active = false;
     }
 #endif
+    display().window.set_external_repaint_callback(nullptr);
+    ge().ctx.hw_backend = nullptr;
+    if (ge().hw_backend) {
+        ge().hw_backend->shutdown();
+        ge().hw_backend.reset();
+    }
     display().window.shutdown();
 }
 
@@ -908,6 +1033,7 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
         (void)platform::load_host_options_with_fallback(options.options_ini_path, init_opts);
     }
     if (options.window_scale_set) init_opts.scale = platform::clamp_window_scale(options.window_scale);
+    if (options.internal_scale_set) init_opts.internal_scale = platform::clamp_internal_scale(options.internal_scale);
     if (options.filter_set) {
         init_opts.filter = options.filter;
     }
@@ -929,14 +1055,33 @@ void register_media(HleRegistrar &hle, const MediaOptions &options) {
         platform::audio_output_set_volume(init_opts.volume);
         platform::audio_output_set_muted(init_opts.muted);
         platform::audio_output_set_fast_forward(init_opts.speed != platform::EmulationSpeed::Normal);
-        if (!display().window.start(init_opts)) {
+        if (!display().window.start(init_opts, "Lunarian", true)) {
             std::cerr << "[display] warning: failed to create Win32 display window\n";
         } else {
             display().window.set_ge_capture_enabled(options.enable_ge_capture);
+            void *hwnd = display().window.native_hwnd();
+            int cw = 960, ch = 544, dx = 0, dy = 0, dw = 960, dh = 544;
+            (void)display().window.get_viewport_rect(480u, 272u, cw, ch, dx, dy, dw, dh);
+            auto hw = std::make_unique<gpu::D3D11GeBackend>();
+            if (hwnd != nullptr && hw->init(hwnd, cw, ch, init_opts.internal_scale)) {
+                ge().hw_backend = std::move(hw);
+                ge().ctx.hw_backend = ge().hw_backend.get();
+                display().window.set_external_repaint_callback(
+                    [](int c_w, int c_h, int d_x, int d_y, int d_w, int d_h, platform::ScaleFilter flt) -> bool {
+                        return ge().hw_backend && ge().hw_backend->re_present_last(c_w, c_h, d_x, d_y, d_w, d_h, flt);
+                    });
+            }
         }
         display().live_opts_version = display().window.options_version();
     } else {
         display().live_opts_version = 0u;
+        if (options.internal_scale_set) {
+            auto hw = std::make_unique<gpu::D3D11GeBackend>();
+            if (hw->init(nullptr, 0, 0, init_opts.internal_scale)) {
+                ge().hw_backend = std::move(hw);
+                ge().ctx.hw_backend = ge().hw_backend.get();
+            }
+        }
     }
 
     kernel().add_vblank_hook([]() {

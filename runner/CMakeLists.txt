@@ -57,6 +57,7 @@ endif()
 add_library(ff4_recomp_gpu STATIC
     src/gpu/texture_decode.cpp
     src/gpu/software_rasterizer.cpp
+    src/gpu/d3d11_ge_backend.cpp
     src/gpu/ge_processor.cpp
     src/gpu/framebuffer_capture.cpp
 )
